@@ -162,6 +162,11 @@ Changelog for `odra`.
   unit enum is serialized as one byte, and such a discriminant was truncated to it, so `A = 300` was written
   as `44` and read back as whichever variant came first with that byte (#732). `#[odra::odra_error]` keeps
   its `u16` codes (up to 64534).
+- An entry point named like a function the host ref generates for another one (`try_transfer` next to
+  `transfer`, `swap_no_ret` or `try_swap_no_ret` next to a `swap` that takes `&mut self` and returns a value,
+  or two generated names that meet, like `try_swap_no_ret` of `try_swap` and of `swap_no_ret`) is reported by
+  the macro on that function's name. It never compiled: rustc reported a duplicate definition on the macro
+  attribute and pointed at the other function (#735).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
