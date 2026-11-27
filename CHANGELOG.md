@@ -158,6 +158,10 @@ Changelog for `odra`.
   `Error::InvalidEventType` with the whole name without it. It cut the first six bytes off any name, so a name
   shorter than six bytes (or with a multi-byte character across the sixth byte) panicked and `xyzabcTransfer`
   was decoded as a `Transfer` event (#845).
+- **Can break a build**: `#[odra::odra_type]` rejects a unit enum variant whose discriminant is over 255. A
+  unit enum is serialized as one byte, and such a discriminant was truncated to it, so `A = 300` was written
+  as `44` and read back as whichever variant came first with that byte (#732). `#[odra::odra_error]` keeps
+  its `u16` codes (up to 64534).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
