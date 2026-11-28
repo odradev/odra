@@ -2335,3 +2335,141 @@ pattern = """
             self.registrars.set(Vec::new());
         }"""
 change = "        self.registrars.set(Vec::new());"
+
+[[mutations]]
+name = "permit_deadline_inclusive"
+file = "src/cep2612.rs"
+pattern = "        if deadline != u64::MAX && self.env().get_block_time_secs() > deadline {"
+change = "        if deadline != u64::MAX && self.env().get_block_time_secs() >= deadline {"
+
+[[mutations]]
+name = "permit_no_expiry"
+file = "src/cep2612.rs"
+pattern = "        if deadline != u64::MAX && self.env().get_block_time_secs() > deadline {"
+change = "        if false {"
+
+[[mutations]]
+name = "permit_max_deadline_expires"
+file = "src/cep2612.rs"
+pattern = "        if deadline != u64::MAX && self.env().get_block_time_secs() > deadline {"
+change = "        if self.env().get_block_time_secs() > deadline {"
+skip = "equivalent: a u64 block time is never greater than u64::MAX, so a u64::MAX deadline never expires with or without the explicit check"
+
+[[mutations]]
+name = "permit_no_pubkey_check"
+file = "src/cep2612.rs"
+pattern = """
+        if Address::from(public_key.clone()) != owner {
+            self.revert(Error::InvalidPublicKey);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "permit_no_signature_check"
+file = "src/cep2612.rs"
+pattern = """
+        if !is_valid {
+            self.revert(Error::InvalidSignature);
+        }"""
+change = "        let _ = is_valid;"
+
+[[mutations]]
+name = "permit_nonce_not_incremented"
+file = "src/cep2612.rs"
+pattern = """
+        self.permit_nonces.set(&owner, nonce + U256::from(1));
+"""
+change = ""
+
+[[mutations]]
+name = "permit_nonce_by_two"
+file = "src/cep2612.rs"
+pattern = "        self.permit_nonces.set(&owner, nonce + U256::from(1));"
+change = "        self.permit_nonces.set(&owner, nonce + U256::from(2));"
+
+[[mutations]]
+name = "permit_nonce_per_spender"
+file = "src/cep2612.rs"
+pattern = "        let nonce = self.permit_nonces.get(&owner).unwrap_or_default();"
+change = "        let nonce = self.permit_nonces.get(&spender).unwrap_or_default();"
+
+[[mutations]]
+name = "permit_approves_spender_owner_swapped"
+file = "src/cep2612.rs"
+pattern = "        self.token.raw_approve(&owner, &spender, &value);"
+change = "        self.token.raw_approve(&spender, &owner, &value);"
+
+[[mutations]]
+name = "permit_domain_symbol"
+file = "src/cep2612.rs"
+pattern = """
+        let name = self.token.name();
+        let chain_name = self.chain_name.get();
+        crate::eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+change = """
+        let name = self.token.symbol();
+        let chain_name = self.chain_name.get();
+        crate::eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+
+[[mutations]]
+name = "permit_domain_version"
+file = "src/cep2612.rs"
+pattern = 'const DOMAIN_VERSION: &str = "1";'
+change = 'const DOMAIN_VERSION: &str = "2";'
+
+[[mutations]]
+name = "permit_message_value_nonce_swapped"
+file = "src/cep2612.rs"
+pattern = """
+        encoded_data.extend(casper_eip_712::encode_uint256(value_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint256(nonce_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint64(deadline));
+
+        let domain = self.domain_separator();"""
+change = """
+        encoded_data.extend(casper_eip_712::encode_uint256(nonce_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint256(value_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint64(deadline));
+
+        let domain = self.domain_separator();"""
+
+[[mutations]]
+name = "permit_typehash_byte"
+file = "src/cep2612.rs"
+pattern = "    0x6e, 0x71, 0xed, 0xae,"
+change = "    0x6e, 0x71, 0xed, 0xaf,"
+
+[[mutations]]
+name = "eip712_domain_chain_field_name"
+file = "src/eip712/domain.rs"
+pattern = '            "chain_name",'
+change = '            "chainName",'
+
+[[mutations]]
+name = "eip712_domain_no_version"
+file = "src/eip712/domain.rs"
+pattern = """
+        .version(version)
+"""
+change = ""
+
+[[mutations]]
+name = "eip712_hash_prefix"
+file = "src/eip712/hash.rs"
+pattern = "    data[1] = 0x01;"
+change = "    data[1] = 0x00;"
+
+[[mutations]]
+name = "eip712_hash_no_typehash"
+file = "src/eip712/hash.rs"
+pattern = """
+        struct_data.extend_from_slice(&typehash);
+"""
+change = ""
+
+[[mutations]]
+name = "eip712_encode_same_tag"
+file = "src/eip712/encode.rs"
+pattern = "        Address::Contract(_) => bytes[0] = KeyTag::Hash as u8"
+change = "        Address::Contract(_) => bytes[0] = KeyTag::Account as u8"

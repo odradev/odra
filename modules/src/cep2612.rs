@@ -589,6 +589,45 @@ mod tests {
         assert_eq!(wrapper.allowance(&alice, &bob), U256::zero());
     }
 
+    #[test]
+    fn permit_typehash_is_the_hash_of_the_permit_type() {
+        assert_eq!(
+            PERMIT_TYPEHASH,
+            casper_eip_712::keccak256(
+                b"Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)"
+            )
+        );
+    }
+
+    #[test]
+    fn permit_is_valid_at_its_deadline() {
+        let Setup {
+            env,
+            mut wrapper,
+            alice,
+            bob,
+            alice_pubkey,
+            ..
+        } = setup();
+        let deadline: u64 = 1_700_000_000;
+        env.advance_block_time(Duration::from_secs(deadline));
+        let value: U256 = 5u64.into();
+        let signature = sign_permit(
+            &env,
+            &alice,
+            wrapper.address(),
+            alice,
+            bob,
+            value,
+            U256::zero(),
+            deadline
+        );
+
+        wrapper.permit(alice, bob, value, deadline, alice_pubkey, signature);
+
+        assert_eq!(wrapper.allowance(&alice, &bob), value);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn sign_permit(
         env: &HostEnv,
@@ -612,9 +651,10 @@ mod tests {
         encoded_data.extend(casper_eip_712::encode_uint256(nonce_bytes));
         encoded_data.extend(casper_eip_712::encode_uint64(deadline));
 
+        // The version signers use, written out so that a change of DOMAIN_VERSION shows.
         let domain = crate::eip712::domain_separator(
             TOKEN_NAME,
-            DOMAIN_VERSION,
+            "1",
             CHAIN_NAME.to_string(),
             contract_address
         );
