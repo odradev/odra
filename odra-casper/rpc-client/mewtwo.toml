@@ -837,3 +837,257 @@ name = "node_era_duration_not_string_ok"
 file = "src/casper_client/node.rs"
 pattern = "let era_duration_str = era_duration.as_str().ok_or_else(|| {"
 change = 'let era_duration_str = era_duration.as_str().or(Some("0s")).ok_or_else(|| {'
+
+[[mutations]]
+name = "q_get_value_wrong_dictionary"
+file = "src/casper_client/queries.rs"
+pattern = "self.get_dictionary_value_async(address, STATE_KEY, key)"
+change = "self.get_dictionary_value_async(address, EVENTS, key)"
+
+[[mutations]]
+name = "q_named_value_path_dropped"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(Key::Hash(entity_hash.value()), Some(name.to_string()))"
+change = ".query_global_state_maybe(Key::Hash(entity_hash.value()), None)"
+
+[[mutations]]
+name = "q_named_value_package_key"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(Key::Hash(entity_hash.value()), Some(name.to_string()))"
+change = ".query_global_state_maybe(address.as_key(), Some(name.to_string()))"
+
+[[mutations]]
+name = "q_named_value_serialized_bytes"
+file = "src/casper_client/queries.rs"
+pattern = "Some(CLValue(value)) => Ok(Some(Bytes::from(value.inner_bytes().as_slice()))),"
+change = "Some(CLValue(value)) => Ok(Some(Bytes::from(casper_types::bytesrepr::ToBytes::to_bytes(&value).unwrap()))),"
+
+[[mutations]]
+name = "q_named_value_other_value_none"
+file = "src/casper_client/queries.rs"
+pattern = """
+            Some(value) => Err(ClientError(format!(
+                "Couldn't get {} from {:?}, instead of CLValue got {:?}",
+                name,
+                address.to_formatted_string(),
+                value
+            )))"""
+change = "            Some(_value) => Ok(None)"
+
+[[mutations]]
+name = "q_proxy_result_path_dropped"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(self.caller().as_key(), Some(RESULT_KEY.to_string()))"
+change = ".query_global_state_maybe(self.caller().as_key(), None)"
+
+[[mutations]]
+name = "q_dictionary_key_lossy"
+file = "src/casper_client/queries.rs"
+pattern = "let key = String::from_utf8(key.to_vec())"
+change = "let key = Ok::<String, ()>(String::from_utf8_lossy(key).into_owned())"
+
+[[mutations]]
+name = "q_has_contract_account_queried"
+file = "src/casper_client/queries.rs"
+pattern = """
+        if !address.is_contract() {
+            return Ok(false);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "q_has_contract_legacy_package_missed"
+file = "src/casper_client/queries.rs"
+pattern = "Some(StoredValue::SmartContract(_) | StoredValue::ContractPackage(_))"
+change = "Some(StoredValue::SmartContract(_))"
+
+[[mutations]]
+name = "q_has_contract_new_package_missed"
+file = "src/casper_client/queries.rs"
+pattern = "Some(StoredValue::SmartContract(_) | StoredValue::ContractPackage(_))"
+change = "Some(StoredValue::ContractPackage(_))"
+
+[[mutations]]
+name = "q_main_purse_account_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::Account(account) => Ok(account.main_purse()),
+"""
+change = ""
+
+[[mutations]]
+name = "q_main_purse_clvalue_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            CLValue(value) => value.into_t().map_err(|e| {
+                ClientError(format!(
+                    "Failed to convert CLValue to URef for address: {:?}, error: {:?}",
+                    address.to_formatted_string(),
+                    e
+                ))
+            }),"""
+change = ""
+
+[[mutations]]
+name = "q_main_purse_contract_named_key"
+file = "src/casper_client/queries.rs"
+pattern = """
+                                .get(CONTRACT_MAIN_PURSE)
+"""
+change = """
+                                .get("main_purse")
+"""
+
+[[mutations]]
+name = "q_main_purse_package_key_queried"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(Key::Hash(last_version.value()), None)"
+change = ".query_global_state_maybe(address.as_key(), None)"
+
+[[mutations]]
+name = "q_main_purse_first_version"
+file = "src/casper_client/queries.rs"
+pattern = "let last_version = contract_package.current_contract_hash().ok_or_else(|| {"
+change = "let last_version = contract_package.versions().values().next().copied().ok_or_else(|| {"
+
+[[mutations]]
+name = "q_event_index_shifted"
+file = "src/casper_client/queries.rs"
+pattern = "self.query_dict(contract_address, EVENTS.to_string(), index.to_string())"
+change = "self.query_dict(contract_address, EVENTS.to_string(), (index + 1).to_string())"
+
+[[mutations]]
+name = "q_event_missing_empty"
+file = "src/casper_client/queries.rs"
+pattern = """
+            .await?
+            .ok_or_else(|| {
+                ClientError(format!(
+                    "No event at index {index} for contract {}","""
+change = """
+            .await?
+            .or(Some(Bytes::new()))
+            .ok_or_else(|| {
+                ClientError(format!(
+                    "No event at index {index} for contract {}","""
+
+[[mutations]]
+name = "q_events_count_missing_zero"
+file = "src/casper_client/queries.rs"
+pattern = """
+            .transpose()
+"""
+change = """
+            .transpose()
+            .map(|count| count.or(Some(0)))
+"""
+
+[[mutations]]
+name = "q_entity_addrs_legacy_last_only"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::ContractPackage(package) => Ok(package
+                .versions()
+                .values()"""
+change = """
+            StoredValue::ContractPackage(package) => Ok(package
+                .versions()
+                .values()
+                .skip(1)"""
+
+[[mutations]]
+name = "q_entity_addrs_new_last_only"
+file = "src/casper_client/queries.rs"
+pattern = """
+                .contract_hashes()
+                .map(|hash| EntityAddr::SmartContract(hash.value()))"""
+change = """
+                .contract_hashes()
+                .skip(1)
+                .map(|hash| EntityAddr::SmartContract(hash.value()))"""
+
+[[mutations]]
+name = "q_entity_addr_legacy_first_version"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::ContractPackage(package) => package
+                .current_contract_hash()"""
+change = """
+            StoredValue::ContractPackage(package) => package
+                .versions()
+                .values()
+                .next()
+                .copied()"""
+
+[[mutations]]
+name = "q_entity_addr_new_first_version"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::SmartContract(package) => package
+                .current_entity_hash()"""
+change = """
+            StoredValue::SmartContract(package) => package
+                .versions()
+                .contract_hashes()
+                .next()"""
+
+[[mutations]]
+name = "q_package_missing_none_error"
+file = "src/casper_client/queries.rs"
+pattern = '                    "No contract found at {}",'
+change = '                    "No package found at {}",'
+
+[[mutations]]
+name = "q_dict_cache_key_package_address"
+file = "src/casper_client/queries.rs"
+pattern = "let hash_addr = Key::Hash(entity_addr.value()).to_formatted_string();"
+change = "let hash_addr = address.as_key().to_formatted_string();"
+
+[[mutations]]
+name = "q_global_state_path_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            Some(string) => vec![string]
+"""
+change = """
+            Some(_string) => vec![]
+"""
+
+[[mutations]]
+name = "validators_info_other_bid_some"
+file = "src/casper_client/validators.rs"
+pattern = "Ok(Some(StoredValue::BidKind(BidKind::Validator(bid)))) => Some(*bid),"
+change = "Ok(Some(StoredValue::BidKind(BidKind::Validator(_bid)))) => None,"
+
+[[mutations]]
+name = "validators_info_key_of_delegator"
+file = "src/casper_client/validators.rs"
+pattern = "let key = Key::BidAddr(BidAddr::Validator(validator.to_account_hash()));"
+change = "let key = Key::BidAddr(BidAddr::Validator(casper_types::account::AccountHash::new([0; 32])));"
+
+[[mutations]]
+name = "validators_delegated_no_bid_panics"
+file = "src/casper_client/validators.rs"
+pattern = """
+            Ok(None) => U512::zero(),
+"""
+change = """
+            Ok(None) => panic!("no bid"),
+"""
+
+[[mutations]]
+name = "validators_delegated_amount_zero"
+file = "src/casper_client/validators.rs"
+pattern = "bid_kind.staked_amount().unwrap_or_default()"
+change = "U512::zero()"
+
+[[mutations]]
+name = "validators_delegated_unknown_delegator_panics"
+file = "src/casper_client/validators.rs"
+pattern = """
+            Err(_) => return U512::zero()
+"""
+change = """
+            Err(e) => panic!("{}", e)
+"""
