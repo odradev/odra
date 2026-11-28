@@ -234,4 +234,55 @@ mod tests {
         assert_eq!(registry.get_dapp_registry(), address);
         assert_eq!(registry.get_dapp_metadata(), DappMetadata::default());
     }
+
+    /// A registry whose `init` can be called again, like a composing contract could from an upgrade.
+    #[odra::module]
+    pub struct ReinitRegistry {
+        dapp: SubModule<DappRegistryBase>
+    }
+
+    #[odra::module]
+    impl ReinitRegistry {
+        pub fn init(&mut self) {
+            self.dapp.init();
+        }
+
+        pub fn init_again(&mut self) {
+            self.dapp.init();
+        }
+
+        pub fn add_dapp_contract(&mut self, dapp_contract: &Address, is_registrar: bool) {
+            self.dapp.add_dapp_contract(dapp_contract, is_registrar);
+        }
+
+        delegate! {
+            to self.dapp {
+                fn get_dapp_contracts(&self) -> Vec<Address>;
+                fn is_dapp_registrar(&self, dapp_contract: &Address) -> bool;
+            }
+        }
+    }
+
+    #[test]
+    fn init_again_keeps_the_registered_contracts() {
+        use crate::dapp::utils::{MockDappContract, MockDappContractInitArgs};
+
+        let env = odra_test::odra_env();
+        let mut registry = ReinitRegistry::deploy(&env, NoArgs);
+        let member = MockDappContract::deploy(
+            &env,
+            MockDappContractInitArgs {
+                registry: registry.address()
+            }
+        );
+        registry.add_dapp_contract(&member.address(), true);
+
+        registry.init_again();
+
+        assert_eq!(
+            registry.get_dapp_contracts(),
+            vec![registry.address(), member.address()]
+        );
+        assert!(registry.is_dapp_registrar(&member.address()));
+    }
 }
