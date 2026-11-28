@@ -526,6 +526,16 @@ mod test {
         assert!(!super::odra_toml_lists_contract(&root, "variable"));
         assert!(!super::odra_toml_lists_contract(&root, "Dog"));
 
+        // A directory named Odra.toml is skipped.
+        std::fs::create_dir_all(member.join("Odra.toml")).unwrap();
+        assert!(super::odra_toml_lists_contract(&member, "DogContract"));
+        // The closest Odra.toml counts.
+        let nested = member.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("Odra.toml"), "[[contracts]]\nfqn = \"Other\"\n").unwrap();
+        assert!(!super::odra_toml_lists_contract(&nested, "DogContract"));
+        assert!(super::odra_toml_lists_contract(&nested, "Other"));
+
         std::fs::remove_dir_all(&root).unwrap();
         // No Odra.toml at all.
         assert!(!super::odra_toml_lists_contract(&root, "DogContract"));
@@ -554,6 +564,14 @@ mod test {
             super::minify_json("{ \"a\" : \"x y \\\" z\" ,\n \"b\": 1 }"),
             "{\"a\":\"x y \\\" z\",\"b\":1}"
         );
+        // An escaped backslash does not escape the closing quote.
+        assert_eq!(
+            super::minify_json("{ \"a\" : \"x\\\\\" , \"b\" : 1 }"),
+            "{\"a\":\"x\\\\\",\"b\":1}"
+        );
+
+        // An `out_dir` that cannot be written to.
+        assert!(super::minified_copy(&schema, &root.join("missing")).is_err());
 
         std::fs::write(&schema, "not json").unwrap();
         assert!(super::minified_copy(&schema, &out_dir).is_err());
@@ -653,6 +671,19 @@ mod test {
     /// The macros gate a module on the library name, so the cfg value is built with it; the
     /// variable may be named after the library or the package.
     #[test]
+    fn test_module_selection_lib_variable_first() {
+        let env = [
+            ("ODRA_BUILD_PROTOCOL", "2"),
+            ("ODRA_MODULE__token_lib", "Token"),
+            ("ODRA_MODULE__my_token", "Other")
+        ];
+        assert_eq!(
+            selection("my-token", Some("token_lib"), &env).cfg,
+            "token_lib::Token"
+        );
+    }
+
+    #[test]
     fn test_module_selection_with_lib_name() {
         for variable in ["ODRA_MODULE__token_lib", "ODRA_MODULE__my_token"] {
             let env = [("ODRA_BUILD_PROTOCOL", "2"), (variable, "Token")];
@@ -684,6 +715,11 @@ mod test {
         assert_eq!(
             name("[lib]\nname=\'token_lib\'\n[[bin]]\nname = \"my_token_build_contract\"\n"),
             Some("token_lib".to_string())
+        );
+        // The `[lib]` section ends at any other table header.
+        assert_eq!(
+            name("[lib]\ntest = false\n[package.metadata.x]\nname = \"not_the_lib\"\n"),
+            None
         );
         // Only the `[lib]` section counts.
         assert_eq!(
@@ -777,6 +813,11 @@ fqn = "Bare"
     #[test]
     fn test_lib_name_in_empty() {
         assert_eq!(super::lib_name_in("[lib]\nname = \"\"\n"), None);
+        // Indented keys.
+        assert_eq!(
+            super::lib_name_in("  [lib]\n  name = \"token_lib\"\n"),
+            Some("token_lib".to_string())
+        );
     }
 
     #[test]
@@ -787,13 +828,14 @@ fqn = "Bare"
         // A run of capitals is one word, split only before the last one when a lowercase follows.
         assert_eq!(snake("ABCToken"), "abc_token");
         assert_eq!(snake("NFT"), "nft");
+        assert_eq!(snake("ERC20"), "erc20");
     }
 
     #[test]
     fn test_contract_crates_sorted_and_dashed() {
         let manifest = "[dependencies]\nzeta = \"1\"\nodra-modules = \"2\"\nalpha = \"1\"\n";
-        let odra_toml =
-            "fqn = \"zeta::Z\"\nfqn = \"odra-modules::erc20::Erc20\"\nfqn = \"alpha::A\"\n";
+        // Indented lines count too, and a crate listed twice, apart, is named once.
+        let odra_toml = "fqn = \"zeta::Z\"\nfqn = \"odra-modules::erc20::Erc20\"\n  fqn = \"alpha::A\"\nfqn = \"zeta::Y\"\n";
         assert_eq!(
             super::contract_crates(odra_toml, manifest),
             ["alpha", "odra_modules", "zeta"]
@@ -804,6 +846,33 @@ fqn = "Bare"
     fn test_dependency_names_comments_and_dotted_keys() {
         let manifest = "[dependencies] # the runtime ones\nodra = \"2\"\nodra.features = [\"x\"]\n# other = \"1\"\n";
         assert_eq!(super::dependency_names(manifest), ["odra"]);
+        // Single-quoted keys, and `optional = false` on a dotted key.
+        assert_eq!(
+            super::dependency_names("[dependencies]\n'single-quoted' = \"1\"\nodra.version = \"2\"\nodra.optional = false\n"),
+            ["single_quoted", "odra"]
+        );
+        // A dependency table of a target is left out.
+        assert_eq!(
+            super::dependency_names(
+                "[target.wasm32-unknown-unknown.dependencies.odra]\nversion = \"2\"\n"
+            ),
+            Vec::<String>::new()
+        );
+        // Spaces around the dot of a dependency table header.
+        assert_eq!(
+            super::dependency_names("[dependencies. table-dep]\nversion = \"1\"\n"),
+            ["table_dep"]
+        );
+        // `optional = false` in a dependency table keeps it.
+        assert_eq!(
+            super::dependency_names("[dependencies.odra]\nversion = \"2\"\noptional = false\n"),
+            ["odra"]
+        );
+        // Spaces inside the brackets of a header.
+        assert_eq!(
+            super::dependency_names("[ dependencies ]\nodra = \"2\"\n"),
+            ["odra"]
+        );
     }
 
     /// The variable that makes [`child_entry`] run the code under test.
@@ -828,15 +897,7 @@ fqn = "Bare"
     /// Runs [`child_entry`] in a copy of this test binary with only `env` set, in `cwd`, and
     /// returns the lines it printed that are meant for cargo.
     fn run_child(what: &str, env: &[(&str, &str)], cwd: &std::path::Path) -> Vec<String> {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "test::child_entry", "--nocapture", "-q"])
-            .args(["--test-threads", "1"])
-            .env_clear()
-            .env(CHILD_ENV, what)
-            .envs(env.iter().copied())
-            .current_dir(cwd)
-            .output()
-            .unwrap();
+        let output = child_output(what, env, cwd);
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(
             output.status.success(),
@@ -848,6 +909,22 @@ fqn = "Bare"
             .filter(|line| line.starts_with("cargo"))
             .map(str::to_string)
             .collect()
+    }
+
+    fn child_output(
+        what: &str,
+        env: &[(&str, &str)],
+        cwd: &std::path::Path
+    ) -> std::process::Output {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "test::child_entry", "--nocapture", "-q"])
+            .args(["--test-threads", "1"])
+            .env_clear()
+            .env(CHILD_ENV, what)
+            .envs(env.iter().copied())
+            .current_dir(cwd)
+            .output()
+            .unwrap()
     }
 
     /// A fresh, empty directory for one test.
@@ -905,7 +982,8 @@ fqn = "Bare"
     #[test]
     fn test_build_wasm_with_schema() {
         let root = temp_dir("wasm-schema");
-        let out = root.join("out");
+        // `OUT_DIR` is outside the crate, as under `target/`.
+        let out = temp_dir("wasm-schema-out");
         let schemas = root.join(super::CONTRACT_SCHEMAS_DIR);
         std::fs::create_dir_all(&out).unwrap();
         std::fs::create_dir_all(&schemas).unwrap();
@@ -964,6 +1042,51 @@ fqn = "Bare"
                 .collect::<Vec<_>>(),
             ["extern crate odra_modules as _;"]
         );
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    /// A crate that does not define the contract (per-crate protocol) gets no schema flags in
+    /// a wasm build, and without `OUT_DIR` no contract crates file is written.
+    #[test]
+    fn test_build_wasm_other_crate_without_out_dir() {
+        let root = temp_dir("wasm-other");
+        std::fs::write(
+            root.join("Odra.toml"),
+            "[[contracts]]\nfqn = \"my_token::Token\"\n"
+        )
+        .unwrap();
+        let lines = run_child(
+            "build",
+            &[
+                ("CARGO_MANIFEST_DIR", root.to_str().unwrap()),
+                ("CARGO_PKG_NAME", "odra-modules"),
+                ("CARGO_CFG_TARGET_ARCH", "wasm32"),
+                ("ODRA_BUILD_PROTOCOL", "2"),
+                ("ODRA_MODULE__my_token", "Token")
+            ],
+            &root
+        );
+        let mut expected = CHECK_CFG.to_vec();
+        expected.extend([
+            "cargo:rerun-if-env-changed=ODRA_BUILD_PROTOCOL",
+            "cargo:rerun-if-env-changed=ODRA_MODULE__odra_modules",
+            "cargo:rustc-cfg=odra_module=\"_\"",
+            "cargo:rerun-if-env-changed=ODRA_BACKEND",
+            "cargo:rustc-cfg=odra_backend=\"\""
+        ]);
+        assert_eq!(lines, expected);
+        assert!(!root.join(super::CONTRACT_CRATES_FILE).exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Without `CARGO_MANIFEST_DIR` no contract crates file is written either.
+    #[test]
+    fn test_build_without_manifest_dir() {
+        let root = temp_dir("no-manifest-dir");
+        let lines = run_child("build", &[("OUT_DIR", root.to_str().unwrap())], &root);
+        assert_eq!(lines.len(), CHECK_CFG.len() + 5, "{lines:?}");
+        assert!(!root.join(super::CONTRACT_CRATES_FILE).exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1100,6 +1223,18 @@ fqn = "Bare"
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// `contract_schema` needs `ODRA_MODULE`.
+    #[test]
+    fn test_contract_schema_without_module() {
+        let root = temp_dir("schema-no-module");
+        let output = child_output("contract_schema", &[], &root);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr)
+            .contains("ODRA_MODULE environment variable is not set"));
+        assert!(!root.join(super::CONTRACT_SCHEMAS_DIR).exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// `contract_schema` (and the legacy `schema`) writes the pretty JSON under the snake
     /// case struct name, creating the directory.
     #[test]
@@ -1156,6 +1291,15 @@ fqn = "Bare"
         assert_eq!(
             super::find_contract_schema(&member, "odra_modules::Erc20"),
             Ok(erc20)
+        );
+        // The schema closest to the crate wins.
+        let member_schemas = member.join(super::CONTRACT_SCHEMAS_DIR);
+        std::fs::create_dir_all(&member_schemas).unwrap();
+        std::fs::write(member_schemas.join("party_schema.json"), "{}").unwrap();
+        std::fs::write(schemas.join("party_schema.json"), "{}").unwrap();
+        assert_eq!(
+            super::find_contract_schema(&member, "Party"),
+            Ok(member_schemas.join("party_schema.json"))
         );
         // A directory with the file name is not a schema.
         std::fs::create_dir_all(schemas.join("cep18_schema.json")).unwrap();

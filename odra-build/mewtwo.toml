@@ -592,3 +592,633 @@ name = "flags_module_cfg_unquoted"
 file = "src/lib.rs"
 pattern = 'flags.push(format!("cargo:rustc-cfg=odra_module=\"{}\"", selection.cfg));'
 change = 'flags.push(format!("cargo:rustc-cfg=odra_module={}", selection.cfg));'
+
+[[mutations]]
+name = "b3_sel_per_crate_any_value"
+file = "src/lib.rs"
+pattern = ".is_some_and(|protocol| protocol >= PER_CRATE_PROTOCOL);"
+change = ".is_some();"
+
+[[mutations]]
+name = "b3_sel_package_var_first"
+file = "src/lib.rs"
+pattern = "let mut variables = vec![crate_module_env(&crate_name)];"
+change = "let mut variables = vec![crate_module_env(package)];"
+
+[[mutations]]
+name = "b3_sel_plain_cfg_lost"
+file = "src/lib.rs"
+pattern = 'cfg: env("ODRA_MODULE").unwrap_or_default(),'
+change = "cfg: String::new(),"
+
+[[mutations]]
+name = "b3_snake_first_flag_never_cleared"
+file = "src/lib.rs"
+pattern = """
+        is_first = false;
+"""
+change = ""
+
+[[mutations]]
+name = "b3_minify_quote_does_not_close"
+file = "src/lib.rs"
+pattern = """
+                '"' => in_string = false,
+"""
+change = ""
+
+[[mutations]]
+name = "b3_minify_open_quote_dropped"
+file = "src/lib.rs"
+pattern = """
+            in_string = true;
+            out.push(c);"""
+change = "            in_string = true;"
+
+[[mutations]]
+name = "b3_lists_contract_full_fqn"
+file = "src/lib.rs"
+pattern = '.any(|fqn| fqn.rsplit("::").next() == Some(contract_name));'
+change = ".any(|fqn| fqn == contract_name);"
+
+[[mutations]]
+name = "b3_crates_last_segment"
+file = "src/lib.rs"
+pattern = '.filter_map(|fqn| fqn.split("::").next())'
+change = '.filter_map(|fqn| fqn.rsplit("::").next())'
+
+[[mutations]]
+name = "b3_deps_header_not_trimmed"
+file = "src/lib.rs"
+pattern = "let header = header.trim_end_matches(']').trim();"
+change = "let header = header.trim_end_matches(']');"
+
+[[mutations]]
+name = "b3_deps_dotted_key_whole"
+file = "src/lib.rs"
+pattern = "let name = crate_name_of_key(key.split('.').next().unwrap_or(key));"
+change = "let name = crate_name_of_key(key);"
+
+[[mutations]]
+name = "b3_deps_dev_counted"
+file = "src/lib.rs"
+pattern = 'section = if header == "dependencies" {'
+change = 'section = if header.ends_with("dependencies") {'
+
+[[mutations]]
+name = "b3_crates_source_no_alias"
+file = "src/lib.rs"
+pattern = 'source.push_str(&format!("extern crate {} as _;\n", name));'
+change = 'source.push_str(&format!("extern crate {};\n", name));'
+
+[[mutations]]
+name = "b3_schema_out_dir_default_ignored"
+file = "src/lib.rs"
+pattern = "let embedded = match minified_copy(&path, Path::new(&out_dir)) {"
+change = 'let embedded = match minified_copy(&path, Path::new(".")) {'
+
+[[mutations]]
+name = "b4_own_module_any_own"
+file = "src/lib.rs"
+pattern = "(self.own && !self.cfg.is_empty()).then_some(self.cfg.as_str())"
+change = "(!self.cfg.is_empty()).then_some(self.cfg.as_str())"
+
+[[mutations]]
+name = "b4_lib_name_no_skip_header"
+file = "src/lib.rs"
+pattern = """
+        .skip_while(|line| *line != "[lib]")
+        .skip(1)
+"""
+change = """
+        .skip_while(|line| *line != "[lib]")
+"""
+
+[[mutations]]
+name = "b4_lib_name_no_trim_lines"
+file = "src/lib.rs"
+pattern = """
+    manifest
+        .lines()
+        .map(str::trim)
+        .skip_while"""
+change = """
+    manifest
+        .lines()
+        .skip_while"""
+
+[[mutations]]
+name = "b4_find_schema_written_path_root"
+file = "src/lib.rs"
+pattern = ".ok_or_else(|| manifest_dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))"
+change = ".ok_or_else(|| manifest_dir.join(&file_name))"
+
+[[mutations]]
+name = "b4_minified_copy_no_file_name"
+file = "src/lib.rs"
+pattern = "let copy = out_dir.join(file_name);"
+change = 'let copy = out_dir.join("schema.json");'
+
+[[mutations]]
+name = "b4_schema_flags_no_manifest_dir"
+file = "src/lib.rs"
+pattern = """
+    let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") else {
+        return flags;
+    };
+    match"""
+change = """
+    let manifest_dir = std::env::var("OUT_DIR").unwrap_or_default();
+    match"""
+
+[[mutations]]
+name = "b4_warning_snake_full_module"
+file = "src/lib.rs"
+pattern = """
+                path.display(),
+                to_snake_case(contract)
+"""
+change = """
+                path.display(),
+                contract
+"""
+
+[[mutations]]
+name = "b4_fqns_prefix_any_key"
+file = "src/lib.rs"
+pattern = '.filter_map(|line| line.trim().strip_prefix("fqn"))'
+change = ".filter_map(|line| line.trim().split_once(' ').map(|(_, r)| r))"
+
+[[mutations]]
+name = "b4_deps_optional_space_kept"
+file = "src/lib.rs"
+pattern = """let optional = value.replace(' ', "").contains("optional=true")"""
+change = 'let optional = value.contains("optional=true")'
+
+[[mutations]]
+name = "b4_deps_table_pop_wrong_value"
+file = "src/lib.rs"
+pattern = 'Section::Dependency if key == "optional" && value == "true" => {'
+change = 'Section::Dependency if key == "optional" => {'
+
+[[mutations]]
+name = "b4_flags_rerun_watched_only_first"
+file = "src/lib.rs"
+pattern = """
+    let mut flags: Vec<String> = selection
+        .watched
+        .iter()
+"""
+change = """
+    let mut flags: Vec<String> = selection
+        .watched
+        .iter()
+        .take(1)
+"""
+
+[[mutations]]
+name = "b4_write_schema_create_when_exists"
+file = "src/lib.rs"
+pattern = "    if !std::path::Path::new(path).exists() {"
+change = "    if std::path::Path::new(path).exists() {"
+
+[[mutations]]
+name = "b5_protocol_const_3"
+file = "src/lib.rs"
+pattern = "const PER_CRATE_PROTOCOL: u32 = 2;"
+change = "const PER_CRATE_PROTOCOL: u32 = 3;"
+
+[[mutations]]
+name = "b5_other_module_empty"
+file = "src/lib.rs"
+pattern = 'const OTHER_CRATE_MODULE: &str = "_";'
+change = 'const OTHER_CRATE_MODULE: &str = "";'
+
+[[mutations]]
+name = "b5_from_env_package_ignored"
+file = "src/lib.rs"
+pattern = 'let package = std::env::var("CARGO_PKG_NAME").unwrap_or_default();'
+change = "let package = String::new();"
+
+[[mutations]]
+name = "b5_schema_flags_module_none_ignored"
+file = "src/lib.rs"
+pattern = """
+    let Some(module) = module else {
+        return flags;
+    };"""
+change = '    let module = module.unwrap_or("_");'
+
+[[mutations]]
+name = "b5_odra_toml_accepts_dir"
+file = "src/lib.rs"
+pattern = """
+        .map(|dir| dir.join("Odra.toml"))
+        .find(|path| path.is_file())"""
+change = """
+        .map(|dir| dir.join("Odra.toml"))
+        .find(|path| path.exists())"""
+
+[[mutations]]
+name = "b5_key_not_trimmed"
+file = "src/lib.rs"
+pattern = """
+    key.trim()
+        .trim_matches"""
+change = """
+    key
+        .trim_matches"""
+
+[[mutations]]
+name = "b5_lib_name_value_not_trimmed"
+file = "src/lib.rs"
+pattern = """
+.filter_map(|rest| rest.trim_start().strip_prefix('='))
+        .map(|name| {"""
+change = """
+.filter_map(|rest| rest.strip_prefix('='))
+        .map(|name| {"""
+
+[[mutations]]
+name = "b5_lists_contract_split_first"
+file = "src/lib.rs"
+pattern = '.any(|fqn| fqn.rsplit("::").next() == Some(contract_name));'
+change = '.any(|fqn| fqn.split("::").nth(1) == Some(contract_name));'
+
+[[mutations]]
+name = "b5_crates_flags_no_out_dir_still_runs"
+file = "src/lib.rs"
+pattern = """
+    let (Ok(manifest_dir), Ok(out_dir)) = (
+        std::env::var("CARGO_MANIFEST_DIR"),
+        std::env::var("OUT_DIR")
+    ) else {"""
+change = """
+    let (Ok(manifest_dir), out_dir) = (
+        std::env::var("CARGO_MANIFEST_DIR"),
+        std::env::var("OUT_DIR").unwrap_or_default()
+    ) else {"""
+
+[[mutations]]
+name = "b6_write_schema_nothing_written"
+file = "src/lib.rs"
+pattern = """
+    std::io::Write::write_all(&mut schema_file, &json.into_bytes())
+        .expect("Failed to write to schema file");
+"""
+change = """
+    let _ = (&mut schema_file, json);
+"""
+
+[[mutations]]
+name = "b6_minify_keeps_whitespace"
+file = "src/lib.rs"
+pattern = """
+        } else if !c.is_whitespace() {
+            out.push(c);"""
+change = """
+        } else {
+            out.push(c);"""
+
+[[mutations]]
+name = "b6_crate_env_prefix_single_underscore"
+file = "src/lib.rs"
+pattern = """format!("ODRA_MODULE__{}", crate_name.replace('-', "_"))"""
+change = """format!("ODRA_MODULE_{}", crate_name.replace('-', "_"))"""
+
+[[mutations]]
+name = "b6_crates_source_no_header"
+file = "src/lib.rs"
+pattern = '''
+    let mut source = String::from(
+        "// Generated by odra-build from Odra.toml: the dependency crates that define contracts.\n"
+    );'''
+change = "    let mut source = String::new();"
+
+[[mutations]]
+name = "b6_deps_header_continue_dropped"
+file = "src/lib.rs"
+pattern = """
+                Section::Other
+            };
+            continue;
+"""
+change = """
+                Section::Other
+            };
+"""
+skip = "equivalent: a header line reaches the key match only if it contains =, and then the section is Other (dependencies and dependencies.name headers have no =), whose arm does nothing"
+
+[[mutations]]
+name = "b6_lib_name_comment_after_quotes"
+file = "src/lib.rs"
+pattern = "let name = name.split('#').next().unwrap_or(name).trim();"
+change = """
+let name = name.trim();
+            let name = name.split('#').next().unwrap_or(name);"""
+
+[[mutations]]
+name = "b6_schema_rerun_points_to_copy"
+file = "src/lib.rs"
+pattern = """
+            flags.push(format!(
+                "cargo:rustc-env=ODRA_CONTRACT_SCHEMA_PATH={}",
+                embedded.display()
+            ));"""
+change = """
+            flags.push(format!(
+                "cargo:rustc-env=ODRA_CONTRACT_SCHEMA_PATH={}",
+                out_dir
+            ));"""
+
+[[mutations]]
+name = "b6_backend_cfg_unquoted"
+file = "src/lib.rs"
+pattern = '''
+        "cargo:rustc-cfg=odra_backend=\"{}\"",
+'''
+change = """
+        "cargo:rustc-cfg=odra_backend={}",
+"""
+
+[[mutations]]
+name = "b7_sel_watched_without_protocol"
+file = "src/lib.rs"
+pattern = "let mut watched = vec![BUILD_PROTOCOL_ENV.to_string()];"
+change = "let mut watched: Vec<String> = vec![];"
+
+[[mutations]]
+name = "b7_sel_module_last_variable"
+file = "src/lib.rs"
+pattern = """
+            .filter_map(|variable| env(variable))
+            .find(|module| !module.is_empty());"""
+change = """
+            .filter_map(|variable| env(variable))
+            .filter(|module| !module.is_empty())
+            .last();"""
+
+[[mutations]]
+name = "b7_snake_peek_skipped_last"
+file = "src/lib.rs"
+pattern = """
+                if let Some(next) = chars.peek() {
+                    if next.is_lowercase() {"""
+change = """
+                if let Some(next) = chars.peek().or(Some(&'x')) {
+                    if next.is_lowercase() {"""
+
+[[mutations]]
+name = "b7_deps_target_counted"
+file = "src/lib.rs"
+pattern = '            } else if let Some(name) = header.strip_prefix("dependencies.") {'
+change = '            } else if let Some(name) = header.split("dependencies.").nth(1) {'
+
+[[mutations]]
+name = "b7_crates_dedup_before_sort"
+file = "src/lib.rs"
+pattern = """
+    crates.sort();
+    crates.dedup();
+"""
+change = """
+    crates.dedup();
+    crates.sort();
+"""
+
+[[mutations]]
+name = "b7_fqns_no_line_trim"
+file = "src/lib.rs"
+pattern = '.filter_map(|line| line.trim().strip_prefix("fqn"))'
+change = '.filter_map(|line| line.strip_prefix("fqn"))'
+
+[[mutations]]
+name = "b8_lib_section_ends_at_array_only"
+file = "src/lib.rs"
+pattern = """
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.strip_prefix("name"))"""
+change = """
+        .take_while(|line| !line.starts_with("[["))
+        .filter_map(|line| line.strip_prefix("name"))"""
+
+[[mutations]]
+name = "b8_key_single_quotes_kept"
+file = "src/lib.rs"
+pattern = '''
+        .trim_matches(|c| c == '"' || c == '\'')
+        .replace('-', "_")'''
+change = """
+        .trim_matches(|c| c == '"')
+        .replace('-', "_")"""
+
+[[mutations]]
+name = "b8_odra_toml_farthest"
+file = "src/lib.rs"
+pattern = """
+        .map(|dir| dir.join("Odra.toml"))
+        .find(|path| path.is_file())"""
+change = """
+        .map(|dir| dir.join("Odra.toml"))
+        .filter(|path| path.is_file())
+        .last()"""
+
+[[mutations]]
+name = "b8_schema_farthest"
+file = "src/lib.rs"
+pattern = """
+        .map(|dir| dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))
+        .find(|path| path.is_file())"""
+change = """
+        .map(|dir| dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))
+        .filter(|path| path.is_file())
+        .last()"""
+
+[[mutations]]
+name = "b8_crates_manifest_from_odra_toml_dir"
+file = "src/lib.rs"
+pattern = '    let manifest = std::fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap_or_default();'
+change = '    let manifest = std::fs::read_to_string(manifest_dir.join("Odra.toml")).unwrap_or_default();'
+
+[[mutations]]
+name = "b8_deps_dotted_optional_any_value"
+file = "src/lib.rs"
+pattern = '|| (key.ends_with(".optional") && value == "true");'
+change = '|| key.ends_with(".optional");'
+
+[[mutations]]
+name = "b9_sel_per_crate_own_false"
+file = "src/lib.rs"
+pattern = """
+                cfg: format!("{}::{}", crate_name, module_file_name(&module)),
+                watched,
+                own: true
+"""
+change = """
+                cfg: format!("{}::{}", crate_name, module_file_name(&module)),
+                watched,
+                own: false
+"""
+
+[[mutations]]
+name = "b9_sel_cfg_package_name"
+file = "src/lib.rs"
+pattern = 'cfg: format!("{}::{}", crate_name, module_file_name(&module)),'
+change = 'cfg: format!("{}::{}", package, module_file_name(&module)),'
+
+[[mutations]]
+name = "b9_deps_crate_name_dash_kept"
+file = "src/lib.rs"
+pattern = '''
+        .trim_matches(|c| c == '"' || c == '\'')
+        .replace('-', "_")'''
+change = '''
+        .trim_matches(|c| c == '"' || c == '\'')
+        .to_string()'''
+
+[[mutations]]
+name = "b9_minify_whitespace_space_only"
+file = "src/lib.rs"
+pattern = """
+        } else if !c.is_whitespace() {
+            out.push(c);"""
+change = """
+        } else if c != ' ' {
+            out.push(c);"""
+
+[[mutations]]
+name = "b9_schema_name_not_snake"
+file = "src/lib.rs"
+pattern = 'format!("{}_schema.json", to_snake_case(module_file_name(module)))'
+change = 'format!("{}_schema.json", module_file_name(module).to_lowercase())'
+
+[[mutations]]
+name = "b9_crates_flags_rerun_on_manifest_dir"
+file = "src/lib.rs"
+pattern = """
+    if let Some(path) = &odra_toml {
+        flags.push(format!("cargo:rerun-if-changed={}", path.display()));"""
+change = """
+    if let Some(path) = &odra_toml {
+        flags.push(format!("cargo:rerun-if-changed={}", manifest_dir.display()));"""
+
+[[mutations]]
+name = "b10_minify_backslash_before_escaped"
+file = "src/lib.rs"
+pattern = '''
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+'''
+change = '''
+                '\\' => escaped = true,
+                _ if escaped => escaped = false,
+'''
+
+[[mutations]]
+name = "b10_write_schema_create_dir_no_parents"
+file = "src/lib.rs"
+pattern = '        std::fs::create_dir_all(path).expect("Failed to create resources directory");'
+change = '        std::fs::create_dir(path).expect("Failed to create resources directory");'
+
+[[mutations]]
+name = "b10_lists_contract_any_segment"
+file = "src/lib.rs"
+pattern = '.any(|fqn| fqn.rsplit("::").next() == Some(contract_name));'
+change = '.any(|fqn| fqn.split("::").any(|s| s == contract_name));'
+
+[[mutations]]
+name = "b10_deps_optional_value_any_true"
+file = "src/lib.rs"
+pattern = """let optional = value.replace(' ', "").contains("optional=true")"""
+change = 'let optional = value.contains("true")'
+
+[[mutations]]
+name = "b10_crates_flags_odra_toml_from_out_dir"
+file = "src/lib.rs"
+pattern = "    let odra_toml = find_odra_toml(manifest_dir);"
+change = "    let odra_toml = find_odra_toml(Path::new(&out_dir));"
+
+[[mutations]]
+name = "b11_contract_schema_module_default"
+file = "src/lib.rs"
+pattern = 'let module = std::env::var("ODRA_MODULE").expect("ODRA_MODULE environment variable is not set");'
+change = 'let module = std::env::var("ODRA_MODULE").unwrap_or_default();'
+
+[[mutations]]
+name = "b11_snake_digit_counts_as_lower"
+file = "src/lib.rs"
+pattern = "                    if next.is_lowercase() {"
+change = "                    if !next.is_uppercase() {"
+
+[[mutations]]
+name = "b11_lib_header_prefix"
+file = "src/lib.rs"
+pattern = '        .skip_while(|line| *line != "[lib]")'
+change = '        .skip_while(|line| !line.starts_with("[lib"))'
+skip = "equivalent for Cargo manifests: no other Cargo table name starts with lib; it differs only for a [lib] header with a trailing comment, the reported bug at lib.rs:133, which a test must not pin"
+
+[[mutations]]
+name = "b11_deps_split_last_eq"
+file = "src/lib.rs"
+pattern = "let Some((key, value)) = line.split_once('=') else {"
+change = "let Some((key, value)) = line.rsplit_once('=') else {"
+
+[[mutations]]
+name = "b11_selection_cfg_trimmed_module_lost"
+file = "src/lib.rs"
+pattern = "    fn own_module(&self) -> Option<&str> {"
+change = """
+    fn own_module(&self) -> Option<&str> {
+        if self.cfg.contains("::") { return None; }"""
+
+[[mutations]]
+name = "b12_build_schema_flags_any_cfg"
+file = "src/lib.rs"
+pattern = "    contract_schema_flags(selection.own_module())"
+change = "    contract_schema_flags(Some(selection.cfg.as_str()))"
+
+[[mutations]]
+name = "b12_crates_flags_no_manifest_dir_still_runs"
+file = "src/lib.rs"
+pattern = """
+    let (Ok(manifest_dir), Ok(out_dir)) = (
+        std::env::var("CARGO_MANIFEST_DIR"),"""
+change = """
+    let (manifest_dir, Ok(out_dir)) = (
+        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default(),"""
+
+[[mutations]]
+name = "b12_fqns_trim_order"
+file = "src/lib.rs"
+pattern = """.map(|fqn| fqn.trim().trim_matches('"'))"""
+change = """.map(|fqn| fqn.trim_matches('"').trim())"""
+
+[[mutations]]
+name = "b12_warning_names_struct_only"
+file = "src/lib.rs"
+pattern = """
+                module,
+                path.display(),
+                to_snake_case(contract)"""
+change = """
+                contract,
+                path.display(),
+                to_snake_case(contract)"""
+
+[[mutations]]
+name = "b13_minified_copy_write_error_ignored"
+file = "src/lib.rs"
+pattern = "    std::fs::write(&copy, minify_json(&content)).map_err(|e| e.to_string())?;"
+change = "    let _ = std::fs::write(&copy, minify_json(&content));"
+
+[[mutations]]
+name = "b13_deps_table_optional_clears_all"
+file = "src/lib.rs"
+pattern = "                names.pop();"
+change = "                names.clear();"
+
+[[mutations]]
+name = "b13_schema_copy_to_manifest_dir"
+file = "src/lib.rs"
+pattern = '            let out_dir = std::env::var("OUT_DIR").unwrap_or_default();'
+change = "            let out_dir = manifest_dir.clone();"
