@@ -575,6 +575,44 @@ mod tests {
     }
 
     #[test]
+    fn displays_errors() {
+        let cases = [
+            (Error::InvalidHexString, "Invalid hex string"),
+            (Error::InvalidBinaryString, "Invalid binary string"),
+            (Error::HexDecode, "Hex decode error"),
+            (Error::Parse("bad".into()), "bad"),
+            (Error::BigUint("big".into()), "big"),
+            (Error::Serialization, "Serialization error"),
+            (Error::Deserialization, "Deserialization error"),
+            (Error::InvalidURef, "Invalid URef"),
+            (Error::InvalidPublicKey, "Invalid public key"),
+            (Error::InvalidMap, "Invalid map"),
+            (
+                Error::InvalidEventMemberType("X".into()),
+                "Invalid event member type X"
+            ),
+            (Error::InvalidEventType("X".into()), "Invalid event type X"),
+            (Error::UnexpectedType, "Unexpected type while decoding"),
+            (Error::Other("x".into()), "Unexpected error: x")
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+        }
+        assert_eq!(
+            DecodeError::Value(Error::HexDecode).to_string(),
+            "Hex decode error"
+        );
+        assert_eq!(
+            DecodeError::Decoding("short".into()).to_string(),
+            "Decoding error: short"
+        );
+        assert_eq!(
+            DecodeError::UnknownType("Point".into()).to_string(),
+            "Unknown type `Point`"
+        );
+    }
+
+    #[test]
     fn describes_the_expected_formats() {
         let text = |format: Format| (format.to_string(), format!("{format:?}"));
         let lines = |s: &str| (s.to_string(), s.to_string());

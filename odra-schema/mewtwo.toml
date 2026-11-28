@@ -1950,3 +1950,49 @@ pattern = """
 change = """
         collisions.join(", ")
     ))"""
+
+[[mutations]]
+name = "er_decode_unknown_type_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Unknown type `{0}`")]'
+change = '    #[error("Unknown type")]'
+
+[[mutations]]
+name = "er_decode_decoding_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Decoding error: {0}")]'
+change = '    #[error("Decoding error")]'
+
+[[mutations]]
+name = "er_decode_value_not_transparent"
+file = "src/codec/error.rs"
+pattern = """
+    #[error(transparent)]
+    Value(#[from] Error),"""
+change = """
+    #[error("Value error")]
+    Value(#[from] Error),"""
+
+[[mutations]]
+name = "er_other_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Unexpected error: {0}")]'
+change = '    #[error("Unexpected error")]'
+
+[[mutations]]
+name = "er_event_type_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Invalid event type {0}")]'
+change = '    #[error("Invalid event type")]'
+
+[[mutations]]
+name = "ty_u512_as_u256"
+file = "src/ty.rs"
+pattern = """
+impl NamedCLTyped for U512 {
+    fn ty() -> NamedCLType {
+        NamedCLType::U512"""
+change = """
+impl NamedCLTyped for U512 {
+    fn ty() -> NamedCLType {
+        NamedCLType::U256"""
