@@ -600,6 +600,41 @@ mod tests {
     }
 
     #[test]
+    fn named_keys_of_the_permit_state() {
+        use crate::test_utils::{base64_key, dictionary_value, named_value};
+
+        let Setup {
+            env,
+            mut wrapper,
+            alice,
+            bob,
+            alice_pubkey,
+            ..
+        } = setup();
+        let value: U256 = 5u64.into();
+        let signature = sign_permit(
+            &env,
+            &alice,
+            wrapper.address(),
+            alice,
+            bob,
+            value,
+            U256::zero(),
+            u64::MAX
+        );
+        wrapper.permit(alice, bob, value, u64::MAX, alice_pubkey, signature);
+
+        assert_eq!(
+            named_value(&env, &wrapper, "chain_name"),
+            Some(CHAIN_NAME.to_string())
+        );
+        assert_eq!(
+            dictionary_value(&env, &wrapper, "permit_nonces", &base64_key(&alice)),
+            Some(U256::one())
+        );
+    }
+
+    #[test]
     fn permit_is_valid_at_its_deadline() {
         let Setup {
             env,

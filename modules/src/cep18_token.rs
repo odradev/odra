@@ -393,6 +393,56 @@ pub(crate) mod tests {
         assert_eq!(U256::from_bytes(&bytes).unwrap().0, U256::from(42));
     }
 
+    /// Wallets and explorers read a CEP-18 token by these named keys.
+    #[test]
+    fn named_keys_follow_cep18() {
+        use crate::test_utils::{base64_key, dictionary_value, layout_key, named_value};
+        use odra::casper_types::bytesrepr::ToBytes;
+        use odra::schema::SchemaStorageLayout;
+
+        let mut token = setup();
+        let env = token.env().clone();
+        let (owner, spender) = (env.get_account(0), env.get_account(1));
+        token.approve(&spender, &U256::from(42));
+
+        assert_eq!(
+            named_value(&env, &token, "name"),
+            Some(TOKEN_NAME.to_string())
+        );
+        assert_eq!(
+            named_value(&env, &token, "symbol"),
+            Some(TOKEN_SYMBOL.to_string())
+        );
+        assert_eq!(named_value(&env, &token, "decimals"), Some(TOKEN_DECIMALS));
+        assert_eq!(
+            named_value(&env, &token, "total_supply"),
+            Some(U256::from(TOKEN_TOTAL_SUPPLY))
+        );
+        assert_eq!(
+            dictionary_value(&env, &token, "balances", &base64_key(&owner)),
+            Some(U256::from(TOKEN_TOTAL_SUPPLY))
+        );
+        let allowance_key = layout_key(
+            &Cep18Example::storage_kind(),
+            "token.allowances",
+            &[(owner, spender).to_bytes().unwrap()]
+        );
+        assert_eq!(
+            dictionary_value(&env, &token, "allowances", &allowance_key),
+            Some(U256::from(42))
+        );
+    }
+
+    /// Clients tell the CEP-18 errors apart by these codes.
+    #[test]
+    fn error_codes() {
+        use crate::cep18::errors::Error;
+
+        assert_eq!(Error::InsufficientBalance as u16, 60001);
+        assert_eq!(Error::InsufficientAllowance as u16, 60002);
+        assert_eq!(Error::CannotTargetSelfUser as u16, 60003);
+    }
+
     #[test]
     fn init_mints_the_initial_supply_to_the_deployer() {
         let token = setup();

@@ -1363,4 +1363,51 @@ mod tests {
         let metadata = BTreeMap::<String, String>::from_bytes(&bytes).unwrap().0;
         assert!(metadata.is_empty());
     }
+
+    /// Wallets and explorers read a CEP-95 token by these named keys.
+    #[test]
+    fn test_named_keys_follow_cep95() {
+        use crate::test_utils::{base64_key, dictionary_value, layout_key, named_value};
+        use odra::casper_types::bytesrepr::ToBytes;
+        use odra::schema::SchemaStorageLayout;
+
+        let (env, mut cep95) = setup();
+        let owner = env.caller();
+        let (spender, operator) = (env.get_account(10), env.get_account(11));
+        let token_id = U256::from(1);
+        cep95.mint(owner, token_id, vec![("k".to_string(), "v".to_string())]);
+        cep95.approve(spender, token_id);
+        cep95.approve_for_all(operator);
+
+        assert_eq!(
+            named_value(&env, &cep95, "name"),
+            Some("TestToken".to_string())
+        );
+        assert_eq!(named_value(&env, &cep95, "symbol"), Some("TT".to_string()));
+        assert_eq!(
+            dictionary_value(&env, &cep95, "balances", &base64_key(&owner)),
+            Some(U256::one())
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "owners", &base64_key(&token_id)),
+            Some(Some(owner))
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "approvals", &base64_key(&token_id)),
+            Some(Some(spender))
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "token_metadata", &base64_key(&token_id)),
+            Some(BTreeMap::from([("k".to_string(), "v".to_string())]))
+        );
+        let operator_key = layout_key(
+            &BasicCep95::storage_kind(),
+            "token.operators",
+            &[(owner, operator).to_bytes().unwrap()]
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "operators", &operator_key),
+            Some(true)
+        );
+    }
 }

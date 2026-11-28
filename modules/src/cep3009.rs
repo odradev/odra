@@ -1298,6 +1298,36 @@ mod tests {
     }
 
     #[test]
+    fn named_keys_of_the_authorization_state() {
+        use crate::test_utils::{dictionary_value, layout_key, named_value};
+        use odra::casper_types::bytesrepr::ToBytes;
+        use odra::schema::SchemaStorageLayout;
+
+        let mut setup = setup();
+        try_transfer_in_window(&mut setup, 0, u64::MAX, 25).unwrap();
+        let Setup {
+            env,
+            wrapper,
+            alice,
+            ..
+        } = setup;
+
+        assert_eq!(
+            named_value(&env, &wrapper, "chain_name"),
+            Some(CHAIN_NAME.to_string())
+        );
+        let key = layout_key(
+            &CEP3009Wrapper::storage_kind(),
+            "cep3009.used_nonces",
+            &[(alice, fresh_nonce(25)).to_bytes().unwrap()]
+        );
+        assert_eq!(
+            dictionary_value(&env, &wrapper, "used_nonces", &key),
+            Some(true)
+        );
+    }
+
+    #[test]
     fn the_validity_window_excludes_both_ends() {
         let mut setup = setup();
         setup.env.advance_block_time(Duration::from_secs(100));

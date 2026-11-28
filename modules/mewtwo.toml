@@ -2683,3 +2683,171 @@ name = "auth_state_wrong_key"
 file = "src/cep3009.rs"
 pattern = "        self.used_nonces.get_or_default(&authorizer, &nonce)"
 change = "        !self.used_nonces.get_or_default(&authorizer, &nonce)"
+
+[[mutations]]
+name = "key_cep18_allowances"
+file = "src/cep18/storage.rs"
+pattern = 'const ALLOWANCES_KEY: &str = "allowances";'
+change = 'const ALLOWANCES_KEY: &str = "cep18_allowances";'
+
+[[mutations]]
+name = "key_cep18_balances"
+file = "src/cep18/storage.rs"
+pattern = 'const BALANCES_KEY: &str = "balances";'
+change = 'const BALANCES_KEY: &str = "cep18_balances";'
+
+[[mutations]]
+name = "key_cep18_name"
+file = "src/cep18/storage.rs"
+pattern = 'const NAME_KEY: &str = "name";'
+change = 'const NAME_KEY: &str = "cep18_name";'
+
+[[mutations]]
+name = "key_cep18_decimals"
+file = "src/cep18/storage.rs"
+pattern = 'const DECIMALS_KEY: &str = "decimals";'
+change = 'const DECIMALS_KEY: &str = "cep18_decimals";'
+
+[[mutations]]
+name = "key_cep18_symbol"
+file = "src/cep18/storage.rs"
+pattern = 'const SYMBOL_KEY: &str = "symbol";'
+change = 'const SYMBOL_KEY: &str = "cep18_symbol";'
+
+[[mutations]]
+name = "key_cep18_total_supply"
+file = "src/cep18/storage.rs"
+pattern = 'const TOTAL_SUPPLY_KEY: &str = "total_supply";'
+change = 'const TOTAL_SUPPLY_KEY: &str = "cep18_total_supply";'
+
+[[mutations]]
+name = "key_cep95_balances"
+file = "src/cep95.rs"
+pattern = 'const KEY_BALANCES: &str = "balances";'
+change = 'const KEY_BALANCES: &str = "nft_balances";'
+
+[[mutations]]
+name = "key_cep95_name"
+file = "src/cep95.rs"
+pattern = 'const KEY_NAME: &str = "name";'
+change = 'const KEY_NAME: &str = "nft_name";'
+
+[[mutations]]
+name = "key_cep95_symbol"
+file = "src/cep95.rs"
+pattern = 'const KEY_SYMBOL: &str = "symbol";'
+change = 'const KEY_SYMBOL: &str = "nft_symbol";'
+
+[[mutations]]
+name = "key_cep95_approvals"
+file = "src/cep95.rs"
+pattern = 'const KEY_APPROVED: &str = "approvals";'
+change = 'const KEY_APPROVED: &str = "nft_approvals";'
+
+[[mutations]]
+name = "key_cep95_operators"
+file = "src/cep95.rs"
+pattern = 'const KEY_OPERATORS: &str = "operators";'
+change = 'const KEY_OPERATORS: &str = "nft_operators";'
+
+[[mutations]]
+name = "key_cep95_token_metadata"
+file = "src/cep95.rs"
+pattern = 'const KEY_METADATA: &str = "token_metadata";'
+change = 'const KEY_METADATA: &str = "nft_token_metadata";'
+
+[[mutations]]
+name = "key_cep95_owners"
+file = "src/cep95.rs"
+pattern = 'const KEY_OWNERS: &str = "owners";'
+change = 'const KEY_OWNERS: &str = "nft_owners";'
+
+[[mutations]]
+name = "key_cep2612_chain_name"
+file = "src/cep2612.rs"
+pattern = 'const CHAIN_NAME_KEY: &str = "chain_name";'
+change = 'const CHAIN_NAME_KEY: &str = "permit_chain_name";'
+
+[[mutations]]
+name = "key_cep2612_nonces"
+file = "src/cep2612.rs"
+pattern = 'const PERMIT_NONCES_KEY: &str = "permit_nonces";'
+change = 'const PERMIT_NONCES_KEY: &str = "nonces";'
+
+[[mutations]]
+name = "key_cep3009_chain_name"
+file = "src/cep3009.rs"
+pattern = 'const CHAIN_NAME_KEY: &str = "chain_name";'
+change = 'const CHAIN_NAME_KEY: &str = "auth_chain_name";'
+
+[[mutations]]
+name = "key_cep3009_used_nonces"
+file = "src/cep3009.rs"
+pattern = 'const USED_NONCES_KEY: &str = "used_nonces";'
+change = 'const USED_NONCES_KEY: &str = "nonces";'
+
+[[mutations]]
+name = "key_dapp_dapp"
+file = "src/dapp/storage.rs"
+pattern = 'pub const DAPP_KEY: &str = "__dapp";'
+change = 'pub const DAPP_KEY: &str = "dapp_dapp";'
+
+[[mutations]]
+name = "key_dapp_registry"
+file = "src/dapp/storage.rs"
+pattern = 'pub const REGISTRY_KEY: &str = "registry";'
+change = 'pub const REGISTRY_KEY: &str = "dapp_registry";'
+
+[[mutations]]
+name = "key_dapp_name"
+file = "src/dapp/storage.rs"
+pattern = 'pub const NAME_KEY: &str = "name";'
+change = 'pub const NAME_KEY: &str = "dapp_name";'
+
+[[mutations]]
+name = "key_dapp_description"
+file = "src/dapp/storage.rs"
+pattern = 'pub const DESCRIPTION_KEY: &str = "description";'
+change = 'pub const DESCRIPTION_KEY: &str = "dapp_description";'
+
+[[mutations]]
+name = "key_dapp_website_url"
+file = "src/dapp/storage.rs"
+pattern = 'pub const WEBSITE_URL_KEY: &str = "website_url";'
+change = 'pub const WEBSITE_URL_KEY: &str = "dapp_website_url";'
+
+[[mutations]]
+name = "key_dapp_icon_url"
+file = "src/dapp/storage.rs"
+pattern = 'pub const ICON_URL_KEY: &str = "icon_url";'
+change = 'pub const ICON_URL_KEY: &str = "dapp_icon_url";'
+
+[[mutations]]
+name = "key_dapp_contracts"
+file = "src/dapp/storage.rs"
+pattern = 'pub const CONTRACTS_KEY: &str = "contracts";'
+change = 'pub const CONTRACTS_KEY: &str = "dapp_contracts";'
+
+[[mutations]]
+name = "key_dapp_registrars"
+file = "src/dapp/storage.rs"
+pattern = 'pub const REGISTRARS_KEY: &str = "registrars";'
+change = 'pub const REGISTRARS_KEY: &str = "dapp_registrars";'
+
+[[mutations]]
+name = "code_cep18_insufficient_balance"
+file = "src/cep18/errors.rs"
+pattern = "    InsufficientBalance = 60001,"
+change = "    InsufficientBalance = 60011,"
+
+[[mutations]]
+name = "code_cep18_insufficient_allowance"
+file = "src/cep18/errors.rs"
+pattern = "    InsufficientAllowance = 60002,"
+change = "    InsufficientAllowance = 60012,"
+
+[[mutations]]
+name = "code_cep18_cannot_target_self"
+file = "src/cep18/errors.rs"
+pattern = "    CannotTargetSelfUser = 60003"
+change = "    CannotTargetSelfUser = 60013"
