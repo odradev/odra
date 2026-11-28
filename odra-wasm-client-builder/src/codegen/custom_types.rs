@@ -380,4 +380,251 @@ mod test {
         );
         pretty_assertions::assert_eq!(tokens.to_string(), expected.to_string());
     }
+
+    fn member(name: &str, ty: NamedCLType) -> StructMember {
+        StructMember {
+            name: name.to_string(),
+            description: None,
+            ty: Type(ty)
+        }
+    }
+
+    #[test]
+    fn struct_def_full_output() {
+        let tokens = struct_def(
+            "Payout",
+            &[
+                member("count", NamedCLType::U8),
+                member("total_amount", NamedCLType::U256)
+            ],
+            "A payout".to_string()
+        );
+        let expected = quote::quote! {
+            #[doc = "A payout"]
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+            #[wasm_bindgen(getter_with_clone)]
+            pub struct Payout {
+                #[wasm_bindgen(js_name = "count")] pub count: u8,
+                #[wasm_bindgen(js_name = "totalAmount")] total_amount: odra_wasm_client::casper_types::U256
+            }
+
+            #[wasm_bindgen]
+            impl Payout {
+                #[wasm_bindgen(constructor)]
+                pub fn new(#[wasm_bindgen(js_name = "count")] count: u8, #[wasm_bindgen(js_name = "totalAmount")] total_amount: odra_wasm_client::types::U256) -> Result<Self, JsError> {
+                    Ok(Self {
+                        count,
+                        total_amount: odra_wasm_client::types::IntoOdraValue::into_odra_value(total_amount)?
+                    })
+                }
+
+                #[wasm_bindgen(js_name = "toJson")]
+                pub fn to_json(&self) -> JsValue {
+                    JsValue::from_serde(self).unwrap_or(JsValue::null())
+                }
+
+                #[wasm_bindgen(setter)]
+                pub fn set_total_amount(&mut self, value: odra_wasm_client::types::U256) {
+                    self.total_amount = odra_wasm_client::types::IntoOdraValue::into_odra_value(value).unwrap();
+                }
+                #[wasm_bindgen(getter)]
+                pub fn total_amount(&self) -> odra_wasm_client::types::U256 {
+                    odra_wasm_client::types::IntoWasmValue::to_wasm_value(self.total_amount.clone())
+                }
+            }
+
+            impl odra_wasm_client::casper_types::bytesrepr::FromBytes for Payout {
+                fn from_bytes(bytes: &[u8]) -> Result<(Self, &[u8]), odra_wasm_client::casper_types::bytesrepr::Error> {
+                    let (count, bytes) = odra_wasm_client::casper_types::bytesrepr::FromBytes::from_bytes(bytes)?;
+                    let (total_amount, bytes) = odra_wasm_client::casper_types::bytesrepr::FromBytes::from_bytes(bytes)?;
+                    Ok((Self { count, total_amount }, bytes))
+                }
+            }
+
+            impl odra_wasm_client::casper_types::bytesrepr::ToBytes for Payout {
+                fn to_bytes(
+                    &self
+                ) -> Result<Vec<u8>, odra_wasm_client::casper_types::bytesrepr::Error> {
+                    let mut result = Vec::with_capacity(self.serialized_length());
+                    result.extend(odra_wasm_client::casper_types::bytesrepr::ToBytes::to_bytes(&self.count)?);
+                    result.extend(odra_wasm_client::casper_types::bytesrepr::ToBytes::to_bytes(&self.total_amount)?);
+                    Ok(result)
+                }
+                fn serialized_length(&self) -> usize {
+                    let mut result = 0;
+                    result += self.count.serialized_length();
+                    result += self.total_amount.serialized_length();
+                    result
+                }
+            }
+
+            impl odra_wasm_client::casper_types::CLTyped for Payout {
+                fn cl_type() -> odra_wasm_client::casper_types::CLType {
+                    odra_wasm_client::casper_types::CLType::Any
+                }
+            }
+
+            impl odra_wasm_client::types::IntoOdraValue<Payout> for Payout {
+                fn into_odra_value(self) -> Result<Payout, JsError> {
+                    Ok(self)
+                }
+            }
+
+            impl odra_wasm_client::types::IntoWasmValue<Payout> for Payout {
+                fn to_wasm_value(self) -> Self {
+                    self
+                }
+            }
+        };
+        pretty_assertions::assert_eq!(tokens.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn enum_def_full_output() {
+        let variant = |name: &str, discriminant: u16| EnumVariant {
+            name: name.to_string(),
+            description: None,
+            discriminant,
+            ty: Type(NamedCLType::Unit)
+        };
+        let tokens = enum_def(
+            "Mode",
+            &[variant("Off", 0), variant("On", 2)],
+            "The mode".to_string()
+        );
+        let expected = quote::quote! {
+            #[doc = "The mode"]
+            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+            #[wasm_bindgen]
+            pub enum Mode {
+                Off = 0isize,
+                On = 2isize
+            }
+
+            impl odra_wasm_client::casper_types::bytesrepr::FromBytes for Mode {
+                fn from_bytes(bytes: &[u8]) -> Result<(Self, &[u8]), odra_wasm_client::casper_types::bytesrepr::Error> {
+                    let (result, bytes): (u8, _) = odra_wasm_client::casper_types::bytesrepr::FromBytes::from_bytes(bytes)?;
+                    match result {
+                        0u8 => Ok((Self::Off, bytes)),
+                        2u8 => Ok((Self::On, bytes)),
+                        _ => Err(odra_wasm_client::casper_types::bytesrepr::Error::Formatting)
+                    }
+                }
+            }
+
+            impl odra_wasm_client::casper_types::bytesrepr::ToBytes for Mode {
+                fn to_bytes(
+                    &self
+                ) -> Result<Vec<u8>, odra_wasm_client::casper_types::bytesrepr::Error> {
+                    Ok(vec![(self.clone() as u8)])
+                }
+                fn serialized_length(&self) -> usize {
+                    odra_wasm_client::casper_types::bytesrepr::U8_SERIALIZED_LENGTH
+                }
+            }
+
+            impl odra_wasm_client::casper_types::CLTyped for Mode {
+                fn cl_type() -> odra_wasm_client::casper_types::CLType {
+                    odra_wasm_client::casper_types::CLType::U8
+                }
+            }
+
+            impl odra_wasm_client::types::IntoOdraValue<Mode> for Mode {
+                fn into_odra_value(self) -> Result<Mode, JsError> {
+                    Ok(self)
+                }
+            }
+
+            impl odra_wasm_client::types::IntoWasmValue<Mode> for Mode {
+                fn to_wasm_value(self) -> Self {
+                    self
+                }
+            }
+        };
+        pretty_assertions::assert_eq!(tokens.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn types_def_keeps_order_and_descriptions() {
+        use odra_schema::casper_contract_schema::{CustomType, TypeName};
+        let defs = types_def(vec![
+            CustomType::Enum {
+                name: TypeName("Mode".to_string()),
+                description: Some("The mode".to_string()),
+                variants: vec![]
+            },
+            CustomType::Struct {
+                name: TypeName("Payout".to_string()),
+                description: Some("A payout".to_string()),
+                members: vec![member("count", NamedCLType::U8)]
+            },
+        ]);
+        assert_eq!(defs.len(), 2);
+        assert_eq!(
+            defs[0].to_string(),
+            enum_def("Mode", &[], "The mode".to_string()).to_string()
+        );
+        assert_eq!(
+            defs[1].to_string(),
+            struct_def(
+                "Payout",
+                &[member("count", NamedCLType::U8)],
+                "A payout".to_string()
+            )
+            .to_string()
+        );
+    }
+
+    #[test]
+    fn user_errors_keep_order_and_codes() {
+        let errors = [
+            UserError {
+                name: "First".to_string(),
+                description: None,
+                discriminant: 60_000
+            },
+            UserError {
+                name: "Second".to_string(),
+                description: Some("Two".to_string()),
+                discriminant: 7
+            }
+        ];
+        let expected = quote::quote!(
+            #[wasm_bindgen]
+            #[derive(Debug, Clone)]
+            pub enum VaultErrors {
+                #[doc = ""]
+                First = 60000isize,
+                #[doc = "Two"]
+                Second = 7isize
+            }
+        );
+        pretty_assertions::assert_eq!(
+            user_errors("Vault", &errors).to_string(),
+            expected.to_string()
+        );
+    }
+
+    /// A field whose wasm type differs from its Odra type is converted in the constructor;
+    /// one with the same type is moved in as it is.
+    #[test]
+    fn field_init_converts_only_when_types_differ() {
+        assert_eq!(
+            field_init(&member("name", NamedCLType::String)).to_string(),
+            quote::quote!(name).to_string()
+        );
+        assert_eq!(
+            field_init(&member("owner", NamedCLType::Key)).to_string(),
+            quote::quote!(owner: odra_wasm_client::types::IntoOdraValue::into_odra_value(owner)?)
+                .to_string()
+        );
+    }
+
+    #[test]
+    fn test_field_arg() {
+        assert_eq!(
+            field_arg(&member("total_amount", NamedCLType::U512)),
+            parse_quote!(#[wasm_bindgen(js_name = "totalAmount")] total_amount: odra_wasm_client::types::U512)
+        );
+    }
 }

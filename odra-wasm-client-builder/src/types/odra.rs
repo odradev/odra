@@ -94,3 +94,142 @@ impl From<&Type> for OdraType {
         OdraType(ty.0.clone())
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use odra_schema::casper_contract_schema::NamedCLType as T;
+
+    fn b(t: T) -> Box<T> {
+        Box::new(t)
+    }
+
+    fn copyable(t: T) -> bool {
+        OdraType(t).is_copyable()
+    }
+
+    fn tokens(t: T) -> String {
+        OdraType(t).to_token_stream().to_string()
+    }
+
+    fn quoted(ts: proc_macro2::TokenStream) -> String {
+        ts.to_string()
+    }
+
+    #[test]
+    fn copyable_types() {
+        for t in [
+            T::String,
+            T::ByteArray(32),
+            T::Bool,
+            T::I32,
+            T::I64,
+            T::U8,
+            T::U32,
+            T::U64,
+            T::Custom("MyType".to_string()),
+            T::Option(b(T::U8)),
+            T::List(b(T::String)),
+            T::Result {
+                ok: b(T::U32),
+                err: b(T::Custom("E".to_string()))
+            }
+        ] {
+            assert!(copyable(t.clone()), "{t:?} should be copyable");
+        }
+    }
+
+    #[test]
+    fn non_copyable_types() {
+        for t in [
+            T::U128,
+            T::U256,
+            T::U512,
+            T::Unit,
+            T::Key,
+            T::URef,
+            T::PublicKey,
+            T::Option(b(T::U512)),
+            T::List(b(T::Key)),
+            T::Result {
+                ok: b(T::U32),
+                err: b(T::U256)
+            },
+            T::Result {
+                ok: b(T::U256),
+                err: b(T::U32)
+            },
+            T::Map {
+                key: b(T::String),
+                value: b(T::U8)
+            },
+            T::Tuple1([b(T::U8)]),
+            T::Tuple2([b(T::U8), b(T::U8)]),
+            T::Tuple3([b(T::U8), b(T::U8), b(T::U8)])
+        ] {
+            assert!(!copyable(t.clone()), "{t:?} should not be copyable");
+        }
+    }
+
+    #[test]
+    fn scalar_tokens() {
+        let cases = [
+            (T::Bool, quote::quote!(bool)),
+            (T::I32, quote::quote!(i32)),
+            (T::I64, quote::quote!(i64)),
+            (T::U8, quote::quote!(u8)),
+            (T::U32, quote::quote!(u32)),
+            (T::U64, quote::quote!(u64)),
+            (T::U128, quote::quote!(odra_wasm_client::casper_types::U128)),
+            (T::U256, quote::quote!(odra_wasm_client::casper_types::U256)),
+            (T::U512, quote::quote!(odra_wasm_client::casper_types::U512)),
+            (T::Unit, quote::quote!(())),
+            (T::String, quote::quote!(String)),
+            (T::Key, quote::quote!(odra_wasm_client::OdraAddress)),
+            (T::URef, quote::quote!(odra_wasm_client::casper_types::URef)),
+            (
+                T::PublicKey,
+                quote::quote!(odra_wasm_client::casper_types::PublicKey)
+            ),
+            (T::ByteArray(32), quote::quote!(Vec<u8>)),
+            (T::Custom("MyType".to_string()), quote::quote!(MyType))
+        ];
+        for (t, expected) in cases {
+            assert_eq!(tokens(t.clone()), quoted(expected), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn compound_tokens() {
+        let cases = [
+            (T::Option(b(T::U8)), quote::quote!(Option<u8>)),
+            (T::List(b(T::String)), quote::quote!(Vec<String>)),
+            (
+                T::Result {
+                    ok: b(T::U8),
+                    err: b(T::String)
+                },
+                quote::quote!(Result<u8, String>)
+            ),
+            (
+                T::Map {
+                    key: b(T::String),
+                    value: b(T::U64)
+                },
+                quote::quote!(std::collections::BTreeMap<String, u64>)
+            ),
+            (T::Tuple1([b(T::U8)]), quote::quote!((u8,))),
+            (
+                T::Tuple2([b(T::U8), b(T::String)]),
+                quote::quote!((u8, String))
+            ),
+            (
+                T::Tuple3([b(T::U8), b(T::String), b(T::Bool)]),
+                quote::quote!((u8, String, bool))
+            )
+        ];
+        for (t, expected) in cases {
+            assert_eq!(tokens(t.clone()), quoted(expected), "{t:?}");
+        }
+    }
+}

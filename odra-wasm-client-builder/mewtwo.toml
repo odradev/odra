@@ -1,0 +1,981 @@
+[mewtwo]
+build-command = "cargo build -p odra-wasm-client-builder --lib"
+test-all-command = "cargo test -p odra-wasm-client-builder --lib"
+test-one-command = "cargo test -p odra-wasm-client-builder --lib -- --exact TEST_NAME"
+timeout-seconds = 120
+
+[[mutations]]
+name = "odra_copyable_option_guard_dropped"
+file = "src/types/odra.rs"
+pattern = "NamedCLType::Option(e) if OdraType(*e.clone()).is_copyable() => true,"
+change = "NamedCLType::Option(_e) => true,"
+
+[[mutations]]
+name = "odra_copyable_list_guard_negated"
+file = "src/types/odra.rs"
+pattern = "NamedCLType::List(e) if OdraType(*e.clone()).is_copyable() => true,"
+change = "NamedCLType::List(e) if !OdraType(*e.clone()).is_copyable() => true,"
+
+[[mutations]]
+name = "odra_copyable_result_and_to_or"
+file = "src/types/odra.rs"
+pattern = "if OdraType(*ok.clone()).is_copyable() && OdraType(*err.clone()).is_copyable() =>"
+change = "if OdraType(*ok.clone()).is_copyable() || OdraType(*err.clone()).is_copyable() =>"
+
+[[mutations]]
+name = "odra_copyable_string_dropped"
+file = "src/types/odra.rs"
+pattern = """
+            NamedCLType::String
+            | NamedCLType::ByteArray(_)
+"""
+change = """
+            NamedCLType::ByteArray(_)
+"""
+
+[[mutations]]
+name = "odra_copyable_bytearray_dropped"
+file = "src/types/odra.rs"
+pattern = """
+            | NamedCLType::ByteArray(_)
+            | NamedCLType::Bool
+"""
+change = """
+            | NamedCLType::Bool
+"""
+
+[[mutations]]
+name = "odra_copyable_u64_dropped"
+file = "src/types/odra.rs"
+pattern = """
+            | NamedCLType::U64
+            | NamedCLType::Custom(_) => true,
+"""
+change = """
+            | NamedCLType::Custom(_) => true,
+"""
+
+[[mutations]]
+name = "odra_copyable_custom_dropped"
+file = "src/types/odra.rs"
+pattern = """
+            | NamedCLType::U64
+            | NamedCLType::Custom(_) => true,
+"""
+change = """
+            | NamedCLType::U64 => true,
+"""
+
+[[mutations]]
+name = "odra_copyable_default_true"
+file = "src/types/odra.rs"
+pattern = """
+            _ => false
+        }
+"""
+change = """
+            _ => true
+        }
+"""
+
+[[mutations]]
+name = "odra_tokens_i32_as_i64"
+file = "src/types/odra.rs"
+pattern = "NamedCLType::I32 => quote::quote!(i32),"
+change = "NamedCLType::I32 => quote::quote!(i64),"
+
+[[mutations]]
+name = "odra_tokens_u128_as_u256"
+file = "src/types/odra.rs"
+pattern = "NamedCLType::U128 => quote::quote!(odra_wasm_client::casper_types::U128),"
+change = "NamedCLType::U128 => quote::quote!(odra_wasm_client::casper_types::U256),"
+
+[[mutations]]
+name = "odra_tokens_key_as_casper_key"
+file = "src/types/odra.rs"
+pattern = "NamedCLType::Key => quote::quote!(odra_wasm_client::OdraAddress),"
+change = "NamedCLType::Key => quote::quote!(odra_wasm_client::casper_types::Key),"
+
+[[mutations]]
+name = "odra_tokens_option_as_vec"
+file = "src/types/odra.rs"
+pattern = "quote::quote!(Option<#inner>)"
+change = "quote::quote!(Vec<#inner>)"
+
+[[mutations]]
+name = "odra_tokens_result_swapped"
+file = "src/types/odra.rs"
+pattern = "quote::quote!(Result<#ok, #err>)"
+change = "quote::quote!(Result<#err, #ok>)"
+
+[[mutations]]
+name = "odra_tokens_map_swapped"
+file = "src/types/odra.rs"
+pattern = "quote::quote!(std::collections::BTreeMap<#key, #value>)"
+change = "quote::quote!(std::collections::BTreeMap<#value, #key>)"
+
+[[mutations]]
+name = "odra_tokens_tuple2_swapped"
+file = "src/types/odra.rs"
+pattern = "quote::quote!( (#i1, #i2) )"
+change = "quote::quote!( (#i2, #i1) )"
+
+[[mutations]]
+name = "odra_tokens_tuple3_third_from_second"
+file = "src/types/odra.rs"
+pattern = "let i3 = OdraType(*inner[2].clone());"
+change = "let i3 = OdraType(*inner[1].clone());"
+
+[[mutations]]
+name = "odra_tokens_tuple1_no_comma"
+file = "src/types/odra.rs"
+pattern = "quote::quote!( (#i1,) )"
+change = "quote::quote!( (#i1) )"
+
+[[mutations]]
+name = "wasm_tokens_u128_as_casper"
+file = "src/types/wasm.rs"
+pattern = "WasmType::U128 => quote::quote!(odra_wasm_client::types::U128),"
+change = "WasmType::U128 => quote::quote!(odra_wasm_client::casper_types::U128),"
+
+[[mutations]]
+name = "wasm_tokens_u512_as_u256"
+file = "src/types/wasm.rs"
+pattern = "WasmType::U512 => quote::quote!(odra_wasm_client::types::U512),"
+change = "WasmType::U512 => quote::quote!(odra_wasm_client::types::U256),"
+
+[[mutations]]
+name = "wasm_tokens_address_as_odra"
+file = "src/types/wasm.rs"
+pattern = "WasmType::Address => quote::quote!(odra_wasm_client::types::Address),"
+change = "WasmType::Address => quote::quote!(odra_wasm_client::OdraAddress),"
+
+[[mutations]]
+name = "wasm_tokens_jsvaluelist_as_jsvalue"
+file = "src/types/wasm.rs"
+pattern = "WasmType::JsValueList => quote::quote!(Vec<JsValue>),"
+change = "WasmType::JsValueList => quote::quote!(JsValue),"
+
+[[mutations]]
+name = "wasm_tokens_option_as_vec"
+file = "src/types/wasm.rs"
+pattern = "WasmType::Option(inner) => quote::quote!(Option<#inner>),"
+change = "WasmType::Option(inner) => quote::quote!(Vec<#inner>),"
+
+[[mutations]]
+name = "wasm_tokens_bytes_as_wrapper"
+file = "src/types/wasm.rs"
+pattern = "WasmType::Bytes => quote::quote!(Vec<u8>),"
+change = "WasmType::Bytes => quote::quote!(odra_wasm_client::types::Bytes),"
+
+[[mutations]]
+name = "wasm_conv_list_of_map_not_jsvaluelist"
+file = "src/types/wasm.rs"
+pattern = """
+            | NamedCLType::Map { key: _, value: _ }
+            | NamedCLType::Tuple1(_)
+            | NamedCLType::Tuple2(_)
+            | NamedCLType::Tuple3(_) => WasmType::JsValueList,
+"""
+change = """
+            | NamedCLType::Tuple1(_)
+            | NamedCLType::Tuple2(_)
+            | NamedCLType::Tuple3(_) => WasmType::JsValueList,
+"""
+
+[[mutations]]
+name = "wasm_conv_list_of_list_not_jsvaluelist"
+file = "src/types/wasm.rs"
+pattern = """
+            NamedCLType::Option(_)
+            | NamedCLType::List(_)
+"""
+change = """
+            NamedCLType::Option(_)
+"""
+
+[[mutations]]
+name = "wasm_conv_bool_as_u8"
+file = "src/types/wasm.rs"
+pattern = "NamedCLType::Bool => WasmType::Bool,"
+change = "NamedCLType::Bool => WasmType::U8,"
+
+[[mutations]]
+name = "ep_returns_value_flipped"
+file = "src/codegen/entry_points.rs"
+pattern = "let returns_value = ep.return_ty.0 != NamedCLType::Unit;"
+change = "let returns_value = ep.return_ty.0 == NamedCLType::Unit;"
+
+[[mutations]]
+name = "ep_payable_arg_name_changed"
+file = "src/codegen/entry_points.rs"
+pattern = 'let is_payable = ep.arguments.iter().any(|arg| arg.name == "__cargo_purse");'
+change = 'let is_payable = ep.arguments.iter().any(|arg| arg.name == "cargo_purse");'
+
+[[mutations]]
+name = "ep_payable_from_flag"
+file = "src/codegen/entry_points.rs"
+pattern = 'let is_payable = ep.arguments.iter().any(|arg| arg.name == "__cargo_purse");'
+change = "let is_payable = ep.is_payable;"
+
+[[mutations]]
+name = "ep_mut_with_value_no_panic"
+file = "src/codegen/entry_points.rs"
+pattern = "if is_mut && returns_value {"
+change = "if false {"
+
+[[mutations]]
+name = "ep_payable_branch_dropped"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    } else if is_payable {
+        payable_impl(ep)
+"""
+change = """
+    } else if is_payable {
+        mutable_impl(ep)
+"""
+
+[[mutations]]
+name = "ep_mutable_branch_to_getter"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    } else if is_mut {
+        mutable_impl(ep)
+"""
+change = """
+    } else if is_mut {
+        getter_impl(ep)
+"""
+
+[[mutations]]
+name = "ep_view_to_mutable"
+file = "src/codegen/entry_points.rs"
+pattern = """
+        mutable_impl(ep)
+    } else {
+        getter_impl(ep)
+    }
+"""
+change = """
+        mutable_impl(ep)
+    } else {
+        mutable_impl(ep)
+    }
+"""
+
+[[mutations]]
+name = "ep_getter_js_name_snake"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    let js_name = ep.name.to_case(Case::Camel);
+    let args = ep.arguments.iter().map(entry_point_arg).collect::<Vec<_>>();
+    let rt_args = ep
+        .arguments
+        .iter()
+        .map(runtime_arg)
+        .collect::<Vec<TokenStream>>();
+    let wasm_ty = WasmType"""
+change = """
+    let js_name = ep.name.clone();
+    let args = ep.arguments.iter().map(entry_point_arg).collect::<Vec<_>>();
+    let rt_args = ep
+        .arguments
+        .iter()
+        .map(runtime_arg)
+        .collect::<Vec<TokenStream>>();
+    let wasm_ty = WasmType"""
+
+[[mutations]]
+name = "ep_getter_proxy_types_swapped"
+file = "src/codegen/entry_points.rs"
+pattern = ".call_entry_point_with_proxy::<#wasm_ty, #odra_ty>("
+change = ".call_entry_point_with_proxy::<#odra_ty, #wasm_ty>("
+
+[[mutations]]
+name = "ep_getter_odra_ty_from_wasm"
+file = "src/codegen/entry_points.rs"
+pattern = "let odra_ty = OdraType::from(&ep.return_ty);"
+change = "let odra_ty = WasmType::from(&ep.return_ty);"
+
+[[mutations]]
+name = "ep_getter_docs_dropped"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    let wasm_ty = WasmType::from(&ep.return_ty);
+    let odra_ty = OdraType::from(&ep.return_ty);
+
+    let desc = ep.description.as_deref().unwrap_or("");
+"""
+change = """
+    let wasm_ty = WasmType::from(&ep.return_ty);
+    let odra_ty = OdraType::from(&ep.return_ty);
+
+    let desc = "";
+"""
+
+[[mutations]]
+name = "ep_payable_filter_negated"
+file = "src/codegen/entry_points.rs"
+pattern = '.filter(|arg| arg.name != "__cargo_purse")'
+change = '.filter(|arg| arg.name == "__cargo_purse")'
+
+[[mutations]]
+name = "ep_payable_attached_value_not_pushed"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    arguments.push(Argument {
+        name: String::from("attached_value"),
+"""
+change = """
+    arguments.insert(0, Argument {
+        name: String::from("attached_value"),
+"""
+
+[[mutations]]
+name = "ep_payable_attached_value_u256"
+file = "src/codegen/entry_points.rs"
+pattern = "ty: Type(NamedCLType::U512),"
+change = "ty: Type(NamedCLType::U256),"
+
+[[mutations]]
+name = "ep_payable_amount_not_passed"
+file = "src/codegen/entry_points.rs"
+pattern = """
+                    *attached_value
+                )
+"""
+change = """
+                    Default::default()
+                )
+"""
+
+[[mutations]]
+name = "ep_payable_calls_plain"
+file = "src/codegen/entry_points.rs"
+pattern = """
+            self.wasm_client
+                .call_payable_entry_point("""
+change = """
+            self.wasm_client
+                .call_entry_point("""
+
+[[mutations]]
+name = "ep_mutable_js_name_raw"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    let js_name = ep.name.to_case(Case::Camel);
+    let args = ep.arguments.iter().map(entry_point_arg).collect::<Vec<_>>();
+    let rt_args = ep
+        .arguments
+        .iter()
+        .map(runtime_arg)
+        .collect::<Vec<TokenStream>>();
+    let desc = ep"""
+change = """
+    let js_name = ep.name.clone();
+    let args = ep.arguments.iter().map(entry_point_arg).collect::<Vec<_>>();
+    let rt_args = ep
+        .arguments
+        .iter()
+        .map(runtime_arg)
+        .collect::<Vec<TokenStream>>();
+    let desc = ep"""
+
+[[mutations]]
+name = "ep_mutable_calls_proxy"
+file = "src/codegen/entry_points.rs"
+pattern = """
+            self.wasm_client
+                .call_entry_point(
+"""
+change = """
+            self.wasm_client
+                .call_entry_point_with_proxy(
+"""
+
+[[mutations]]
+name = "ep_runtime_arg_odra_ty_to_wasm"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    let odra_ty = OdraType::from(&arg.ty);
+    quote::quote! {"""
+change = """
+    let odra_ty = WasmType::from(&arg.ty);
+    quote::quote! {"""
+
+[[mutations]]
+name = "ep_runtime_arg_name_is_ident"
+file = "src/codegen/entry_points.rs"
+pattern = "quote::quote! { #name => odra_wasm_client"
+change = "quote::quote! { #ident => odra_wasm_client"
+
+[[mutations]]
+name = "ep_arg_js_name_raw"
+file = "src/codegen/entry_points.rs"
+pattern = "let js_name = fn_arg.name.to_case(Case::Camel);"
+change = "let js_name = fn_arg.name.clone();"
+
+[[mutations]]
+name = "ep_arg_ty_odra"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    let ty = WasmType::from(&fn_arg.ty);
+"""
+change = """
+    let ty = OdraType::from(&fn_arg.ty);
+"""
+
+[[mutations]]
+name = "ep_client_name_suffix"
+file = "src/codegen/entry_points.rs"
+pattern = 'format_ident!("{}WasmClient", contract_schema.contract_name)'
+change = 'format_ident!("{}Client", contract_schema.contract_name)'
+
+[[mutations]]
+name = "ep_client_entry_points_dropped"
+file = "src/codegen/entry_points.rs"
+pattern = """
+            #(#implementation)*
+"""
+change = ""
+
+[[mutations]]
+name = "ep_client_wasm_client_not_cloned"
+file = "src/codegen/entry_points.rs"
+pattern = """
+#client_name {
+                    wasm_client: wasm_client.clone(),"""
+change = """
+#client_name {
+                    wasm_client: odra_wasm_client::OdraWasmClient::clone(wasm_client),"""
+skip = "equivalent: wasm_client is a reference, both forms call Clone::clone"
+
+[[mutations]]
+name = "ct_errors_empty_check_negated"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    if errors.is_empty() {
+        return TokenStream::new();"""
+change = """
+    if !errors.is_empty() {
+        return TokenStream::new();"""
+
+[[mutations]]
+name = "ct_errors_code_as_u8"
+file = "src/codegen/custom_types.rs"
+pattern = "let code = err.discriminant as isize;"
+change = "let code = err.discriminant as u8 as isize;"
+
+[[mutations]]
+name = "ct_errors_description_dropped"
+file = "src/codegen/custom_types.rs"
+pattern = "let description = err.description.clone().unwrap_or_default();"
+change = "let description = String::new();"
+
+[[mutations]]
+name = "ct_errors_name_suffix"
+file = "src/codegen/custom_types.rs"
+pattern = 'format_ident!("{}Errors", contract_ident)'
+change = 'format_ident!("{}Error", contract_ident)'
+
+[[mutations]]
+name = "ct_types_struct_description_dropped"
+file = "src/codegen/custom_types.rs"
+pattern = "} => struct_def(&name.0, &members, description.unwrap_or_default()),"
+change = "} => struct_def(&name.0, &members, String::new()),"
+
+[[mutations]]
+name = "ct_types_enum_description_dropped"
+file = "src/codegen/custom_types.rs"
+pattern = "} => enum_def(&name.0, &variants, description.unwrap_or_default())"
+change = "} => enum_def(&name.0, &variants, String::new())"
+
+[[mutations]]
+name = "ct_struct_accessors_for_copyable"
+file = "src/codegen/custom_types.rs"
+pattern = """
+            if odra_ty.is_copyable() {
+                return None;
+            }
+"""
+change = """
+            if !odra_ty.is_copyable() {
+                return None;
+            }
+"""
+
+[[mutations]]
+name = "ct_struct_setter_dropped"
+file = "src/codegen/custom_types.rs"
+pattern = """
+            Some(quote::quote! {
+                #setter_code
+                #getter_code
+"""
+change = """
+            Some(quote::quote! {
+                #getter_code
+"""
+
+[[mutations]]
+name = "ct_struct_deser_order_reversed"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    let fields_deser = field_names
+        .iter()
+"""
+change = """
+    let fields_deser = field_names
+        .iter()
+        .rev()
+"""
+
+[[mutations]]
+name = "ct_struct_ser_order_reversed"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    let fields_ser = field_names
+        .iter()
+"""
+change = """
+    let fields_ser = field_names
+        .iter()
+        .rev()
+"""
+
+[[mutations]]
+name = "ct_struct_len_first_only"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    let fields_len = field_names
+        .iter()
+"""
+change = """
+    let fields_len = field_names
+        .iter()
+        .take(1)
+"""
+
+[[mutations]]
+name = "ct_struct_cltype_u8"
+file = "src/codegen/custom_types.rs"
+pattern = """
+CLType {
+                odra_wasm_client::casper_types::CLType::Any"""
+change = """
+CLType {
+                odra_wasm_client::casper_types::CLType::U8"""
+
+[[mutations]]
+name = "ct_struct_getter_with_clone_dropped"
+file = "src/codegen/custom_types.rs"
+pattern = """
+#[wasm_bindgen(getter_with_clone)]
+        pub struct #type_name"""
+change = """
+#[wasm_bindgen]
+        pub struct #type_name"""
+
+[[mutations]]
+name = "ct_struct_args_odra_types"
+file = "src/codegen/custom_types.rs"
+pattern = "let field_args = members.iter().map(field_arg).collect::<Vec<syn::Field>>();"
+change = "let field_args = members.iter().map(field_def).collect::<Vec<syn::Field>>();"
+
+[[mutations]]
+name = "ct_enum_match_arm_discriminant_plus_one"
+file = "src/codegen/custom_types.rs"
+pattern = "let discriminant = v.discriminant as u8;"
+change = "let discriminant = (v.discriminant as u8).wrapping_add(1);"
+
+[[mutations]]
+name = "ct_enum_cltype_any"
+file = "src/codegen/custom_types.rs"
+pattern = """
+CLType {
+                odra_wasm_client::casper_types::CLType::U8"""
+change = """
+CLType {
+                odra_wasm_client::casper_types::CLType::Any"""
+
+[[mutations]]
+name = "ct_field_def_pub_inverted"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    if odra_ty.is_copyable() {
+        parse_quote!(#[wasm_bindgen(js_name = #js_name)] pub #field_name: #odra_ty)"""
+change = """
+    if !odra_ty.is_copyable() {
+        parse_quote!(#[wasm_bindgen(js_name = #js_name)] pub #field_name: #odra_ty)"""
+
+[[mutations]]
+name = "ct_field_init_always_convert"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    if wasm_ty == odra_ty {
+        return parse_quote!(#field_name);
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "ct_field_arg_js_name_raw"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    let ty = WasmType::from(&member.ty);
+    let field_name = format_ident!("{}", member.name);
+    let js_name = member.name.to_case(Case::Camel);"""
+change = """
+    let ty = WasmType::from(&member.ty);
+    let field_name = format_ident!("{}", member.name);
+    let js_name = member.name.clone();"""
+
+[[mutations]]
+name = "ct_setter_name_prefix"
+file = "src/codegen/custom_types.rs"
+pattern = 'let ident = format_ident!("set_{}", member.name);'
+change = 'let ident = format_ident!("{}", member.name);'
+
+[[mutations]]
+name = "ct_enum_unknown_tag_other_error"
+file = "src/codegen/custom_types.rs"
+pattern = """
+#match_arms,
+                    _ => Err(odra_wasm_client::casper_types::bytesrepr::Error::Formatting)"""
+change = """
+#match_arms,
+                    _ => Err(odra_wasm_client::casper_types::bytesrepr::Error::EarlyEndOfStream)"""
+
+[[mutations]]
+name = "ct_enum_discriminant_off_by_one"
+file = "src/codegen/custom_types.rs"
+pattern = """
+            let discriminant = v.discriminant as isize;
+"""
+change = """
+            let discriminant = v.discriminant as isize + 1;
+"""
+
+[[mutations]]
+name = "lib_dir_check_negated"
+file = "src/lib.rs"
+pattern = "if path.is_dir() {"
+change = "if !path.is_dir() {"
+
+[[mutations]]
+name = "lib_dir_json_filter_dropped"
+file = "src/lib.rs"
+pattern = "if is_json_file(&entry) {"
+change = "if true {"
+
+[[mutations]]
+name = "lib_dir_user_errors_dropped"
+file = "src/lib.rs"
+pattern = """
+                clients.extend(user_errors);
+"""
+change = ""
+
+[[mutations]]
+name = "lib_dir_client_dropped"
+file = "src/lib.rs"
+pattern = """
+                clients.extend(client);
+"""
+change = ""
+
+[[mutations]]
+name = "lib_dir_types_dropped"
+file = "src/lib.rs"
+pattern = """
+                types.extend(contract_schema.types);
+"""
+change = ""
+
+[[mutations]]
+name = "lib_dir_imports_dropped"
+file = "src/lib.rs"
+pattern = """
+        Ok(quote::quote! {
+            #imports
+
+            #clients
+"""
+change = """
+        Ok(quote::quote! {
+            #clients
+"""
+
+[[mutations]]
+name = "lib_file_types_dropped"
+file = "src/lib.rs"
+pattern = """
+            #client
+            #(#types)*
+"""
+change = """
+            #client
+"""
+
+[[mutations]]
+name = "lib_file_imports_dropped"
+file = "src/lib.rs"
+pattern = """
+            #imports
+
+            #client
+"""
+change = """
+            #client
+"""
+
+[[mutations]]
+name = "lib_json_ext_negated"
+file = "src/lib.rs"
+pattern = '.map(|s| s == "json")'
+change = '.map(|s| s != "json")'
+
+[[mutations]]
+name = "lib_json_no_ext_accepted"
+file = "src/lib.rs"
+pattern = ".unwrap_or(false)"
+change = ".unwrap_or(true)"
+
+[[mutations]]
+name = "lib_generate_build_dropped"
+file = "src/lib.rs"
+pattern = """
+    cmd::build(&working_directory)?;
+"""
+change = ""
+skip = "not observable in unit tests: generate_wasm_client_code runs cargo fmt and wasm-pack (not in the odra-dev image); covered by nothing here"
+
+[[mutations]]
+name = "lib_generate_fmt_dropped"
+file = "src/lib.rs"
+pattern = """
+    cmd::fmt(&working_directory)?;
+"""
+change = ""
+skip = "not observable in unit tests: generate_wasm_client_code always ends with cmd::build, which runs wasm-pack (not in the odra-dev image)"
+
+[[mutations]]
+name = "cmd_write_wrong_file"
+file = "src/cmd.rs"
+pattern = 'let path = path.as_ref().join("src/lib.rs");'
+change = 'let path = path.as_ref().join("lib.rs");'
+
+[[mutations]]
+name = "cmd_write_nothing"
+file = "src/cmd.rs"
+pattern = "file.write_all(code.to_token_stream().to_string().as_bytes())?;"
+change = 'file.write_all(b"")?;'
+
+[[mutations]]
+name = "cmd_build_not_release"
+file = "src/cmd.rs"
+pattern = """
+        .arg("--release")
+"""
+change = ""
+skip = "not observable in unit tests: cmd::build runs wasm-pack, which is not in the odra-dev image"
+
+[[mutations]]
+name = "cmd_fmt_wrong_dir"
+file = "src/cmd.rs"
+pattern = """
+        .arg("fmt")
+        .current_dir(path)
+"""
+change = """
+        .arg("fmt")
+"""
+skip = "not observable in unit tests: cmd::fmt runs cargo fmt in the generated crate; testing it needs a generated crate on disk and the external rustfmt, and cmd::fmt is only called right before cmd::build (wasm-pack)"
+
+[[mutations]]
+name = "mod_wasm_odra_eq_negated"
+file = "src/codegen/mod.rs"
+pattern = "self.to_token_stream().to_string() == other.to_token_stream().to_string()"
+change = "self.to_token_stream().to_string() != other.to_token_stream().to_string()"
+
+[[mutations]]
+name = "mod_imports_serde_ext_dropped"
+file = "src/codegen/mod.rs"
+pattern = """
+        use odra_wasm_client::wasm_bindgen_futures as wasm_bindgen_futures;
+        use odra_wasm_client::JsValueSerdeExt;
+"""
+change = """
+        use odra_wasm_client::wasm_bindgen_futures as wasm_bindgen_futures;
+"""
+
+[[mutations]]
+name = "ct_getter_no_clone"
+file = "src/codegen/custom_types.rs"
+pattern = "to_wasm_value(self.#ident.clone())"
+change = "to_wasm_value(self.#ident)"
+
+[[mutations]]
+name = "ct_setter_value_odra_type"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    let ty = WasmType::from(&member.ty);
+    let ident = format_ident!("set_{}", member.name);"""
+change = """
+    let ty = OdraType::from(&member.ty);
+    let ident = format_ident!("set_{}", member.name);"""
+
+[[mutations]]
+name = "ct_field_def_js_name_raw"
+file = "src/codegen/custom_types.rs"
+pattern = """
+    let field_name = format_ident!("{}", member.name);
+    let js_name = member.name.to_case(Case::Camel);
+    if odra_ty.is_copyable() {"""
+change = """
+    let field_name = format_ident!("{}", member.name);
+    let js_name = member.name.clone();
+    if odra_ty.is_copyable() {"""
+
+[[mutations]]
+name = "ct_struct_to_json_undefined"
+file = "src/codegen/custom_types.rs"
+pattern = """
+            pub fn to_json(&self) -> JsValue {
+                JsValue::from_serde(self).unwrap_or(JsValue::null())"""
+change = """
+            pub fn to_json(&self) -> JsValue {
+                JsValue::from_serde(self).unwrap_or(JsValue::undefined())"""
+
+[[mutations]]
+name = "ct_enum_len_zero"
+file = "src/codegen/custom_types.rs"
+pattern = """
+usize {
+                odra_wasm_client::casper_types::bytesrepr::U8_SERIALIZED_LENGTH"""
+change = """
+usize {
+                0"""
+
+[[mutations]]
+name = "ct_enum_to_bytes_empty"
+file = "src/codegen/custom_types.rs"
+pattern = """
+                Ok(vec![(self.clone() as u8)])
+            }
+            fn serialized_length(&self) -> usize {
+                odra_wasm_client"""
+change = """
+                Ok(vec![])
+            }
+            fn serialized_length(&self) -> usize {
+                odra_wasm_client"""
+
+[[mutations]]
+name = "ep_payable_dead_purse_mapping"
+file = "src/codegen/entry_points.rs"
+pattern = '            if ident == "__cargo_purse" {'
+change = '            if ident != "__cargo_purse" {'
+
+[[mutations]]
+name = "wasm_conv_key_as_uref"
+file = "src/types/wasm.rs"
+pattern = "NamedCLType::Key => WasmType::Address,"
+change = "NamedCLType::Key => WasmType::URef,"
+
+[[mutations]]
+name = "wasm_conv_option_as_list"
+file = "src/types/wasm.rs"
+pattern = "WasmType::Option(Box::new(inner))"
+change = "WasmType::List(Box::new(inner))"
+
+[[mutations]]
+name = "odra_tokens_unit_as_bool"
+file = "src/types/odra.rs"
+pattern = "NamedCLType::Unit => quote::quote!(()),"
+change = "NamedCLType::Unit => quote::quote!(bool),"
+
+[[mutations]]
+name = "odra_tokens_list_inner_dropped"
+file = "src/types/odra.rs"
+pattern = "quote::quote!(Vec<#inner>)"
+change = "quote::quote!(Vec<u8>)"
+
+[[mutations]]
+name = "odra_tokens_bytearray_fixed"
+file = "src/types/odra.rs"
+pattern = """
+            NamedCLType::ByteArray(_n) => {
+                quote::quote!(Vec<u8>)"""
+change = """
+            NamedCLType::ByteArray(_n) => {
+                quote::quote!([u8; 32])"""
+
+[[mutations]]
+name = "odra_tokens_custom_suffix"
+file = "src/types/odra.rs"
+pattern = 'let ident = format_ident!("{}", name);'
+change = 'let ident = format_ident!("{}Type", name);'
+
+[[mutations]]
+name = "wasm_tokens_custom_suffix"
+file = "src/types/wasm.rs"
+pattern = 'let ident = format_ident!("{}", name);'
+change = 'let ident = format_ident!("{}Js", name);'
+
+[[mutations]]
+name = "wasm_conv_map_as_list"
+file = "src/types/wasm.rs"
+pattern = """
+        NamedCLType::Map { key: _, value: _ }
+        | NamedCLType::Tuple1(_)
+        | NamedCLType::Tuple2(_)
+        | NamedCLType::Tuple3(_) => WasmType::JsValue,"""
+change = """
+        NamedCLType::Map { key: _, value: _ } => WasmType::JsValueList,
+        NamedCLType::Tuple1(_)
+        | NamedCLType::Tuple2(_)
+        | NamedCLType::Tuple3(_) => WasmType::JsValue,"""
+
+[[mutations]]
+name = "wasm_conv_custom_name_lowercase"
+file = "src/types/wasm.rs"
+pattern = "NamedCLType::Custom(name) => WasmType::Custom(name.to_string())"
+change = "NamedCLType::Custom(name) => WasmType::Custom(name.to_lowercase())"
+
+[[mutations]]
+name = "ep_getter_not_async"
+file = "src/codegen/entry_points.rs"
+pattern = "pub async fn #entry_point_ident(&self, #(#args),*) -> Result<#wasm_ty, JsError> {"
+change = "pub fn #entry_point_ident(&self, #(#args),*) -> Result<#wasm_ty, JsError> {"
+
+[[mutations]]
+name = "ep_runtime_arg_ident_suffix"
+file = "src/codegen/entry_points.rs"
+pattern = """
+    let ident = format_ident!("{}", name);
+    let odra_ty = OdraType::from(&arg.ty);"""
+change = """
+    let ident = format_ident!("{}_arg", name);
+    let odra_ty = OdraType::from(&arg.ty);"""
+
+[[mutations]]
+name = "ct_enum_not_exported"
+file = "src/codegen/custom_types.rs"
+pattern = """
+        #[wasm_bindgen]
+        pub enum #type_name {"""
+change = "        pub enum #type_name {"
+
+[[mutations]]
+name = "ct_field_init_unwrap"
+file = "src/codegen/custom_types.rs"
+pattern = "into_odra_value(#field_name)?"
+change = "into_odra_value(#field_name).unwrap()"
+
+[[mutations]]
+name = "ct_struct_from_bytes_rest_dropped"
+file = "src/codegen/custom_types.rs"
+pattern = "Ok((Self { #(#field_names),* }, bytes))"
+change = "Ok((Self { #(#field_names),* }, &[]))"
