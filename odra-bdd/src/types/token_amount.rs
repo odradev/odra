@@ -371,6 +371,48 @@ mod tests {
     }
 
     #[test]
+    fn roughly_is_one_unit_of_the_last_digit() {
+        let rough = USDCAmount::from_str("roughly 2.5").unwrap();
+        assert_eq!(rough, USDCAmount::from_str("2.55").unwrap());
+        assert_ne!(rough, USDCAmount::from_str("2.6").unwrap());
+
+        let rough = USDCAmount::from_str("roughly 50").unwrap();
+        assert_eq!(rough.0.precision, 0);
+        assert_eq!(rough, USDCAmount::from_str("49.5").unwrap());
+    }
+
+    #[test]
+    fn roughly_may_be_followed_by_more_spaces() {
+        let rough = USDCAmount::from_str("roughly  2.5").unwrap();
+        assert_eq!(rough.amount(), U256::from(2_500_000u64));
+        assert_eq!(rough.0.precision, 1);
+    }
+
+    #[test]
+    fn roughly_with_more_digits_than_the_decimals_is_full_precision() {
+        let rough = USDCAmount::from_str("roughly 1.1234567").unwrap();
+        assert_eq!(rough.0.precision, 6);
+        assert_ne!(rough, USDCAmount::from_str("1.123457").unwrap());
+    }
+
+    #[test]
+    fn from_a_u256_reference_is_exact() {
+        let value = U256::from(1_500_000u64);
+        let amount = USDCAmount::from(&value);
+        assert_eq!(amount.amount(), value);
+        assert_eq!(amount.0.precision, 6);
+        assert_eq!(TokenAmount::<6>::from(&value).precision(), 6);
+    }
+
+    #[test]
+    fn displays_the_amount_in_base_units() {
+        assert_eq!(
+            USDCAmount::from_str("1.5").unwrap().0.to_string(),
+            "1500000"
+        );
+    }
+
+    #[test]
     fn test_one_decimal_place_difference() {
         let amount1 = USDCAmount::from_str("50.00000").unwrap();
         assert_eq!(amount1.0.precision, 6);

@@ -45,6 +45,12 @@ mod tests {
     }
 
     #[test]
+    fn to_motes_ignores_underscores() {
+        assert_eq!(to_motes("1_000"), U256::from(1_000_000_000_000u64));
+        assert_eq!(to_motes("0.000_000_001"), U256::from(1));
+    }
+
+    #[test]
     #[should_panic]
     fn test_to_motes_invalid_input() {
         to_motes("invalid");

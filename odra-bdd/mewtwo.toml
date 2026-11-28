@@ -1,0 +1,548 @@
+[mewtwo]
+build-command = "cargo build -p odra-bdd --lib"
+test-all-command = "cargo test -p odra-bdd --lib --test run"
+test-one-command = "cargo test -p odra-bdd --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "motes_dots_check_off_by_one"
+file = "src/utils.rs"
+pattern = "if amount.matches('.').count() > 1 {"
+change = "if amount.matches('.').count() >= 1 {"
+
+[[mutations]]
+name = "motes_dots_check_dropped"
+file = "src/utils.rs"
+pattern = "if amount.matches('.').count() > 1 {"
+change = "if false {"
+
+[[mutations]]
+name = "motes_underscores_kept"
+file = "src/utils.rs"
+pattern = 'let amount = amount.replace("_", "");'
+change = "let amount = amount.to_string();"
+
+[[mutations]]
+name = "motes_pad_left"
+file = "src/utils.rs"
+pattern = 'format!("{:0<9}", decimal)'
+change = 'format!("{:0>9}", decimal)'
+
+[[mutations]]
+name = "motes_multiplier_wrong"
+file = "src/utils.rs"
+pattern = "U256::from(whole) * U256::from(1_000_000_000)"
+change = "U256::from(whole) * U256::from(100_000_000)"
+
+[[mutations]]
+name = "motes_default_decimal_one"
+file = "src/utils.rs"
+pattern = 'parts.get(1).unwrap_or(&"0")'
+change = 'parts.get(1).unwrap_or(&"1")'
+
+[[mutations]]
+name = "account_from_str_bob_wrong_id"
+file = "src/types/account.rs"
+pattern = '"Bob" => Ok(Account { account_id: 2 }),'
+change = '"Bob" => Ok(Account { account_id: 3 }),'
+
+[[mutations]]
+name = "account_from_str_owner_wrong_id"
+file = "src/types/account.rs"
+pattern = '"Owner" => Ok(Account { account_id: 0 }),'
+change = '"Owner" => Ok(Account { account_id: 1 }),'
+
+[[mutations]]
+name = "account_display_wrong_name"
+file = "src/types/account.rs"
+pattern = '                4 => "Dave",'
+change = '                4 => "Eve",'
+
+[[mutations]]
+name = "account_const_alice_wrong_id"
+file = "src/types/account.rs"
+pattern = "pub const ALICE: Account = Account { account_id: 1 };"
+change = "pub const ALICE: Account = Account { account_id: 2 };"
+
+[[mutations]]
+name = "account_id_getter_wrong"
+file = "src/types/account.rs"
+pattern = """
+    pub fn account_id(&self) -> usize {
+        self.account_id
+"""
+change = """
+    pub fn account_id(&self) -> usize {
+        self.account_id + 1
+"""
+
+[[mutations]]
+name = "account_unknown_accepted"
+file = "src/types/account.rs"
+pattern = '_ => Err(format!("Unknown account: {}", s))'
+change = "_ => Ok(Account { account_id: 0 })"
+
+[[mutations]]
+name = "filter_color_takes_no_value"
+file = "src/lib.rs"
+pattern = '"--test-threads" | "--skip" | "--color" | "--format" | "--logfile" | "-Z" =>'
+change = '"--test-threads" | "--skip" | "--format" | "--logfile" | "-Z" =>'
+
+[[mutations]]
+name = "filter_z_takes_no_value"
+file = "src/lib.rs"
+pattern = '"--test-threads" | "--skip" | "--color" | "--format" | "--logfile" | "-Z" =>'
+change = '"--test-threads" | "--skip" | "--color" | "--format" | "--logfile" =>'
+
+[[mutations]]
+name = "filter_value_not_skipped"
+file = "src/lib.rs"
+pattern = """
+                args.next();
+            }
+"""
+change = """
+            }
+"""
+
+[[mutations]]
+name = "filter_single_dash_flag_is_filter"
+file = "src/lib.rs"
+pattern = "flag if flag.starts_with('-') => {}"
+change = 'flag if flag.starts_with("--") => {}'
+
+[[mutations]]
+name = "cspr_eq_max_precision"
+file = "src/types/cspr.rs"
+pattern = "let min_precision = self.precision.min(other.precision);"
+change = "let min_precision = self.precision.max(other.precision);"
+
+[[mutations]]
+name = "cspr_eq_diff_inclusive"
+file = "src/types/cspr.rs"
+pattern = """
+        diff < max_diff
+"""
+change = """
+        diff <= max_diff
+"""
+
+[[mutations]]
+name = "cspr_eq_exact_shortcut_dropped"
+file = "src/types/cspr.rs"
+pattern = """
+        if self.amount == other.amount {
+            return true;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cspr_eq_decimals_eight"
+file = "src/types/cspr.rs"
+pattern = "pub const CSPR_DECIMALS: usize = 9;"
+change = "pub const CSPR_DECIMALS: usize = 8;"
+
+[[mutations]]
+name = "cspr_cmp_reversed"
+file = "src/types/cspr.rs"
+pattern = "self.amount.partial_cmp(&other.amount)"
+change = "other.amount.partial_cmp(&self.amount)"
+
+[[mutations]]
+name = "cspr_motes_precision_zero"
+file = "src/types/cspr.rs"
+pattern = """
+                amount,
+                precision: 9
+"""
+change = """
+                amount,
+                precision: 0
+"""
+
+[[mutations]]
+name = "cspr_motes_branch_dropped"
+file = "src/types/cspr.rs"
+pattern = 'if let Some(motes_str) = s.strip_suffix(" Motes") {'
+change = 'if let Some(motes_str) = s.strip_suffix(" Motes").filter(|_| false) {'
+
+[[mutations]]
+name = "cspr_from_str_precision_full"
+file = "src/types/cspr.rs"
+pattern = "precision: amount?.precision()"
+change = "precision: { amount?; 9 }"
+
+[[mutations]]
+name = "cspr_precision_getter_wrong"
+file = "src/types/cspr.rs"
+pattern = """
+    pub fn precision(&self) -> usize {
+        self.precision
+"""
+change = """
+    pub fn precision(&self) -> usize {
+        CSPR_DECIMALS
+"""
+
+[[mutations]]
+name = "cspr_display_wrong"
+file = "src/types/cspr.rs"
+pattern = 'write!(f, "{}", self.amount)'
+change = 'write!(f, "{} Motes", self.amount)'
+
+[[mutations]]
+name = "token_eq_max_precision"
+file = "src/types/token_amount.rs"
+pattern = "let min_precision = self.precision.min(other.precision);"
+change = "let min_precision = self.precision.max(other.precision);"
+
+[[mutations]]
+name = "token_eq_diff_inclusive"
+file = "src/types/token_amount.rs"
+pattern = """
+        diff < max_diff
+"""
+change = """
+        diff <= max_diff
+"""
+
+[[mutations]]
+name = "token_eq_full_precision_shortcut_dropped"
+file = "src/types/token_amount.rs"
+pattern = """
+        if min_precision == DECIMALS {
+            return self.amount == other.amount;
+        }
+"""
+change = ""
+skip = "equivalent: at full precision max_diff is 10^0 = 1, so diff < max_diff holds only for equal amounts, the same as the shortcut (redundant code, reported)"
+
+[[mutations]]
+name = "token_cmp_reversed"
+file = "src/types/token_amount.rs"
+pattern = "self.amount.partial_cmp(&other.amount)"
+change = "other.amount.partial_cmp(&self.amount)"
+
+[[mutations]]
+name = "token_roughly_ignored"
+file = "src/types/token_amount.rs"
+pattern = "(true, stripped.trim())"
+change = "(false, stripped.trim())"
+
+[[mutations]]
+name = "token_whole_rough_precision_one"
+file = "src/types/token_amount.rs"
+pattern = "precision: if is_rough { 0 } else { DECIMALS },"
+change = "precision: if is_rough { 1 } else { DECIMALS },"
+
+[[mutations]]
+name = "token_whole_not_scaled"
+file = "src/types/token_amount.rs"
+pattern = "amount: amount * Self::multiplier(),"
+change = "amount: amount,"
+
+[[mutations]]
+name = "token_rough_precision_not_capped"
+file = "src/types/token_amount.rs"
+pattern = "decimal.len().min(DECIMALS)"
+change = "decimal.len()"
+
+[[mutations]]
+name = "token_rough_decimal_precision_full"
+file = "src/types/token_amount.rs"
+pattern = """
+                let precision = if is_rough {
+                    decimal.len().min(DECIMALS)"""
+change = """
+                let precision = if is_rough {
+                    DECIMALS"""
+
+[[mutations]]
+name = "token_pad_one_more"
+file = "src/types/token_amount.rs"
+pattern = "while decimal.len() < DECIMALS {"
+change = "while decimal.len() <= DECIMALS {"
+skip = "equivalent: one more zero is padded and then cut off by decimal.truncate(DECIMALS) on the next line"
+
+[[mutations]]
+name = "token_truncate_dropped"
+file = "src/types/token_amount.rs"
+pattern = """
+                decimal.truncate(DECIMALS);
+"""
+change = ""
+
+[[mutations]]
+name = "token_whole_part_not_scaled"
+file = "src/types/token_amount.rs"
+pattern = "amount: (whole * Self::multiplier()) + fractional,"
+change = "amount: whole + fractional,"
+
+[[mutations]]
+name = "token_from_u256_precision_zero"
+file = "src/types/token_amount.rs"
+pattern = """
+            amount,
+            precision: DECIMALS,
+"""
+change = """
+            amount,
+            precision: 0,
+"""
+
+[[mutations]]
+name = "token_from_ref_u256_precision_zero"
+file = "src/types/token_amount.rs"
+pattern = """
+            amount: *amount,
+            precision: DECIMALS,
+"""
+change = """
+            amount: *amount,
+            precision: 0,
+"""
+
+[[mutations]]
+name = "token_macro_from_ref_wrong"
+file = "src/types/token_amount.rs"
+pattern = """
+            fn from(amount: &$crate::__private::U256) -> Self {
+                $name(amount.into())"""
+change = """
+            fn from(amount: &$crate::__private::U256) -> Self {
+                $name((*amount + 1).into())"""
+
+[[mutations]]
+name = "token_display_wrong"
+file = "src/types/token_amount.rs"
+pattern = 'write!(f, "{}", self.amount)'
+change = 'write!(f, "{}.", self.amount)'
+
+[[mutations]]
+name = "u256_as_u256_wrong"
+file = "src/types/u256.rs"
+pattern = """
+    pub fn as_u256(&self) -> U256 {
+        self.0
+"""
+change = """
+    pub fn as_u256(&self) -> U256 {
+        self.0 + 1
+"""
+
+[[mutations]]
+name = "u256_from_str_wrong"
+file = "src/types/u256.rs"
+pattern = "Ok(U256Param(value))"
+change = "Ok(U256Param(value * 10))"
+
+[[mutations]]
+name = "u256_debug_wrong"
+file = "src/types/u256.rs"
+pattern = 'write!(f, "{}", self.0)'
+change = 'write!(f, "{:#x}", self.0)'
+
+[[mutations]]
+name = "env_address_off_by_one"
+file = "src/bdd_env.rs"
+pattern = "self.env.get_account(account.account_id())"
+change = "self.env.get_account(account.account_id() + 1)"
+
+[[mutations]]
+name = "env_set_caller_dropped"
+file = "src/bdd_env.rs"
+pattern = """
+        self.env.set_caller(self.get_address(account));
+"""
+change = """
+        let _ = account;
+"""
+
+[[mutations]]
+name = "env_advance_two_eras"
+file = "src/bdd_env.rs"
+pattern = "self.env.advance_with_auctions(self.env.auction_delay());"
+change = "self.env.advance_with_auctions(self.env.auction_delay() * 2);"
+
+[[mutations]]
+name = "env_advance_without_auctions"
+file = "src/bdd_env.rs"
+pattern = "self.env.advance_with_auctions(self.env.auction_delay());"
+change = "self.env.advance_block_time(self.env.auction_delay());"
+
+[[mutations]]
+name = "vb_set_twice_allowed"
+file = "src/virtual_balances.rs"
+pattern = """
+        assert!(
+            !self.current.contains_key(address),
+            "Cannot set cspr balance twice"
+        );
+"""
+change = ""
+
+[[mutations]]
+name = "vb_initial_zero"
+file = "src/virtual_balances.rs"
+pattern = "CSPRAmount::new(self.env.balance_of(address), 9)"
+change = "CSPRAmount::new(odra::casper_types::U512::zero(), 9)"
+
+[[mutations]]
+name = "vb_get_ignores_chain_balance"
+file = "src/virtual_balances.rs"
+pattern = "let balance = current.amount() + self.env.balance_of(address);"
+change = "let balance = current.amount() + initial.amount();"
+
+[[mutations]]
+name = "vb_get_saturates"
+file = "src/virtual_balances.rs"
+pattern = "        let result = balance.checked_sub(initial.amount()).unwrap_or_else(|| {"
+change = "        let result = Some(balance.saturating_sub(initial.amount())).unwrap_or_else(|| {"
+
+[[mutations]]
+name = "vb_get_precision_zero"
+file = "src/virtual_balances.rs"
+pattern = """
+        CSPRAmount::new(result, 9)
+"""
+change = """
+        CSPRAmount::new(result, 0)
+"""
+
+[[mutations]]
+name = "vb_unset_reads_zero"
+file = "src/virtual_balances.rs"
+pattern = '            panic!("No CSPR balance was set for {address:?}: set it before reading it");'
+change = "            return CSPRAmount::new(odra::casper_types::U512::zero(), 9);"
+
+[[mutations]]
+name = "run_concurrent_scenarios"
+file = "src/lib.rs"
+pattern = ".max_concurrent_scenarios(1)"
+change = ".max_concurrent_scenarios(8)"
+
+[[mutations]]
+name = "run_skipped_steps_pass"
+file = "src/lib.rs"
+pattern = """
+        .fail_on_skipped()
+"""
+change = ""
+
+[[mutations]]
+name = "run_filter_needs_both_names"
+file = "src/lib.rs"
+pattern = "scenario.name.contains(text.as_str()) || feature.name.contains(text.as_str())"
+change = "scenario.name.contains(text.as_str()) && feature.name.contains(text.as_str())"
+
+[[mutations]]
+name = "run_filter_ignores_feature_name"
+file = "src/lib.rs"
+pattern = "scenario.name.contains(text.as_str()) || feature.name.contains(text.as_str())"
+change = "scenario.name.contains(text.as_str())"
+
+[[mutations]]
+name = "run_filter_ignores_scenario_name"
+file = "src/lib.rs"
+pattern = "scenario.name.contains(text.as_str()) || feature.name.contains(text.as_str())"
+change = "feature.name.contains(text.as_str())"
+
+[[mutations]]
+name = "run_no_filter_runs_nothing"
+file = "src/lib.rs"
+pattern = "filter.as_ref().is_none_or(|text| {"
+change = "filter.as_ref().is_some_and(|text| {"
+
+[[mutations]]
+name = "run_program_name_is_filter"
+file = "src/lib.rs"
+pattern = "let filter = name_filter(std::env::args().skip(1));"
+change = "let filter = name_filter(std::env::args());"
+
+[[mutations]]
+name = "run_filter_ignored"
+file = "src/lib.rs"
+pattern = "let filter = name_filter(std::env::args().skip(1));"
+change = "let filter: Option<String> = None;"
+
+[[mutations]]
+name = "motes_decimal_dropped"
+file = "src/utils.rs"
+pattern = "U256::from(whole) * U256::from(1_000_000_000) + U256::from(decimal_value)"
+change = "U256::from(whole) * U256::from(1_000_000_000)"
+
+[[mutations]]
+name = "account_display_unknown_named"
+file = "src/types/account.rs"
+pattern = '_ => "Unknown"'
+change = '_ => "Owner"'
+
+[[mutations]]
+name = "cspr_eq_tolerance_base"
+file = "src/types/cspr.rs"
+pattern = "let max_diff = U512::from(10u64).pow(U512::from(CSPR_DECIMALS - min_precision));"
+change = "let max_diff = U512::from(5u64).pow(U512::from(CSPR_DECIMALS - min_precision));"
+
+[[mutations]]
+name = "cspr_from_str_truncates_to_u64"
+file = "src/types/cspr.rs"
+pattern = "amount: amount.clone()?.amount().as_u128().into(),"
+change = "amount: amount.clone()?.amount().low_u64().into(),"
+
+[[mutations]]
+name = "token_eq_tolerance_base"
+file = "src/types/token_amount.rs"
+pattern = "let max_diff = U256::from(10u64).pow(U256::from(DECIMALS - min_precision));"
+change = "let max_diff = U256::from(5u64).pow(U256::from(DECIMALS - min_precision));"
+
+[[mutations]]
+name = "token_multiplier_one_less"
+file = "src/types/token_amount.rs"
+pattern = """
+        U256::from(10u64).pow(U256::from(DECIMALS))
+"""
+change = """
+        U256::from(10u64).pow(U256::from(DECIMALS - 1))
+"""
+
+[[mutations]]
+name = "token_three_parts_accepted"
+file = "src/types/token_amount.rs"
+pattern = '_ => Err("Invalid token amount format".to_string())'
+change = "_ => Ok(TokenAmount::new(U256::zero(), DECIMALS))"
+
+[[mutations]]
+name = "token_rough_whole_trim_dropped"
+file = "src/types/token_amount.rs"
+pattern = "(true, stripped.trim())"
+change = "(true, stripped)"
+
+[[mutations]]
+name = "u256_from_wrong"
+file = "src/types/u256.rs"
+pattern = """
+        U256Param(value)
+"""
+change = """
+        U256Param(value + 1)
+"""
+
+[[mutations]]
+name = "vb_current_not_stored"
+file = "src/virtual_balances.rs"
+pattern = """
+        self.current.insert(*address, amount);
+"""
+change = """
+        let _ = amount;
+"""
+
+[[mutations]]
+name = "env_get_balance_other_account"
+file = "src/bdd_env.rs"
+pattern = """
+    pub fn get_balance(&self, account: &Account) -> CSPRAmount {
+        let address = self.get_address(account);"""
+change = """
+    pub fn get_balance(&self, account: &Account) -> CSPRAmount {
+        let address = self.get_address(&Account::ALICE);"""

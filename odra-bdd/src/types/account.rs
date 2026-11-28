@@ -53,3 +53,39 @@ impl Display for Account {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_constants_and_ids_agree() {
+        let accounts = [
+            ("Owner", Account::OWNER, 0),
+            ("Alice", Account::ALICE, 1),
+            ("Bob", Account::BOB, 2),
+            ("Charlie", Account::CHARLIE, 3),
+            ("Dave", Account::DAVE, 4),
+            ("Eve", Account::EVE, 5)
+        ];
+        for (name, constant, id) in accounts {
+            let parsed = Account::from_str(name).unwrap();
+            assert_eq!(parsed, constant, "{name}");
+            assert_eq!(parsed.account_id(), id, "{name}");
+            assert_eq!(parsed.to_string(), name);
+        }
+    }
+
+    #[test]
+    fn an_id_without_a_name_displays_as_unknown() {
+        assert_eq!(Account { account_id: 6 }.to_string(), "Unknown");
+    }
+
+    #[test]
+    fn an_unknown_name_is_an_error() {
+        assert_eq!(
+            Account::from_str("Mallory"),
+            Err("Unknown account: Mallory".to_string())
+        );
+    }
+}

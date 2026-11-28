@@ -80,4 +80,16 @@ mod tests {
             Some("highest bidder".to_string())
         );
     }
+
+    #[test]
+    fn name_filter_skips_the_values_of_libtest_options() {
+        for option in ["--color", "--format", "--logfile", "-Z"] {
+            assert_eq!(
+                filter(&[option, "value", "bid"]),
+                Some("bid".to_string()),
+                "{option}"
+            );
+        }
+        assert_eq!(filter(&["-q", "bid"]), Some("bid".to_string()));
+    }
 }
