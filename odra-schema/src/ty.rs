@@ -211,6 +211,7 @@ mod test {
             NamedCLType::List(Box::new(NamedCLType::U32))
         );
         assert_eq!(<[u8; 32] as NamedCLTyped>::ty(), NamedCLType::ByteArray(32));
+        assert_eq!(<[u8; 4] as NamedCLTyped>::ty(), NamedCLType::ByteArray(4));
         assert_eq!(
             Result::<u32, u64>::ty(),
             NamedCLType::Result {

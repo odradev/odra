@@ -458,8 +458,25 @@ mod tests {
     fn hints_the_text_format_of_a_type() {
         let b = |ty: NamedCLType| Box::new(ty);
         let cases = [
+            (NamedCLType::Bool, "true|false"),
+            (NamedCLType::I32, "INT"),
+            (NamedCLType::U8, "0-255|0x00|0b00000000"),
             (NamedCLType::U32, "UINT"),
             (NamedCLType::I64, "INT"),
+            (NamedCLType::U64, "UINT"),
+            (NamedCLType::U128, "DECIMAL"),
+            (NamedCLType::U256, "DECIMAL"),
+            (NamedCLType::U512, "DECIMAL"),
+            (NamedCLType::String, "TEXT"),
+            (NamedCLType::Key, "hash-...|account-hash-..."),
+            (NamedCLType::URef, "uref-...-NNN"),
+            (NamedCLType::PublicKey, "HEX_PUBLIC_KEY"),
+            (NamedCLType::ByteArray(32), "0xHEX"),
+            (NamedCLType::Unit, "(empty)"),
+            (
+                NamedCLType::Tuple2([b(NamedCLType::U8), b(NamedCLType::Bool)]),
+                "0-255|0x00|0b00000000:true|false"
+            ),
             (NamedCLType::List(b(NamedCLType::U8)), "BYTE,BYTE,..."),
             (NamedCLType::List(b(NamedCLType::U32)), "UINT (repeatable)"),
             (
@@ -567,6 +584,13 @@ mod tests {
             lines("pattern length 3 does not divide expected length 16")
         );
         assert_eq!(text(Format::U8), lines("'0x00'\n'0b00000001'\n'1'\n'255'"));
+        assert_eq!(text(Format::Result), lines("'ok:{value}'\n'err:{value}'"));
+        assert_eq!(text(Format::Option), lines("'none'\n'some:{value}'"));
+        assert_eq!(text(Format::Map), lines("'key1=value1,key2=value2,...'"));
+        assert_eq!(
+            text(Format::ByteArray),
+            lines("'0x000102...'\n'0x00,0x01,...'\n'0,1,...'")
+        );
         assert_eq!(
             Error::Formatting(Format::Option).to_string(),
             "Formatting error:\nexpected formats\n'none'\n'some:{value}'"

@@ -1467,3 +1467,150 @@ name = "dc_unknown_type_error"
 file = "src/codec/decoder.rs"
 pattern = ".ok_or(DecodeError::UnknownType(ty_name.to_owned()))?;"
 change = ".ok_or(DecodeError::Decoding(ty_name.to_owned()))?;"
+
+[[mutations]]
+name = "ty_bytes_as_byte_array"
+file = "src/ty.rs"
+pattern = "        <Vec<u8> as NamedCLTyped>::ty()"
+change = "        NamedCLType::ByteArray(32)"
+
+[[mutations]]
+name = "ty_result_swapped"
+file = "src/ty.rs"
+pattern = "        NamedCLType::Result { ok, err }"
+change = "        NamedCLType::Result { ok: err, err: ok }"
+
+[[mutations]]
+name = "ty_map_swapped"
+file = "src/ty.rs"
+pattern = "        NamedCLType::Map { key, value }"
+change = "        NamedCLType::Map { key: value, value: key }"
+
+[[mutations]]
+name = "ty_tuple2_swapped"
+file = "src/ty.rs"
+pattern = "NamedCLType::Tuple2([Box::new(T1::ty()), Box::new(T2::ty())])"
+change = "NamedCLType::Tuple2([Box::new(T2::ty()), Box::new(T1::ty())])"
+
+[[mutations]]
+name = "ty_byte_array_fixed_len"
+file = "src/ty.rs"
+pattern = "NamedCLType::ByteArray(COUNT as u32)"
+change = "NamedCLType::ByteArray(32)"
+
+[[mutations]]
+name = "build_rustc_version_unset"
+file = "build.rs"
+pattern = 'println!("cargo:rustc-env=RUSTC_VERSION={}", rust_version);'
+change = 'println!("cargo:rustc-env=RUSTC_VERSION=unknown");'
+
+[[mutations]]
+name = "sl_named_key_type_lost"
+file = "src/storage_layout.rs"
+pattern = "    StorageKind::named_key(name, T::ty())"
+change = "    StorageKind::named_key(name, NamedCLType::String)"
+
+[[mutations]]
+name = "sl_readable_sequence_as_value"
+file = "src/storage_layout.rs"
+pattern = "push(path.to_string(), keys.to_vec(), ty, FieldStorage::Sequence)"
+change = "push(path.to_string(), keys.to_vec(), ty, FieldStorage::Value)"
+
+[[mutations]]
+name = "sl_location_separator"
+file = "src/storage_layout.rs"
+pattern = '        self.visited.join(".")'
+change = '        self.visited.join("/")'
+
+[[mutations]]
+name = "lib_error_codes_collisions_ignored"
+file = "src/lib.rs"
+pattern = """
+    if collisions.is_empty() {
+        return Ok(());"""
+change = """
+    if collisions.len() < 2 {
+        return Ok(());"""
+
+[[mutations]]
+name = "lib_error_codes_panic_without_contract"
+file = "src/lib.rs"
+pattern = 'panic!("Contract `{}`: {}", contract, error);'
+change = 'panic!("{}", error);'
+
+[[mutations]]
+name = "cx_byte_array_pattern_not_repeated"
+file = "src/codec/mod.rs"
+pattern = "                    Ok(data.repeat(count))"
+change = "                    Ok(data)"
+
+[[mutations]]
+name = "cx_list_len_as_u64"
+file = "src/codec/mod.rs"
+pattern = """
+                .map(|part| into_bytes(ty, part))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut result = to_bytes_or_err(parts.len() as u32)?;"""
+change = """
+                .map(|part| into_bytes(ty, part))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut result = to_bytes_or_err(parts.len() as u64)?;"""
+
+[[mutations]]
+name = "cx_hint_u8_as_uint"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::U8 => "0-255|0x00|0b00000000".into(),'
+change = '        NamedCLType::U8 => "UINT".into(),'
+
+[[mutations]]
+name = "cx_hint_big_int_as_uint"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::U128 | NamedCLType::U256 | NamedCLType::U512 => "DECIMAL".into(),'
+change = '        NamedCLType::U128 | NamedCLType::U256 | NamedCLType::U512 => "UINT".into(),'
+
+[[mutations]]
+name = "cx_hint_uref_no_access"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::URef => "uref-...-NNN".into(),'
+change = '        NamedCLType::URef => "uref-...".into(),'
+
+[[mutations]]
+name = "cx_hint_public_key"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::PublicKey => "HEX_PUBLIC_KEY".into(),'
+change = '        NamedCLType::PublicKey => "0xHEX".into(),'
+
+[[mutations]]
+name = "cx_hint_byte_array_no_prefix"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::ByteArray(_) => "0xHEX".into(),'
+change = '        NamedCLType::ByteArray(_) => "HEX".into(),'
+
+[[mutations]]
+name = "cx_hint_unit_empty"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::Unit => "(empty)".into(),'
+change = '        NamedCLType::Unit => "".into(),'
+
+[[mutations]]
+name = "er_result_formats_incomplete"
+file = "src/codec/error.rs"
+pattern = """vec![String::from("'ok:{value}'"), String::from("'err:{value}'")]"""
+change = """vec![String::from("'ok:{value}'")]"""
+
+[[mutations]]
+name = "er_map_format_separator"
+file = "src/codec/error.rs"
+pattern = """vec![String::from("'key1=value1,key2=value2,...'")]"""
+change = """vec![String::from("'key1:value1,key2:value2,...'")]"""
+
+[[mutations]]
+name = "er_byte_array_formats_incomplete"
+file = "src/codec/error.rs"
+pattern = """
+                String::from("'0x00,0x01,...'"),
+                String::from("'0,1,...'"),
+"""
+change = """
+                String::from("'0x00,0x01,...'"),
+"""
