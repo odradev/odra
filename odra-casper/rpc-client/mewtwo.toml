@@ -1357,3 +1357,244 @@ name = "config_account_prefix_format"
 file = "src/casper_client/configuration.rs"
 pattern = 'std::env::var(format!("{}{}", ENV_ACCOUNT_PREFIX, i))'
 change = 'std::env::var(format!("{}{}_PATH", ENV_ACCOUNT_PREFIX, i))'
+
+[[mutations]]
+name = "utils_block_on_flavor_inverted"
+file = "src/utils.rs"
+pattern = "Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => {"
+change = "Ok(handle) if handle.runtime_flavor() != RuntimeFlavor::MultiThread => {"
+
+[[mutations]]
+name = "client_gas_report_not_pushed"
+file = "src/casper_client.rs"
+pattern = """
+            self.gas_report.borrow_mut().push(report);
+"""
+change = """
+            drop(report);
+"""
+
+[[mutations]]
+name = "accounts_get_account_first_key"
+file = "src/casper_client/accounts.rs"
+pattern = "Address::from(PublicKey::from(&self.secret_keys()[index]))"
+change = "Address::from(PublicKey::from(&self.secret_keys()[0]))"
+
+[[mutations]]
+name = "accounts_set_caller_index_zero"
+file = "src/casper_client/accounts.rs"
+pattern = """
+                self.active_account = index;
+"""
+change = """
+                self.active_account = index.min(0);
+"""
+
+[[mutations]]
+name = "em_hash_compare_inverted"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = ".map(|s| s == expected_hash)"
+change = ".map(|s| s != expected_hash)"
+
+[[mutations]]
+name = "q_has_contract_negated"
+file = "src/casper_client/queries.rs"
+pattern = """
+        Ok(matches!(
+"""
+change = """
+        Ok(!matches!(
+"""
+
+[[mutations]]
+name = "tx_call_entry_point_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            call_def.entry_point(),
+            TransactionRuntimeParams::VmCasperV1"""
+change = """
+            "call",
+            TransactionRuntimeParams::VmCasperV1"""
+
+[[mutations]]
+name = "tx_process_v2_success_err"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    if let Some(url) = self.configuration.transaction_url(&deploy_hash_str) {
+                        log::link(url);
+                    }
+                    Ok(())"""
+change = """
+                    if let Some(url) = self.configuration.transaction_url(&deploy_hash_str) {
+                        log::link(url);
+                    }
+                    Err(LivenetError::InvalidTransaction)"""
+
+[[mutations]]
+name = "config_missing_extra_key_skipped"
+file = "src/casper_client/configuration.rs"
+pattern = """
+            secret_keys.push(
+                SecretKey::from_file(&key_filename).map_err(LivenetError::SecrectKeyLoadError)?
+            );"""
+change = """
+            if let Ok(key) = SecretKey::from_file(&key_filename) {
+                secret_keys.push(key);
+            }"""
+
+[[mutations]]
+name = "q_get_proxy_result_wrong_account"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(self.caller().as_key(), Some(RESULT_KEY.to_string()))"
+change = ".query_global_state_maybe(self.get_account(0).as_key(), Some(RESULT_KEY.to_string()))"
+
+[[mutations]]
+name = "q_dictionary_name_fixed"
+file = "src/casper_client/queries.rs"
+pattern = "self.query_dict(address, dictionary_name.to_string(), key)"
+change = "self.query_dict(address, STATE_KEY.to_string(), key)"
+
+[[mutations]]
+name = "q_event_dictionary_state"
+file = "src/casper_client/queries.rs"
+pattern = "self.query_dict(contract_address, EVENTS.to_string(), index.to_string())"
+change = "self.query_dict(contract_address, STATE_KEY.to_string(), index.to_string())"
+
+[[mutations]]
+name = "q_events_length_name"
+file = "src/casper_client/queries.rs"
+pattern = ".get_named_value_async(contract_address, EVENTS_LENGTH)"
+change = ".get_named_value_async(contract_address, EVENTS)"
+
+[[mutations]]
+name = "client_native_events_count_default_one"
+file = "src/casper_client.rs"
+pattern = ".map(|entity_addr| native_events.get(entity_addr).map_or(0, Vec::len))"
+change = ".map(|entity_addr| native_events.get(entity_addr).map_or(1, Vec::len))"
+
+[[mutations]]
+name = "accounts_address_key_inverted"
+file = "src/casper_client/accounts.rs"
+pattern = ".find(|key| Address::from(PublicKey::from(*key)) == *address)"
+change = ".find(|key| Address::from(PublicKey::from(*key)) != *address)"
+
+[[mutations]]
+name = "log_error_as_warn"
+file = "src/log.rs"
+pattern = '"error" => LogLevel::Error,'
+change = '"error" => LogLevel::Warn,'
+
+[[mutations]]
+name = "tx_deploy_parse_error_variant"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .map_err(|e| {
+                LivenetError::ExecutionError(format!(
+                    "Failed to parse {} argument: {:?}","""
+change = """
+            .map_err(|e| {
+                LivenetError::ClientError(format!(
+                    "Failed to parse {} argument: {:?}","""
+
+[[mutations]]
+name = "em_missing_messages_error"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+                    None => Messages::new()
+"""
+change = """
+                    None => return Err(LivenetError::ClientError("no messages".to_string()))
+"""
+
+[[mutations]]
+name = "config_node_address_from_events_var"
+file = "src/casper_client/configuration.rs"
+pattern = "let node_address = get_env_variable(ENV_NODE_ADDRESS)?;"
+change = "let node_address = get_env_variable(ENV_EVENTS_ADDRESS)?;"
+
+[[mutations]]
+name = "q_main_purse_named_key_not_uref_ok"
+file = "src/casper_client/queries.rs"
+pattern = "                        purse_key.into_uref().ok_or_else(|| {"
+change = "                        purse_key.into_uref().or(Some(URef::default())).ok_or_else(|| {"
+
+[[mutations]]
+name = "client_cache_reset_hash_not_stored"
+file = "src/casper_client.rs"
+pattern = """
+            self.state_root_hash = Some(state_root_hash);
+"""
+change = ""
+
+[[mutations]]
+name = "client_new_gas_nonzero"
+file = "src/casper_client.rs"
+pattern = """
+            gas: U512::zero(),
+"""
+change = """
+            gas: U512::one(),
+"""
+
+[[mutations]]
+name = "validators_delegated_validator_key"
+file = "src/casper_client/validators.rs"
+pattern = """
+            validator: account_hash,
+"""
+change = """
+            validator: casper_types::account::AccountHash::new(purse_uref.addr()),
+"""
+
+[[mutations]]
+name = "watch_timeout_not_passed"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+            timeout: self.timeout
+"""
+change = """
+            timeout: Duration::ZERO
+"""
+
+[[mutations]]
+name = "q_main_purse_contract_missing_ok"
+file = "src/casper_client/queries.rs"
+pattern = "                let contract_value = maybe_contract.ok_or_else(|| {"
+change = "                let contract_value = maybe_contract.or(Some(StoredValue::CLValue(casper_types::CLValue::unit()))).ok_or_else(|| {"
+
+[[mutations]]
+name = "log_debug_as_info"
+file = "src/log.rs"
+pattern = '"debug" => LogLevel::Debug,'
+change = '"debug" => LogLevel::Info,'
+
+[[mutations]]
+name = "tx_record_gas_zero"
+file = "src/casper_client/transactions.rs"
+pattern = "self.record_gas(gas, entry.into_report(gas));"
+change = "self.record_gas(U512::zero(), entry.into_report(gas));"
+
+[[mutations]]
+name = "em_execution_result_key"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = '.get("execution_result")'
+change = '.get("result")'
+
+[[mutations]]
+name = "config_cspr_token_from_chain_var"
+file = "src/casper_client/configuration.rs"
+pattern = "cspr_cloud_auth_token: get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN),"
+change = "cspr_cloud_auth_token: get_optional_env_variable(ENV_CHAIN_NAME),"
+
+[[mutations]]
+name = "tx_transfer_to_contract_accepted"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let target = TransferTarget::AccountHash(
+            *to.as_account_hash()
+                .ok_or(LivenetError::InvalidTransferTarget(to))?
+        );"""
+change = """
+        let target = TransferTarget::AccountHash(
+            to.as_account_hash().copied().unwrap_or(casper_types::account::AccountHash::new(to.value()))
+        );"""

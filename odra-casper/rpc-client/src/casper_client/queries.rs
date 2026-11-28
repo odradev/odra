@@ -948,11 +948,64 @@ mod tests {
             main_purse(&client, &without_purse),
             "Contract missing __contract_main_purse named key"
         );
+
+        let not_a_uref = Address::Contract(ContractPackageHash::new([3; 32]));
+        let mut package = ContractPackage::new(
+            URef::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            ContractPackageStatus::default()
+        );
+        package.insert_contract_version(2, ContractHash::new([14; 32]));
+        seed(
+            &client,
+            not_a_uref.as_key(),
+            &[],
+            Some(StoredValue::ContractPackage(package))
+        );
+        let mut named_keys = NamedKeys::new();
+        named_keys.insert(CONTRACT_MAIN_PURSE.to_string(), Key::Hash([15; 32]));
+        seed(
+            &client,
+            Key::Hash([14; 32]),
+            &[],
+            Some(legacy_contract(named_keys))
+        );
+        assert_client_error(
+            main_purse(&client, &not_a_uref),
+            "__contract_main_purse named key is not a URef"
+        );
+
+        let current_missing = Address::Contract(ContractPackageHash::new([4; 32]));
+        let mut package = ContractPackage::new(
+            URef::default(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+            ContractPackageStatus::default()
+        );
+        package.insert_contract_version(2, ContractHash::new([16; 32]));
+        seed(
+            &client,
+            current_missing.as_key(),
+            &[],
+            Some(StoredValue::ContractPackage(package))
+        );
+        seed(&client, Key::Hash([16; 32]), &[], None);
+        assert_client_error(
+            main_purse(&client, &current_missing),
+            "Couldn't get contract for address"
+        );
     }
 
     #[test]
     fn proxy_result_is_read_from_the_caller_account() {
-        let client = client();
+        let mut client = CasperClient::new(CasperClientConfiguration {
+            secret_keys: vec![key(1), key(2)],
+            ..client().configuration
+        });
+        client.set_caller(client.get_account(1));
         let result = Bytes::from(vec![1u8, 2, 3]);
         seed(
             &client,

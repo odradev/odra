@@ -312,6 +312,24 @@ mod tests {
         assert_eq!(configuration.secret_keys.len(), 1);
     }
 
+    #[test]
+    fn unreadable_key_file_is_an_error() {
+        let env = TestEnv::new("unreadable");
+        env.set_required();
+        let missing = env.dir.join("missing.pem");
+        env.set("ODRA_CASPER_LIVENET_KEY_1", &missing.to_string_lossy());
+        assert!(matches!(
+            CasperClientConfiguration::from_env(),
+            Err(LivenetError::SecrectKeyLoadError(_))
+        ));
+        std::env::remove_var("ODRA_CASPER_LIVENET_KEY_1");
+        env.set(ENV_SECRET_KEY, &missing.to_string_lossy());
+        assert!(matches!(
+            CasperClientConfiguration::from_env(),
+            Err(LivenetError::SecrectKeyLoadError(_))
+        ));
+    }
+
     fn missing_variable(unset: &str) -> String {
         let env = TestEnv::new(&format!("missing-{unset}"));
         env.set_required();
