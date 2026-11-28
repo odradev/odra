@@ -48,3 +48,33 @@ impl BalanceFormatter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fmt(amount: &str, decimals: usize) -> String {
+        BalanceFormatter::new(&amount, decimals).fmt()
+    }
+
+    fn fmt_p(amount: &str, decimals: usize, precision: usize) -> String {
+        BalanceFormatter::new(&amount, decimals).fmt_with_precision(precision)
+    }
+
+    #[test]
+    fn formats_with_decimals() {
+        assert_eq!(fmt("1234567890", 9), "1.234567890");
+        assert_eq!(fmt("98765", 2), "987.65");
+        assert_eq!(fmt("123", 3), "0.123");
+        assert_eq!(fmt("5", 3), "0.005");
+        assert_eq!(fmt("123", 0), "123");
+    }
+
+    #[test]
+    fn formats_with_precision() {
+        assert_eq!(fmt_p("1234567890", 9, 2), "1.23");
+        assert_eq!(fmt_p("1234567890", 9, 0), "1");
+        assert_eq!(fmt_p("1234567890", 9, 20), "1.234567890");
+        assert_eq!(fmt_p("123", 0, 2), "123");
+    }
+}

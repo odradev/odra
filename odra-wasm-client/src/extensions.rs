@@ -78,3 +78,73 @@ impl<T, E: std::fmt::Debug> JsErrorContext<T> for Result<T, E> {
         self.map_err(|err| JsError::new(&format!("{}: {err:?}", context)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use casper_client::cli::TransactionV1Builder;
+    use casper_types::{
+        account::AccountHash, crypto, PublicKey, SecretKey, Timestamp, TransferTarget, U512
+    };
+
+    fn signed_transfer(sk: &SecretKey) -> Transaction {
+        let transaction = TransactionV1Builder::new_transfer(
+            U512::from(2_500_000_000u64),
+            None,
+            TransferTarget::AccountHash(AccountHash::new([2; 32])),
+            None
+        )
+        .unwrap()
+        .with_initiator_addr(PublicKey::from(sk))
+        .with_chain_name("casper-test")
+        .with_timestamp(Timestamp::from(1_700_000_000_000))
+        .with_secret_key(sk)
+        .build()
+        .unwrap();
+        Transaction::V1(transaction)
+    }
+
+    #[test]
+    fn add_signature_keeps_the_existing_approvals() {
+        let first = SecretKey::ed25519_from_bytes([1u8; 32]).unwrap();
+        let second = SecretKey::secp256k1_from_bytes([1u8; 32]).unwrap();
+        let second_pk = PublicKey::from(&second);
+        let transaction = signed_transfer(&first);
+        let signature = crypto::sign(transaction.hash().digest(), &second, &second_pk);
+
+        let signed = transaction
+            .add_signature(&second_pk.to_hex(), &signature.to_hex())
+            .unwrap();
+
+        assert_eq!(signed.hash(), transaction.hash());
+        let approvals = signed.approvals();
+        assert_eq!(approvals.len(), 2);
+        assert!(approvals
+            .iter()
+            .any(|a| *a.signer() == PublicKey::from(&first)));
+        assert!(approvals
+            .iter()
+            .any(|a| *a.signer() == second_pk && *a.signature() == signature));
+        assert!(signed.verify().is_ok());
+    }
+
+    #[test]
+    fn add_signature_rejects_a_bad_key() {
+        let first = SecretKey::ed25519_from_bytes([1u8; 32]).unwrap();
+        let transaction = signed_transfer(&first);
+        assert_eq!(
+            transaction.add_signature("zz", "00"),
+            Err("Failed to deserialize updated transaction JSON".to_string())
+        );
+    }
+
+    #[test]
+    fn transaction_json_round_trip() {
+        let transaction = signed_transfer(&SecretKey::ed25519_from_bytes([1u8; 32]).unwrap());
+        let json = transaction.to_json_string().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Transaction>(&json).unwrap(),
+            transaction
+        );
+    }
+}

@@ -120,3 +120,52 @@ impl FromBytes for PublicKey {
         Ok((PublicKey(public_key), remainder))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use casper_types::{AsymmetricType, SecretKey};
+
+    fn ed25519() -> _PublicKey {
+        _PublicKey::from(&SecretKey::ed25519_from_bytes([1u8; 32]).unwrap())
+    }
+
+    fn secp256k1() -> _PublicKey {
+        _PublicKey::from(&SecretKey::secp256k1_from_bytes([1u8; 32]).unwrap())
+    }
+
+    #[test]
+    fn tags() {
+        assert_eq!(PublicKey::from(ed25519()).tag(), Ok(ED25519_TAG));
+        assert_eq!(PublicKey::from(secp256k1()).tag(), Ok(SECP256K1_TAG));
+        assert_eq!(PublicKey::from(_PublicKey::System).tag(), Ok(SYSTEM_TAG));
+    }
+
+    #[test]
+    fn hex_round_trip() {
+        for key in [ed25519(), secp256k1()] {
+            let hex = PublicKey::from(key.clone()).to_string();
+            assert_eq!(hex, key.to_hex());
+            assert_eq!(PublicKey::new(&hex).unwrap(), PublicKey::from(key));
+        }
+    }
+
+    #[test]
+    fn new_reports_what_failed() {
+        let err = PublicKey::new("zz").unwrap_err();
+        assert!(err.starts_with("Failed to decode hex string"), "{err}");
+        let err = PublicKey::new("01").unwrap_err();
+        assert!(err.starts_with("Failed to parse public key bytes"), "{err}");
+    }
+
+    #[test]
+    fn bytes_keep_the_remainder() {
+        let key = PublicKey::from(ed25519());
+        let mut bytes = key.to_bytes().unwrap();
+        assert_eq!(bytes.len(), key.serialized_length());
+        bytes.push(9);
+        let (parsed, rest) = PublicKey::from_bytes(&bytes).unwrap();
+        assert_eq!(parsed, key);
+        assert_eq!(rest, &[9]);
+    }
+}

@@ -131,3 +131,26 @@ impl ContractInfo {
         Address::new(&self.package_hash)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PACKAGE: &str = "hash-0202020202020202020202020202020202020202020202020202020202020202";
+
+    #[test]
+    fn get_finds_the_contract_by_name() {
+        let contracts: Contracts = serde_json::from_value(serde_json::json!({
+            "time": "2026-11-28",
+            "contracts": [
+                { "name": "First", "package_hash": "hash-01" },
+                { "name": "Second", "package_hash": PACKAGE }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(contracts.last_updated, "2026-11-28");
+        let second = contracts.get("Second").unwrap();
+        assert_eq!(second.package_hash, PACKAGE);
+        assert_eq!(second.address().unwrap(), Address::new(PACKAGE).unwrap());
+    }
+}

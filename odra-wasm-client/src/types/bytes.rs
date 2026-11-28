@@ -84,3 +84,17 @@ impl AsRef<[u8]> for Bytes {
         self.0.as_ref()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_and_cl_type() {
+        let bytes = Bytes::from(vec![0xab, 0x01]);
+        assert_eq!(bytes.stringify(), "ab01");
+        assert_eq!(bytes.value(), "ab01");
+        assert_eq!(Bytes::cl_type(), CLType::List(Box::new(CLType::U8)));
+        assert_eq!(Vec::<u8>::from(bytes), vec![0xab, 0x01]);
+    }
+}

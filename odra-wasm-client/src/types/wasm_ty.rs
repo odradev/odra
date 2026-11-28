@@ -280,3 +280,27 @@ impl<T: for<'de> serde::Deserialize<'de> + Serialize> IntoOdraValue<T> for JsVal
             .map_err(|err| JsError::new(&format!("{:?}", err)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vectors_keep_order() {
+        let values = vec![casper_types::U512::from(1), casper_types::U512::from(2)];
+        let wasm: Vec<U512> = values.clone().to_wasm_value();
+        assert_eq!(wasm.iter().map(|v| **v).collect::<Vec<_>>(), values);
+        let back: Vec<casper_types::U512> = wasm.into_odra_value().unwrap();
+        assert_eq!(back, values);
+    }
+
+    #[test]
+    fn options_keep_the_value() {
+        let some: Option<casper_types::U512> = Some(U512::from_u32(7)).into_odra_value().unwrap();
+        assert_eq!(some, Some(casper_types::U512::from(7)));
+        let none: Option<casper_types::U512> = None::<U512>.into_odra_value().unwrap();
+        assert_eq!(none, None);
+        let wasm: Option<U512> = Some(casper_types::U512::from(8)).to_wasm_value();
+        assert_eq!(wasm.map(|v| *v), Some(casper_types::U512::from(8)));
+    }
+}

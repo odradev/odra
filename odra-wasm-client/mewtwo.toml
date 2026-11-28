@@ -1,0 +1,662 @@
+[mewtwo]
+build-command = "cargo build -p odra-wasm-client --lib"
+test-all-command = "cargo test -p odra-wasm-client --lib"
+test-one-command = "cargo test -p odra-wasm-client --lib -- --exact TEST_NAME"
+timeout-seconds = 120
+
+[[mutations]]
+name = "fmt_zero_decimals_check_dropped"
+file = "src/utils.rs"
+pattern = """
+        if self.decimals == 0 {
+            return s.to_string();
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "fmt_short_amount_boundary"
+file = "src/utils.rs"
+pattern = "if len <= self.decimals {"
+change = "if len < self.decimals {"
+
+[[mutations]]
+name = "fmt_short_amount_no_padding"
+file = "src/utils.rs"
+pattern = 'return format!("0.{:0>width$}", s, width = self.decimals);'
+change = 'return format!("0.{}", s);'
+
+[[mutations]]
+name = "fmt_split_off_by_one"
+file = "src/utils.rs"
+pattern = "let split = len - self.decimals;"
+change = "let split = len - self.decimals + 1;"
+
+[[mutations]]
+name = "fmt_parts_swapped"
+file = "src/utils.rs"
+pattern = 'format!("{}.{}", int_part, frac_part)'
+change = 'format!("{}.{}", frac_part, int_part)'
+
+[[mutations]]
+name = "fmt_precision_off_by_one"
+file = "src/utils.rs"
+pattern = "let end_pos = (dot_pos + 1 + precision).min(cspr_str.len());"
+change = "let end_pos = (dot_pos + precision).min(cspr_str.len());"
+
+[[mutations]]
+name = "fmt_precision_trailing_dot_kept"
+file = "src/utils.rs"
+pattern = "result.trim_end_matches('.').to_string()"
+change = "result"
+
+[[mutations]]
+name = "fmt_precision_no_dot_empty"
+file = "src/utils.rs"
+pattern = """
+        } else {
+            cspr_str
+        }
+"""
+change = """
+        } else {
+            String::new()
+        }
+"""
+
+[[mutations]]
+name = "verbosity_to_u64_high_as_medium"
+file = "src/types/verbosity.rs"
+pattern = "Verbosity::High => 2"
+change = "Verbosity::High => 1"
+
+[[mutations]]
+name = "verbosity_from_u64_two_as_low"
+file = "src/types/verbosity.rs"
+pattern = "2 => Verbosity::High,"
+change = "2 => Verbosity::Low,"
+
+[[mutations]]
+name = "verbosity_from_u64_default_high"
+file = "src/types/verbosity.rs"
+pattern = "_ => Verbosity::Low // Default to Low for invalid values"
+change = "_ => Verbosity::High"
+
+[[mutations]]
+name = "verbosity_to_client_medium_as_low"
+file = "src/types/verbosity.rs"
+pattern = "Verbosity::Medium => _Verbosity::Medium,"
+change = "Verbosity::Medium => _Verbosity::Low,"
+
+[[mutations]]
+name = "verbosity_from_client_high_as_medium"
+file = "src/types/verbosity.rs"
+pattern = "_Verbosity::High => Verbosity::High"
+change = "_Verbosity::High => Verbosity::Medium"
+
+[[mutations]]
+name = "pk_tag_ed25519_as_secp"
+file = "src/types/public_key.rs"
+pattern = "_PublicKey::Ed25519(_) => Ok(ED25519_TAG),"
+change = "_PublicKey::Ed25519(_) => Ok(SECP256K1_TAG),"
+
+[[mutations]]
+name = "pk_tag_secp_as_ed25519"
+file = "src/types/public_key.rs"
+pattern = "_PublicKey::Secp256k1(_) => Ok(SECP256K1_TAG),"
+change = "_PublicKey::Secp256k1(_) => Ok(ED25519_TAG),"
+
+[[mutations]]
+name = "pk_tag_system_err"
+file = "src/types/public_key.rs"
+pattern = "_PublicKey::System => Ok(SYSTEM_TAG),"
+change = "_PublicKey::System => Err(String::new()),"
+
+[[mutations]]
+name = "pk_display_no_tag"
+file = "src/types/public_key.rs"
+pattern = "let hex_string = hex::encode(bytes);"
+change = "let hex_string = hex::encode(&bytes[1..]);"
+
+[[mutations]]
+name = "pk_new_hex_error_ok"
+file = "src/types/public_key.rs"
+pattern = """
+            Err(err) => {
+                return Err(format!("Failed to decode hex string: {err:?}"));
+            }
+"""
+change = """
+            Err(_) => vec![],
+"""
+
+[[mutations]]
+name = "pk_from_bytes_remainder_dropped"
+file = "src/types/public_key.rs"
+pattern = "Ok((PublicKey(public_key), remainder))"
+change = "Ok((PublicKey(public_key), &[]))"
+
+[[mutations]]
+name = "uref_len_check_dropped"
+file = "src/types/uref.rs"
+pattern = """
+        if bytes.len() != UREF_ADDR_LENGTH {
+            return Err(String::from("Invalid URefAddr length"));
+        }
+"""
+change = """
+        if bytes.len() > UREF_ADDR_LENGTH {
+            return Err(String::from("Invalid URefAddr length"));
+        }
+"""
+
+[[mutations]]
+name = "uref_access_rights_dropped"
+file = "src/types/uref.rs"
+pattern = """
+        let uref = _URef::new(
+            uref_addr,
+            AccessRights::from_bits(access_rights).unwrap_or_default()"""
+change = """
+        let uref = _URef::new(
+            uref_addr,
+            AccessRights::default()"""
+
+[[mutations]]
+name = "uref_from_bytes_access_rights_dropped"
+file = "src/types/uref.rs"
+pattern = """
+            address_array,
+            AccessRights::from_bits(access_rights).unwrap_or_default()"""
+change = """
+            address_array,
+            AccessRights::READ_ADD_WRITE"""
+
+[[mutations]]
+name = "bytes_stringify_upper"
+file = "src/types/bytes.rs"
+pattern = "hex::encode(&self.0)"
+change = "hex::encode_upper(&self.0)"
+
+[[mutations]]
+name = "bytes_cltype_bytearray"
+file = "src/types/bytes.rs"
+pattern = "<Vec<u8>>::cl_type()"
+change = "<[u8; 32]>::cl_type()"
+
+[[mutations]]
+name = "address_value_debug"
+file = "src/types/address.rs"
+pattern = """
+    pub fn value(&self) -> String {
+        self.to_formatted_string()"""
+change = """
+    pub fn value(&self) -> String {
+        format!("{:?}", self.0)"""
+
+[[mutations]]
+name = "address_new_trimmed_dropped"
+file = "src/types/address.rs"
+pattern = "_Address::from_str(address).map(Address)"
+change = "_Address::from_str(address.trim()).map(Address)"
+skip = "not observable natively: the original rejects a padded string by creating a JsError, a JS import that aborts the test process outside wasm (probed: panic in a function that cannot unwind)"
+
+[[mutations]]
+name = "bigint_from_u32_off_by_one"
+file = "src/types/bigint.rs"
+pattern = "$name(casper_types::$name::from(value))"
+change = "$name(casper_types::$name::from(value) + 1)"
+
+[[mutations]]
+name = "bigint_mul_as_add"
+file = "src/types/bigint.rs"
+pattern = """
+            pub fn mul(&self, other: &Self) -> Self {
+                Self(self.0 * other.0)"""
+change = """
+            pub fn mul(&self, other: &Self) -> Self {
+                Self(self.0 + other.0)"""
+
+[[mutations]]
+name = "bigint_div_swapped"
+file = "src/types/bigint.rs"
+pattern = """
+            pub fn div(&self, other: &Self) -> Self {
+                Self(self.0 / other.0)"""
+change = """
+            pub fn div(&self, other: &Self) -> Self {
+                Self(other.0 / self.0)"""
+
+[[mutations]]
+name = "bigint_add_as_sub"
+file = "src/types/bigint.rs"
+pattern = """
+            pub fn add(&self, other: &Self) -> Self {
+                Self(self.0 + other.0)"""
+change = """
+            pub fn add(&self, other: &Self) -> Self {
+                Self(self.0 | other.0)"""
+
+[[mutations]]
+name = "bigint_sub_saturating"
+file = "src/types/bigint.rs"
+pattern = """
+            pub fn sub(&self, other: &Self) -> Self {
+                Self(self.0 - other.0)"""
+change = """
+            pub fn sub(&self, other: &Self) -> Self {
+                Self(self.0.saturating_sub(other.0))"""
+
+[[mutations]]
+name = "bigint_checked_mul_wrapping"
+file = "src/types/bigint.rs"
+pattern = "self.0.checked_mul(other.0).map(Self)"
+change = "Some(Self(self.0.overflowing_mul(other.0).0))"
+
+[[mutations]]
+name = "bigint_checked_add_wrapping"
+file = "src/types/bigint.rs"
+pattern = "self.0.checked_add(other.0).map(Self)"
+change = "Some(Self(self.0.overflowing_add(other.0).0))"
+
+[[mutations]]
+name = "bigint_checked_sub_wrapping"
+file = "src/types/bigint.rs"
+pattern = "self.0.checked_sub(other.0).map(Self)"
+change = "Some(Self(self.0.overflowing_sub(other.0).0))"
+
+[[mutations]]
+name = "bigint_checked_div_by_zero_some"
+file = "src/types/bigint.rs"
+pattern = "self.0.checked_div(other.0).map(Self)"
+change = "self.0.checked_div(other.0).map(Self).or(Some(Self::zero()))"
+
+[[mutations]]
+name = "bigint_checked_rem_as_div"
+file = "src/types/bigint.rs"
+pattern = "self.0.checked_rem(other.0).map(Self)"
+change = "self.0.checked_div(other.0).map(Self)"
+
+[[mutations]]
+name = "bigint_checked_pow_exp_plus_one"
+file = "src/types/bigint.rs"
+pattern = "self.0.checked_pow(*Self::from_u32(exp)).map(Self)"
+change = "self.0.checked_pow(*Self::from_u32(exp + 1)).map(Self)"
+
+[[mutations]]
+name = "bigint_lt_as_le"
+file = "src/types/bigint.rs"
+pattern = "self.0 < other.0"
+change = "self.0 <= other.0"
+
+[[mutations]]
+name = "bigint_le_as_lt"
+file = "src/types/bigint.rs"
+pattern = "self.0 <= other.0"
+change = "self.0 < other.0"
+
+[[mutations]]
+name = "bigint_gt_as_ge"
+file = "src/types/bigint.rs"
+pattern = "self.0 > other.0"
+change = "self.0 >= other.0"
+
+[[mutations]]
+name = "bigint_ge_as_gt"
+file = "src/types/bigint.rs"
+pattern = "self.0 >= other.0"
+change = "self.0 > other.0"
+
+[[mutations]]
+name = "bigint_max_as_zero"
+file = "src/types/bigint.rs"
+pattern = "Self(casper_types::$name::MAX)"
+change = "Self(casper_types::$name::zero())"
+
+[[mutations]]
+name = "bigint_from_string_fallback_max"
+file = "src/types/bigint.rs"
+pattern = "$name::from_dec_str(&value).unwrap_or_else(|_| $name(casper_types::$name::zero()))"
+change = "$name::from_dec_str(&value).unwrap_or_else(|_| $name(casper_types::$name::MAX))"
+skip = "not observable natively: the fallback runs only when from_dec_str fails, and that error path creates a JsError, a JS import that aborts the test process outside wasm"
+
+[[mutations]]
+name = "bigint_display_hex"
+file = "src/types/bigint.rs"
+pattern = 'write!(f, "{:?}", self.0)'
+change = 'write!(f, "{:x}", self.0)'
+
+[[mutations]]
+name = "bigint_u128_from_u512_boundary"
+file = "src/types/bigint.rs"
+pattern = """
+        let max_u128 = (casper_types::U512::one() << 128) - 1;
+        if value.0 > max_u128 {"""
+change = """
+        let max_u128 = (casper_types::U512::one() << 128) - 1;
+        if value.0 >= max_u128 {"""
+
+[[mutations]]
+name = "bigint_u128_from_u512_high_words"
+file = "src/types/bigint.rs"
+pattern = """
+        let src = value.0 .0;
+        let mut words = [0u64; 2];
+        words.copy_from_slice(&src[0..2]);
+        Ok(casper_types::U128(words).into())
+    }
+
+    #[wasm_bindgen(js_name = "toU512")]"""
+change = """
+        let src = value.0 .0;
+        let mut words = [0u64; 2];
+        words.copy_from_slice(&src[1..3]);
+        Ok(casper_types::U128(words).into())
+    }
+
+    #[wasm_bindgen(js_name = "toU512")]"""
+
+[[mutations]]
+name = "bigint_u128_from_u256_boundary"
+file = "src/types/bigint.rs"
+pattern = """
+        let max_u128 = (casper_types::U256::one() << 128) - 1;
+        if value.0 > max_u128 {"""
+change = """
+        let max_u128 = (casper_types::U256::one() << 127) - 1;
+        if value.0 > max_u128 {"""
+
+[[mutations]]
+name = "bigint_u256_from_u512_boundary"
+file = "src/types/bigint.rs"
+pattern = "let max_u256 = (casper_types::U512::one() << 256) - 1;"
+change = "let max_u256 = (casper_types::U512::one() << 255) - 1;"
+
+[[mutations]]
+name = "bigint_u128_to_u256_big_endian"
+file = "src/types/bigint.rs"
+pattern = "casper_types::U256::from_little_endian(&bytes).into()"
+change = "casper_types::U256::from_big_endian(&bytes).into()"
+
+[[mutations]]
+name = "bigint_u128_overflowing_add_flag_dropped"
+file = "src/types/bigint.rs"
+pattern = """
+    pub fn overflowing_add(&self, other: &Self) -> OverflowingResultU128 {
+        let (res, overflow) = self.0.overflowing_add(other.0);
+        OverflowingResultU128 {
+            result: Self(res),
+            overflow
+        }"""
+change = """
+    pub fn overflowing_add(&self, other: &Self) -> OverflowingResultU128 {
+        let (res, _overflow) = self.0.overflowing_add(other.0);
+        OverflowingResultU128 {
+            result: Self(res),
+            overflow: false
+        }"""
+
+[[mutations]]
+name = "bigint_u512_overflowing_sub_as_add"
+file = "src/types/bigint.rs"
+pattern = """
+    pub fn overflowing_sub(&self, other: &Self) -> OverflowingResultU512 {
+        let (res, overflow) = self.0.overflowing_sub(other.0);"""
+change = """
+    pub fn overflowing_sub(&self, other: &Self) -> OverflowingResultU512 {
+        let (res, overflow) = self.0.overflowing_add(other.0);"""
+
+[[mutations]]
+name = "wasm_ty_vec_reversed"
+file = "src/types/wasm_ty.rs"
+pattern = "self.into_iter().map(IntoWasmValue::to_wasm_value).collect()"
+change = "self.into_iter().rev().map(IntoWasmValue::to_wasm_value).collect()"
+
+[[mutations]]
+name = "wasm_ty_option_into_odra_none"
+file = "src/types/wasm_ty.rs"
+pattern = "Some(value) => Ok(Some(value.into_odra_value()?)),"
+change = "Some(_value) => Ok(None),"
+
+[[mutations]]
+name = "wasm_ty_vec_into_odra_first_only"
+file = "src/types/wasm_ty.rs"
+pattern = """
+        self.into_iter()
+            .map(|item| item.into_odra_value())"""
+change = """
+        self.into_iter()
+            .take(1)
+            .map(|item| item.into_odra_value())"""
+
+[[mutations]]
+name = "contracts_get_first"
+file = "src/contracts.rs"
+pattern = ".find(|c| c.name == name)"
+change = ".find(|c| c.name != name)"
+
+[[mutations]]
+name = "contracts_time_alias_dropped"
+file = "src/contracts.rs"
+pattern = """
+    #[serde(alias = "time")]
+"""
+change = ""
+
+[[mutations]]
+name = "client_new_default_chain"
+file = "src/client.rs"
+pattern = "chain_name: chain_name.unwrap_or(CHAIN_TESTNET.into()),"
+change = 'chain_name: chain_name.unwrap_or("casper".into()),'
+
+[[mutations]]
+name = "client_new_default_ttl"
+file = "src/client.rs"
+pattern = "ttl: ttl.unwrap_or(DEFAULT_TTL)"
+change = "ttl: ttl.unwrap_or(DEFAULT_TTL * 2)"
+
+[[mutations]]
+name = "client_new_default_verbosity"
+file = "src/client.rs"
+pattern = "verbosity: verbosity.unwrap_or(Verbosity::Low),"
+change = "verbosity: verbosity.unwrap_or(Verbosity::High),"
+
+[[mutations]]
+name = "client_pricing_tolerance"
+file = "src/client.rs"
+pattern = "gas_price_tolerance: DEFAULT_GAS_TOLERANCE,"
+change = "gas_price_tolerance: DEFAULT_GAS_TOLERANCE + 1,"
+
+[[mutations]]
+name = "client_pricing_not_standard"
+file = "src/client.rs"
+pattern = """
+gas_price_tolerance: DEFAULT_GAS_TOLERANCE,
+            standard_payment: true"""
+change = """
+gas_price_tolerance: DEFAULT_GAS_TOLERANCE,
+            standard_payment: false"""
+
+[[mutations]]
+name = "client_pricing_default_payment"
+file = "src/client.rs"
+pattern = "payment_amount: gas(),"
+change = "payment_amount: DEFAULT_GAS,"
+
+[[mutations]]
+name = "client_set_gas_ignored"
+file = "src/client.rs"
+pattern = "    *value = gas;"
+change = "    *value = DEFAULT_GAS.max(gas);"
+
+[[mutations]]
+name = "client_default_gas"
+file = "src/client.rs"
+pattern = "const DEFAULT_GAS: u64 = 2_500_000_000;"
+change = "const DEFAULT_GAS: u64 = 25_000_000_000;"
+
+[[mutations]]
+name = "client_default_payment"
+file = "src/client.rs"
+pattern = """
+pub fn default_payment() -> u64 {
+    2_500_000_000"""
+change = """
+pub fn default_payment() -> u64 {
+    gas()"""
+
+[[mutations]]
+name = "client_secret_key_empty_check_dropped"
+file = "src/client.rs"
+pattern = """
+    if SECRET_KEY_PEM.is_empty() {
+        return Err(ClientError::MissingSecretKey);
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "client_find_result_other_named_key"
+file = "src/client.rs"
+pattern = "named_keys.get(RESULT_KEY).and_then(|key| key.as_uref())"
+change = 'named_keys.get("owners").and_then(|key| key.as_uref())'
+
+[[mutations]]
+name = "client_find_result_first_write"
+file = "src/client.rs"
+pattern = """
+        .iter()
+        .rev()
+        .find_map"""
+change = """
+        .iter()
+        .find_map"""
+
+[[mutations]]
+name = "client_find_result_any_uref"
+file = "src/client.rs"
+pattern = "if uref.addr() == result_uref.addr() =>"
+change = "if uref.addr() != [0; 32] || result_uref.addr() == [0; 32] =>"
+
+[[mutations]]
+name = "client_call_tx_ttl"
+file = "src/client.rs"
+pattern = """
+                .with_ttl(TimeDiff::from_seconds(self.ttl))
+                .with_chain_name(&self.chain_name)
+                .with_pricing_mode(self.pricing_mode())
+                .with_timestamp(now()?)
+                .with_runtime_args(runtime_args)"""
+change = """
+                .with_chain_name(&self.chain_name)
+                .with_pricing_mode(self.pricing_mode())
+                .with_timestamp(now()?)
+                .with_runtime_args(runtime_args)"""
+skip = "not observable natively: the builder calls now(), which is js_sys::Date (a JS import that aborts outside wasm); needs a wasm test tier (node), asked in the post"
+
+[[mutations]]
+name = "client_call_tx_args_dropped"
+file = "src/client.rs"
+pattern = """
+                .with_runtime_args(runtime_args)
+                .build()?"""
+change = "                .build()?"
+skip = "not observable natively: the builder calls now(), which is js_sys::Date (a JS import that aborts outside wasm); needs a wasm test tier (node), asked in the post"
+
+[[mutations]]
+name = "client_proxy_tx_args_dropped"
+file = "src/client.rs"
+pattern = """
+                .with_runtime_args(args)
+                .with_ttl(TimeDiff::from_seconds(self.ttl))"""
+change = "                .with_ttl(TimeDiff::from_seconds(self.ttl))"
+skip = "not observable natively: the builder calls now(), which is js_sys::Date (a JS import that aborts outside wasm); needs a wasm test tier (node), asked in the post"
+
+[[mutations]]
+name = "client_payable_amount_zero"
+file = "src/client.rs"
+pattern = "ARG_AMOUNT => attached_value,"
+change = "ARG_AMOUNT => U512::zero(),"
+skip = "not observable natively: call_payable_entry_point is async, reads the CSPR.click account (JsValue) and builds the transaction with now() (js_sys::Date)"
+
+[[mutations]]
+name = "status_expired_as_timeout"
+file = "src/cspr_click/types.rs"
+pattern = '"expired" => Ok(TransactionStatus::EXPIRED),'
+change = '"expired" => Ok(TransactionStatus::TIMEOUT),'
+
+[[mutations]]
+name = "status_ping_unknown"
+file = "src/cspr_click/types.rs"
+pattern = """
+            "ping" => Ok(TransactionStatus::PING),
+"""
+change = ""
+
+[[mutations]]
+name = "status_cancelled_as_error"
+file = "src/cspr_click/types.rs"
+pattern = '"cancelled" => Ok(TransactionStatus::CANCELLED),'
+change = '"cancelled" => Ok(TransactionStatus::ERROR),'
+
+[[mutations]]
+name = "status_sent_as_processed"
+file = "src/cspr_click/types.rs"
+pattern = '"sent" => Ok(TransactionStatus::SENT),'
+change = '"sent" => Ok(TransactionStatus::PROCESSED),'
+
+[[mutations]]
+name = "tx_result_hash_prefers_deploy"
+file = "src/cspr_click/types.rs"
+pattern = "if self.transaction_hash.is_none() {"
+change = "if self.deploy_hash.is_some() {"
+
+[[mutations]]
+name = "tx_result_cancelled_defaults_false"
+file = "src/cspr_click/types.rs"
+pattern = 'is_cancelled.ok_or_else(|| serde::de::Error::missing_field("cancelled"))?;'
+change = "is_cancelled.unwrap_or(false);"
+
+[[mutations]]
+name = "tx_result_unknown_field_error"
+file = "src/cspr_click/types.rs"
+pattern = "let _ = map.next_value::<serde_json::Value>()?;"
+change = "return Err(serde::de::Error::unknown_field(&key, &[]));"
+
+[[mutations]]
+name = "tx_result_out_of_gas_code_dropped"
+file = "src/cspr_click/types.rs"
+pattern = 'if error_str == "Out of gas error" {'
+change = 'if error_str == "Out of gas" {'
+
+[[mutations]]
+name = "tx_result_user_error_prefix"
+file = "src/cspr_click/types.rs"
+pattern = 'const USER_ERR_PREFIX: &str = "User error: ";'
+change = 'const USER_ERR_PREFIX: &str = "User error:";'
+
+[[mutations]]
+name = "tx_result_deploy_hash_dropped"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        "deployHash" => {
+                            deploy_hash = map.next_value()?;"""
+change = """
+                        "deployHash" => {
+                            let _ = map.next_value::<serde_json::Value>()?;"""
+
+[[mutations]]
+name = "account_balance_from_liquid"
+file = "src/cspr_click/types.rs"
+pattern = "self.balance.as_deref().map(Into::into).unwrap_or_default()"
+change = "self.liquid_balance.as_deref().map(Into::into).unwrap_or_default()"
+
+[[mutations]]
+name = "account_liquid_balance_from_total"
+file = "src/cspr_click/types.rs"
+pattern = """
+        self.liquid_balance
+            .as_deref()"""
+change = """
+        self.balance
+            .as_deref()"""
