@@ -153,4 +153,18 @@ mod tests {
         assert_eq!(second.package_hash, PACKAGE);
         assert_eq!(second.address().unwrap(), Address::new(PACKAGE).unwrap());
     }
+
+    #[test]
+    fn get_needs_the_exact_name() {
+        let contracts: Contracts = serde_json::from_value(serde_json::json!({
+            "last_updated": "now",
+            "contracts": [
+                { "name": "Token", "package_hash": "hash-01" },
+                { "name": "TokenV2", "package_hash": "hash-02" }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(contracts.get("Token").unwrap().package_hash, "hash-01");
+        assert_eq!(contracts.get("TokenV2").unwrap().package_hash, "hash-02");
+    }
 }

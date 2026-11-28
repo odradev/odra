@@ -748,4 +748,13 @@ mod tests {
         ]);
         assert_eq!(find_result(&effects).unwrap(), Bytes::from(vec![2]));
     }
+
+    #[test]
+    fn reports_a_result_key_without_a_value() {
+        let effects = effects(vec![add_key(RESULT_KEY, RESULT_UREF)]);
+        assert!(matches!(
+            find_result(&effects),
+            Err(ClientError::ResultNotFound)
+        ));
+    }
 }

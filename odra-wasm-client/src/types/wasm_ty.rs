@@ -303,4 +303,32 @@ mod tests {
         let wasm: Option<U512> = Some(casper_types::U512::from(8)).to_wasm_value();
         assert_eq!(wasm.map(|v| *v), Some(casper_types::U512::from(8)));
     }
+
+    #[test]
+    fn keys_and_bytes_into_odra() {
+        let key = casper_types::PublicKey::from(
+            &casper_types::SecretKey::ed25519_from_bytes([1u8; 32]).unwrap()
+        );
+        let wasm_key = PublicKey::from(key.clone());
+        let by_ref: casper_types::PublicKey = (&wasm_key).into_odra_value().unwrap();
+        assert_eq!(by_ref, key);
+        let by_value: casper_types::PublicKey = wasm_key.into_odra_value().unwrap();
+        assert_eq!(by_value, key);
+        let bytes: Vec<u8> = Bytes::from(vec![1, 2]).into_odra_value().unwrap();
+        assert_eq!(bytes, vec![1, 2]);
+    }
+
+    #[test]
+    fn big_ints_both_ways() {
+        let u256: casper_types::U256 = U256::from_u32(9).into_odra_value().unwrap();
+        assert_eq!(u256, casper_types::U256::from(9));
+        let u128: casper_types::U128 = U128::from_u32(8).into_odra_value().unwrap();
+        assert_eq!(u128, casper_types::U128::from(8));
+        let wasm: U128 = casper_types::U128::from(7).to_wasm_value();
+        assert_eq!(*wasm, casper_types::U128::from(7));
+        let wasm: U256 = casper_types::U256::from(6).to_wasm_value();
+        assert_eq!(*wasm, casper_types::U256::from(6));
+        let wasm: U512 = casper_types::U512::from(5).to_wasm_value();
+        assert_eq!(*wasm, casper_types::U512::from(5));
+    }
 }

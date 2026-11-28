@@ -660,3 +660,447 @@ pattern = """
 change = """
         self.balance
             .as_deref()"""
+
+[[mutations]]
+name = "ext_existing_approvals_dropped"
+file = "src/extensions.rs"
+pattern = "let mut all_approvals_json = existing_approvals_json;"
+change = "let mut all_approvals_json: Vec<Value> = { let _ = existing_approvals_json; vec![] };"
+
+[[mutations]]
+name = "ext_new_approval_not_pushed"
+file = "src/extensions.rs"
+pattern = """
+        all_approvals_json.push(new_approval_json);
+"""
+change = """
+        let _ = new_approval_json;
+"""
+
+[[mutations]]
+name = "ext_signer_and_signature_swapped"
+file = "src/extensions.rs"
+pattern = """
+            "signer": public_key,
+            "signature": signature,"""
+change = """
+            "signer": signature,
+            "signature": public_key,"""
+
+[[mutations]]
+name = "ext_existing_signature_from_signer"
+file = "src/extensions.rs"
+pattern = '"signature": approval.signature().to_hex(),'
+change = '"signature": approval.signer().to_hex(),'
+
+[[mutations]]
+name = "ext_approvals_wrong_place"
+file = "src/extensions.rs"
+pattern = 'transaction_json["Version1"]["approvals"]'
+change = 'transaction_json["approvals"]'
+
+[[mutations]]
+name = "ext_new_approval_first"
+file = "src/extensions.rs"
+pattern = """
+        all_approvals_json.push(new_approval_json);
+"""
+change = """
+        all_approvals_json.insert(0, new_approval_json);
+"""
+skip = "equivalent: approvals of a TransactionV1 are a BTreeSet, so their order in the JSON does not survive deserialization"
+
+[[mutations]]
+name = "ext_to_json_pretty"
+file = "src/extensions.rs"
+pattern = "serde_json::to_string(&self).map_err(|e| JsError::new(&e.to_string()))"
+change = 'serde_json::to_string(&self).map(|s| s.replace(",", ", ")).map_err(|e| JsError::new(&e.to_string()))'
+skip = "equivalent for parsers: extra spaces between JSON tokens do not change the transaction read back"
+
+[[mutations]]
+name = "event_signed_in_name"
+file = "src/cspr_click/event.rs"
+pattern = 'Event::SignedIn => "csprclick:signed_in",'
+change = 'Event::SignedIn => "csprclick:signedin",'
+
+[[mutations]]
+name = "event_switch_account_name"
+file = "src/cspr_click/event.rs"
+pattern = 'Event::SwitchAccount => "csprclick:switched_account",'
+change = 'Event::SwitchAccount => "csprclick:switch_account",'
+
+[[mutations]]
+name = "event_loaded_name"
+file = "src/cspr_click/event.rs"
+pattern = 'Event::Loaded => "csprclick:loaded"'
+change = 'Event::Loaded => "csprclick:load"'
+
+[[mutations]]
+name = "event_signed_out_as_disconnected"
+file = "src/cspr_click/event.rs"
+pattern = 'Event::SignedOut => "csprclick:signed_out",'
+change = 'Event::SignedOut => "csprclick:disconnected",'
+
+[[mutations]]
+name = "sign_result_cancelled_rename"
+file = "src/cspr_click/types.rs"
+pattern = """
+    #[serde(rename = "cancelled")]
+    pub is_cancelled: bool,
+    /// An hexadecimal string"""
+change = """
+    pub is_cancelled: bool,
+    /// An hexadecimal string"""
+
+[[mutations]]
+name = "sign_result_signature_hex_rename"
+file = "src/cspr_click/types.rs"
+pattern = """
+    #[serde(rename = "signatureHex")]
+    pub signature_hex: Option<String>,"""
+change = "    pub signature_hex: Option<String>,"
+
+[[mutations]]
+name = "account_provider_supports_rename"
+file = "src/cspr_click/types.rs"
+pattern = """
+    #[serde(rename = "providerSupports")]
+"""
+change = ""
+
+[[mutations]]
+name = "tx_result_status_dropped"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        "status" => {
+                            status = map.next_value()?;"""
+change = """
+                        "status" => {
+                            let _ = map.next_value::<serde_json::Value>()?;"""
+
+[[mutations]]
+name = "tx_result_error_data_dropped"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        "errorData" => {
+                            error_data = map.next_value()?;"""
+change = """
+                        "errorData" => {
+                            let _ = map.next_value::<serde_json::Value>()?;"""
+
+[[mutations]]
+name = "tx_result_user_code_from_error_data"
+file = "src/cspr_click/types.rs"
+pattern = "stripped.parse().ok()"
+change = "stripped.trim_end_matches('0').parse().ok()"
+
+[[mutations]]
+name = "wasm_ty_pk_ref_into_odra"
+file = "src/types/wasm_ty.rs"
+pattern = """
+impl IntoOdraValue<casper_types::PublicKey> for &PublicKey {
+    fn into_odra_value(self) -> Result<casper_types::PublicKey, JsError> {
+        Ok(self.clone().into())"""
+change = """
+impl IntoOdraValue<casper_types::PublicKey> for &PublicKey {
+    fn into_odra_value(self) -> Result<casper_types::PublicKey, JsError> {
+        Ok(casper_types::PublicKey::System)"""
+
+[[mutations]]
+name = "wasm_ty_bytes_into_odra_empty"
+file = "src/types/wasm_ty.rs"
+pattern = """
+impl IntoOdraValue<Vec<u8>> for Bytes {
+    fn into_odra_value(self) -> Result<Vec<u8>, JsError> {
+        Ok(self.into())"""
+change = """
+impl IntoOdraValue<Vec<u8>> for Bytes {
+    fn into_odra_value(self) -> Result<Vec<u8>, JsError> {
+        Ok(vec![])"""
+
+[[mutations]]
+name = "wasm_ty_u512_into_odra_zero"
+file = "src/types/wasm_ty.rs"
+pattern = "Ok(casper_types::U512::from(self))"
+change = "Ok(casper_types::U512::zero())"
+
+[[mutations]]
+name = "wasm_ty_u256_into_odra_zero"
+file = "src/types/wasm_ty.rs"
+pattern = "Ok(casper_types::U256::from(self))"
+change = "Ok(casper_types::U256::zero())"
+
+[[mutations]]
+name = "wasm_ty_u128_to_wasm_zero"
+file = "src/types/wasm_ty.rs"
+pattern = "        U128::from(self)"
+change = "        U128::zero()"
+
+[[mutations]]
+name = "wasm_ty_option_to_wasm_none"
+file = "src/types/wasm_ty.rs"
+pattern = "self.map(IntoWasmValue::to_wasm_value)"
+change = "self.and(None)"
+
+[[mutations]]
+name = "address_from_pk_system"
+file = "src/types/address.rs"
+pattern = """
+        let pk: casper_types::PublicKey = value.into();
+        Address(_Address::from(pk))"""
+change = """
+        let _pk: casper_types::PublicKey = value.into();
+        Address(_Address::from(casper_types::PublicKey::System))"""
+
+[[mutations]]
+name = "address_display_formatted"
+file = "src/types/address.rs"
+pattern = 'write!(f, "{:?}", self.0)'
+change = 'write!(f, "{}", self.0.to_formatted_string())'
+
+[[mutations]]
+name = "bytes_from_slice_empty"
+file = "src/types/bytes.rs"
+pattern = "Bytes(bytes.to_vec())"
+change = "Bytes(Vec::new())"
+
+[[mutations]]
+name = "bytes_to_casper_empty"
+file = "src/types/bytes.rs"
+pattern = "_Bytes::from(bytes.0)"
+change = "_Bytes::from(Vec::new())"
+
+[[mutations]]
+name = "uref_to_formatted_debug"
+file = "src/types/uref.rs"
+pattern = """
+    pub fn to_formatted_string(&self) -> String {
+        self.0.to_formatted_string()"""
+change = """
+    pub fn to_formatted_string(&self) -> String {
+        format!("{:?}", self.0)"""
+
+[[mutations]]
+name = "pk_to_bytes_len_off"
+file = "src/types/public_key.rs"
+pattern = """
+    fn serialized_length(&self) -> usize {
+        self.0.serialized_length()"""
+change = """
+    fn serialized_length(&self) -> usize {
+        self.0.serialized_length() - 1"""
+
+[[mutations]]
+name = "contracts_get_last_match"
+file = "src/contracts.rs"
+pattern = """
+            .iter()
+            .find(|c| c.name == name)"""
+change = """
+            .iter()
+            .rev()
+            .find(|c| c.name.starts_with(name))"""
+
+[[mutations]]
+name = "client_result_not_found_on_missing_write"
+file = "src/client.rs"
+pattern = """
+            _ => None
+        })
+        .ok_or(ClientError::ResultNotFound)?
+        .into_t::<Bytes>()"""
+change = """
+            _ => None
+        })
+        .unwrap_or(casper_types::CLValue::unit())
+        .into_t::<Bytes>()"""
+
+[[mutations]]
+name = "fmt_padding_width_off_by_one"
+file = "src/utils.rs"
+pattern = "width = self.decimals);"
+change = "width = self.decimals - 1);"
+
+[[mutations]]
+name = "fmt_precision_no_clamp"
+file = "src/utils.rs"
+pattern = "let end_pos = (dot_pos + 1 + precision).min(cspr_str.len());"
+change = "let end_pos = dot_pos + 1 + precision;"
+
+[[mutations]]
+name = "tx_result_error_dropped"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        "error" => {
+                            error = map.next_value()?;"""
+change = """
+                        "error" => {
+                            let _ = map.next_value::<serde_json::Value>()?;"""
+
+[[mutations]]
+name = "tx_result_transaction_hash_dropped"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        "transactionHash" => {
+                            transaction_hash = map.next_value()?;"""
+change = """
+                        "transactionHash" => {
+                            let _ = map.next_value::<serde_json::Value>()?;"""
+
+[[mutations]]
+name = "tx_result_cloud_data_dropped"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        "csprCloudTransaction" => {
+                            data = map.next_value()?;"""
+change = """
+                        "csprCloudTransaction" => {
+                            let _ = map.next_value::<serde_json::Value>()?;"""
+
+[[mutations]]
+name = "client_new_addresses_swapped"
+file = "src/client.rs"
+pattern = """
+            node_address,
+            speculative_node_address,"""
+change = """
+            node_address: speculative_node_address,
+            speculative_node_address: node_address,"""
+
+[[mutations]]
+name = "verbosity_from_u64_zero_as_medium"
+file = "src/types/verbosity.rs"
+pattern = "0 => Verbosity::Low,"
+change = "0 => Verbosity::Medium,"
+
+[[mutations]]
+name = "bigint_u256_overflowing_mul_flag_inverted"
+file = "src/types/bigint.rs"
+pattern = """
+    pub fn overflowing_mul(&self, other: &Self) -> OverflowingResultU256 {
+        let (res, overflow) = self.0.overflowing_mul(other.0);
+        OverflowingResultU256 {
+            result: Self(res),
+            overflow
+        }"""
+change = """
+    pub fn overflowing_mul(&self, other: &Self) -> OverflowingResultU256 {
+        let (res, overflow) = self.0.overflowing_mul(other.0);
+        OverflowingResultU256 {
+            result: Self(res),
+            overflow: !overflow
+        }"""
+
+[[mutations]]
+name = "pk_new_trailing_bytes_rejected"
+file = "src/types/public_key.rs"
+pattern = "let (public_key, _) = match _PublicKey::from_bytes(&bytes) {"
+change = "let (public_key, _) = match _PublicKey::from_bytes(&bytes[..bytes.len().saturating_sub(1)]) {"
+
+[[mutations]]
+name = "ext_existing_signer_from_signature"
+file = "src/extensions.rs"
+pattern = '"signer": approval.signer().to_hex(),'
+change = '"signer": approval.signature().to_hex(),'
+
+[[mutations]]
+name = "tx_result_out_of_gas_wrong_code"
+file = "src/cspr_click/types.rs"
+pattern = """
+                        Some(odra_core::prelude::ExecutionError::OutOfGas.code())
+                    } else if"""
+change = """
+                        Some(odra_core::prelude::ExecutionError::UnwrapError.code())
+                    } else if"""
+
+[[mutations]]
+name = "tx_result_cancelled_inverted"
+file = "src/cspr_click/types.rs"
+pattern = "is_cancelled = Some(map.next_value()?);"
+change = "is_cancelled = Some(!map.next_value::<bool>()?);"
+
+[[mutations]]
+name = "tx_result_error_data_default_object"
+file = "src/cspr_click/types.rs"
+pattern = "let error_data = error_data.unwrap_or(Value::Null);"
+change = "let error_data = error_data.unwrap_or(Value::Object(Default::default()));"
+
+[[mutations]]
+name = "uref_new_access_rights_shifted"
+file = "src/types/uref.rs"
+pattern = """
+            uref_addr,
+            AccessRights::from_bits(access_rights).unwrap_or_default()"""
+change = """
+            uref_addr,
+            AccessRights::from_bits(access_rights >> 1).unwrap_or_default()"""
+
+[[mutations]]
+name = "fmt_amount_leading_zeros_trimmed"
+file = "src/utils.rs"
+pattern = "amount_str: amount.to_string(),"
+change = "amount_str: amount.to_string().trim_start_matches('0').to_string(),"
+
+[[mutations]]
+name = "status_timeout_as_expired"
+file = "src/cspr_click/types.rs"
+pattern = '"timeout" => Ok(TransactionStatus::TIMEOUT),'
+change = '"timeout" => Ok(TransactionStatus::EXPIRED),'
+
+[[mutations]]
+name = "status_unknown_ok_ping"
+file = "src/cspr_click/types.rs"
+pattern = '_ => Err(format!("Unknown transaction status: {}", status))'
+change = "_ => Ok(TransactionStatus::PING)"
+
+[[mutations]]
+name = "ext_existing_approvals_from_new_tx"
+file = "src/extensions.rs"
+pattern = """
+        let existing_approvals_json = casper_transaction
+            .approvals()
+            .iter()"""
+change = """
+        let existing_approvals_json = casper_transaction
+            .approvals()
+            .iter()
+            .take(0)"""
+
+[[mutations]]
+name = "bigint_u128_from_u256_high_word"
+file = "src/types/bigint.rs"
+pattern = """
+        let src = value.0 .0;
+        let mut words = [0u64; 2];
+        words.copy_from_slice(&src[0..2]);
+        Ok(casper_types::U128(words).into())
+    }
+
+    #[wasm_bindgen(js_name = "toU256")]"""
+change = """
+        let src = value.0 .0;
+        let mut words = [0u64; 2];
+        words.copy_from_slice(&src[0..2]);
+        words[1] = 0;
+        Ok(casper_types::U128(words).into())
+    }
+
+    #[wasm_bindgen(js_name = "toU256")]"""
+
+[[mutations]]
+name = "client_find_result_add_keys_any_transform"
+file = "src/client.rs"
+pattern = """
+            TransformKindV2::AddKeys(named_keys) => {
+                named_keys.get(RESULT_KEY).and_then(|key| key.as_uref())
+            }
+            _ => None
+        })
+        .ok_or(ClientError::ResultNotFound)?;"""
+change = """
+            TransformKindV2::AddKeys(named_keys) => {
+                named_keys.get(RESULT_KEY).and_then(|key| key.as_uref())
+            }
+            _ => transform.key().as_uref()
+        })
+        .ok_or(ClientError::ResultNotFound)?;"""

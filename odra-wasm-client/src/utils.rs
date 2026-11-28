@@ -68,6 +68,8 @@ mod tests {
         assert_eq!(fmt("123", 3), "0.123");
         assert_eq!(fmt("5", 3), "0.005");
         assert_eq!(fmt("123", 0), "123");
+        assert_eq!(fmt("0", 0), "0");
+        assert_eq!(fmt("100", 0), "100");
     }
 
     #[test]

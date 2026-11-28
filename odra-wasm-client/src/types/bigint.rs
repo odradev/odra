@@ -516,4 +516,27 @@ mod tests {
         assert!(!not_overflowing.overflow);
         assert_eq!(*not_overflowing.result, casper_types::U512::from(2));
     }
+
+    #[test]
+    fn overflowing_arithmetic_of_u256() {
+        let max = U256::max_value();
+        let two = U256::from_u32(2);
+        let mul = max.overflowing_mul(&two);
+        assert!(mul.overflow);
+        assert_eq!(*mul.result, casper_types::U256::MAX - 1);
+        let small = two.overflowing_mul(&two);
+        assert!(!small.overflow);
+        assert_eq!(*small.result, casper_types::U256::from(4));
+        let add = max.overflowing_add(&two);
+        assert!(add.overflow);
+        assert_eq!(*add.result, casper_types::U256::one());
+        let sub = U256::zero().overflowing_sub(&two);
+        assert!(sub.overflow);
+        assert_eq!(*sub.result, casper_types::U256::MAX - 1);
+        let pow = two.overflowing_pow(256);
+        assert!(pow.overflow);
+        let pow = two.overflowing_pow(3);
+        assert!(!pow.overflow);
+        assert_eq!(*pow.result, casper_types::U256::from(8));
+    }
 }

@@ -118,4 +118,10 @@ mod tests {
             _Address::from(key)
         );
     }
+
+    #[test]
+    fn display_is_the_debug_form() {
+        let address = Address::new(ACCOUNT).unwrap();
+        assert_eq!(address.to_string(), format!("{:?}", *address));
+    }
 }

@@ -83,3 +83,26 @@ impl Event {
             .map_err(|e| JsError::new(&format!("Serialization error: {}", e)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names CSPR.click dispatches; a typo means the callback never fires.
+    #[test]
+    fn event_names() {
+        for (event, name) in [
+            (Event::SignedIn, "csprclick:signed_in"),
+            (Event::Disconnected, "csprclick:disconnected"),
+            (Event::SwitchAccount, "csprclick:switched_account"),
+            (
+                Event::UnsolicitedAccountChange,
+                "csprclick:unsolicited_account_change"
+            ),
+            (Event::SignedOut, "csprclick:signed_out"),
+            (Event::Loaded, "csprclick:loaded")
+        ] {
+            assert_eq!(event.as_str(), name);
+        }
+    }
+}
