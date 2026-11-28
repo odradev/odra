@@ -177,21 +177,20 @@ mod test {
         assert_eq!(deployer, ownable.get_owner());
         assert_eq!(deployer, ownable_2step.get_owner());
         // then a OwnershipTransferred event was emitted
-
-        env.emitted_event(
+        assert!(env.emitted_event(
             &ownable,
             OwnershipTransferred {
                 previous_owner: None,
                 new_owner: Some(deployer)
             }
-        );
-        env.emitted_event(
+        ));
+        assert!(env.emitted_event(
             &ownable_2step,
             OwnershipTransferred {
                 previous_owner: None,
                 new_owner: Some(deployer)
             }
-        );
+        ));
     }
 
     #[test]

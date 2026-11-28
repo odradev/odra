@@ -1,0 +1,266 @@
+[mewtwo]
+build-command = "cargo build -p odra-modules --lib"
+test-all-command = "cargo test -p odra-modules --lib"
+test-one-command = "cargo test -p odra-modules --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "own_init_no_event"
+file = "src/access/ownable.rs"
+pattern = """
+        self.owner.set(new_owner);
+
+        self.env().emit_event(OwnershipTransferred {
+            previous_owner,
+            new_owner
+        });
+"""
+change = """
+        self.owner.set(new_owner);
+"""
+
+[[mutations]]
+name = "own_transfer_no_owner_check"
+file = "src/access/ownable.rs"
+pattern = """
+    pub fn transfer_ownership(&mut self, new_owner: &Address) {
+        self.assert_owner(&self.env().caller());
+"""
+change = """
+    pub fn transfer_ownership(&mut self, new_owner: &Address) {
+"""
+
+[[mutations]]
+name = "own_assert_owner_inverted"
+file = "src/access/ownable.rs"
+pattern = "if Some(address) != self.get_optional_owner().as_ref() {"
+change = "if Some(address) == self.get_optional_owner().as_ref() {"
+
+[[mutations]]
+name = "own_event_previous_owner_is_new"
+file = "src/access/ownable.rs"
+pattern = """
+        let previous_owner = self.get_optional_owner();
+        self.owner.set(new_owner);
+"""
+change = """
+        self.owner.set(new_owner);
+        let previous_owner = self.get_optional_owner();
+"""
+
+[[mutations]]
+name = "own2_transfer_no_owner_check"
+file = "src/access/ownable.rs"
+pattern = """
+        self.ownable.assert_owner(&self.env().caller());
+
+        let previous_owner"""
+change = """
+
+        let previous_owner"""
+
+[[mutations]]
+name = "own2_transfer_started_no_event"
+file = "src/access/ownable.rs"
+pattern = """
+        self.env().emit_event(OwnershipTransferStarted {
+            previous_owner,
+            new_owner
+        });
+"""
+change = ""
+
+[[mutations]]
+name = "own2_accept_pending_not_cleared"
+file = "src/access/ownable.rs"
+pattern = """
+        self.pending_owner.set(None);
+        self.ownable.unchecked_transfer_ownership(caller);
+"""
+change = """
+        self.ownable.unchecked_transfer_ownership(caller);
+"""
+
+[[mutations]]
+name = "own2_transfer_sets_owner_directly"
+file = "src/access/ownable.rs"
+pattern = """
+        self.pending_owner.set(new_owner);
+        self.env().emit_event(OwnershipTransferStarted {"""
+change = """
+        self.pending_owner.set(new_owner);
+        self.ownable.unchecked_transfer_ownership(new_owner);
+        self.env().emit_event(OwnershipTransferStarted {"""
+
+[[mutations]]
+name = "ac_role_admin_default_wrong"
+file = "src/access/access_control.rs"
+pattern = """
+        } else {
+            DEFAULT_ADMIN_ROLE
+        }"""
+change = """
+        } else {
+            *role
+        }"""
+
+[[mutations]]
+name = "ac_grant_no_check"
+file = "src/access/access_control.rs"
+pattern = """
+        self.check_role(&self.get_role_admin(role), &self.env().caller());
+        self.unchecked_grant_role(role, address);"""
+change = "        self.unchecked_grant_role(role, address);"
+
+[[mutations]]
+name = "ac_revoke_no_check"
+file = "src/access/access_control.rs"
+pattern = """
+        self.check_role(&self.get_role_admin(role), &self.env().caller());
+        self.unchecked_revoke_role(role, address);"""
+change = "        self.unchecked_revoke_role(role, address);"
+
+[[mutations]]
+name = "ac_grant_checks_role_not_admin"
+file = "src/access/access_control.rs"
+pattern = """
+        self.check_role(&self.get_role_admin(role), &self.env().caller());
+        self.unchecked_grant_role(role, address);"""
+change = """
+        self.check_role(role, &self.env().caller());
+        self.unchecked_grant_role(role, address);"""
+
+[[mutations]]
+name = "ac_renounce_any_address"
+file = "src/access/access_control.rs"
+pattern = """
+        if address != &self.env().caller() {
+            self.env().revert(Error::RoleRenounceForAnotherAddress);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "ac_check_role_inverted"
+file = "src/access/access_control.rs"
+pattern = """
+        if !self.has_role(role, address) {
+            self.env().revert(Error::MissingRole);"""
+change = """
+        if self.has_role(role, address) {
+            self.env().revert(Error::MissingRole);"""
+
+[[mutations]]
+name = "ac_set_admin_no_event"
+file = "src/access/access_control.rs"
+pattern = """
+        self.env().emit_event(RoleAdminChanged {
+            role: *role,
+            previous_admin_role,
+            new_admin_role: *admin_role
+        });"""
+change = ""
+
+[[mutations]]
+name = "ac_set_admin_previous_is_new"
+file = "src/access/access_control.rs"
+pattern = """
+        let previous_admin_role = self.get_role_admin(role);
+        self.role_admin.set(role, *admin_role);"""
+change = """
+        self.role_admin.set(role, *admin_role);
+        let previous_admin_role = self.get_role_admin(role);"""
+
+[[mutations]]
+name = "ac_grant_emits_when_already_granted"
+file = "src/access/access_control.rs"
+pattern = """
+        if !self.has_role(role, address) {
+            self.roles.set(&(*role, *address), true);"""
+change = """
+        if true {
+            self.roles.set(&(*role, *address), true);"""
+
+[[mutations]]
+name = "ac_revoke_emits_when_not_granted"
+file = "src/access/access_control.rs"
+pattern = """
+        if self.has_role(role, address) {
+            self.roles.set(&(*role, *address), false);"""
+change = """
+        if true {
+            self.roles.set(&(*role, *address), false);"""
+
+[[mutations]]
+name = "ac_grant_event_sender_is_address"
+file = "src/access/access_control.rs"
+pattern = """
+            self.env().emit_event(RoleGranted {
+                role: *role,
+                address: *address,
+                sender: self.env().caller()"""
+change = """
+            self.env().emit_event(RoleGranted {
+                role: *role,
+                address: *address,
+                sender: *address"""
+
+[[mutations]]
+name = "ac_revoke_keeps_role"
+file = "src/access/access_control.rs"
+pattern = "self.roles.set(&(*role, *address), false);"
+change = "self.roles.set(&(*role, *address), true);"
+
+[[mutations]]
+name = "pause_require_not_paused_noop"
+file = "src/security/pauseable.rs"
+pattern = """
+        if self.is_paused() {
+            self.env().revert(Error::UnpausedRequired);"""
+change = """
+        if false {
+            self.env().revert(Error::UnpausedRequired);"""
+
+[[mutations]]
+name = "pause_require_paused_noop"
+file = "src/security/pauseable.rs"
+pattern = """
+        if !self.is_paused() {
+            self.env().revert(Error::PausedRequired);"""
+change = """
+        if false {
+            self.env().revert(Error::PausedRequired);"""
+
+[[mutations]]
+name = "pause_no_event"
+file = "src/security/pauseable.rs"
+pattern = """
+        self.env().emit_event(Paused {
+            account: self.env().caller()
+        });"""
+change = ""
+
+[[mutations]]
+name = "pause_unpause_stays_paused"
+file = "src/security/pauseable.rs"
+pattern = "self.is_paused.set(false);"
+change = "self.is_paused.set(true);"
+
+[[mutations]]
+name = "pause_unpause_no_event"
+file = "src/security/pauseable.rs"
+pattern = """
+        self.env().emit_event(Unpaused {
+            account: self.env().caller()
+        });"""
+change = ""
+
+[[mutations]]
+name = "own2_renounce_clears_pending"
+file = "src/access/ownable.rs"
+pattern = """
+        self.ownable.renounce_ownership()
+"""
+change = """
+        self.ownable.renounce_ownership();
+        self.pending_owner.set(None);
+"""

@@ -149,3 +149,216 @@ impl AccessControl {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use odra::host::{Deployer, HostEnv, NoArgs};
+
+    const ROLE: Role = [1u8; 32];
+    const OTHER_ADMIN_ROLE: Role = [2u8; 32];
+
+    #[odra::module]
+    pub struct AccessControlled {
+        access_control: SubModule<AccessControl>
+    }
+
+    #[odra::module]
+    impl AccessControlled {
+        pub fn init(&mut self) {
+            let caller = self.env().caller();
+            self.access_control
+                .unchecked_grant_role(&DEFAULT_ADMIN_ROLE, &caller);
+        }
+
+        delegate! {
+            to self.access_control {
+                fn has_role(&self, role: &Role, address: &Address) -> bool;
+                fn get_role_admin(&self, role: &Role) -> Role;
+                fn grant_role(&mut self, role: &Role, address: &Address);
+                fn revoke_role(&mut self, role: &Role, address: &Address);
+                fn renounce_role(&mut self, role: &Role, address: &Address);
+                fn set_admin_role(&mut self, role: &Role, admin_role: &Role);
+                fn unchecked_grant_role(&mut self, role: &Role, address: &Address);
+                fn unchecked_revoke_role(&mut self, role: &Role, address: &Address);
+            }
+        }
+    }
+
+    fn setup() -> (HostEnv, AccessControlledHostRef, Address, Address, Address) {
+        let env = odra_test::odra_env();
+        let contract = AccessControlled::deploy(&env, NoArgs);
+        let (admin, user1, user2) = (env.get_account(0), env.get_account(1), env.get_account(2));
+        (env, contract, admin, user1, user2)
+    }
+
+    #[test]
+    fn init_grants_the_default_admin_role() {
+        let (env, contract, admin, user1, _) = setup();
+
+        assert!(contract.has_role(&DEFAULT_ADMIN_ROLE, &admin));
+        assert!(!contract.has_role(&DEFAULT_ADMIN_ROLE, &user1));
+        assert!(env.emitted_event(
+            &contract,
+            RoleGranted {
+                role: DEFAULT_ADMIN_ROLE,
+                address: admin,
+                sender: admin
+            }
+        ));
+    }
+
+    #[test]
+    fn role_admin_defaults_to_the_default_admin_role() {
+        let (_, contract, ..) = setup();
+
+        assert_eq!(contract.get_role_admin(&ROLE), DEFAULT_ADMIN_ROLE);
+        assert_eq!(
+            contract.get_role_admin(&DEFAULT_ADMIN_ROLE),
+            DEFAULT_ADMIN_ROLE
+        );
+    }
+
+    #[test]
+    fn admin_grants_and_revokes_a_role() {
+        let (env, mut contract, admin, user1, _) = setup();
+
+        contract.grant_role(&ROLE, &user1);
+        assert!(contract.has_role(&ROLE, &user1));
+        assert_eq!(
+            env.get_event(&contract, -1),
+            Ok(RoleGranted {
+                role: ROLE,
+                address: user1,
+                sender: admin
+            })
+        );
+
+        contract.revoke_role(&ROLE, &user1);
+        assert!(!contract.has_role(&ROLE, &user1));
+        assert_eq!(
+            env.get_event(&contract, -1),
+            Ok(RoleRevoked {
+                role: ROLE,
+                address: user1,
+                sender: admin
+            })
+        );
+    }
+
+    #[test]
+    fn caller_without_the_admin_role_cannot_grant_or_revoke() {
+        let (env, mut contract, admin, user1, user2) = setup();
+        contract.grant_role(&ROLE, &user2);
+
+        env.set_caller(user1);
+        assert_eq!(
+            contract.try_grant_role(&ROLE, &user1),
+            Err(Error::MissingRole.into())
+        );
+        assert_eq!(
+            contract.try_revoke_role(&ROLE, &user2),
+            Err(Error::MissingRole.into())
+        );
+        assert!(!contract.has_role(&ROLE, &user1));
+        assert!(contract.has_role(&ROLE, &user2));
+
+        // Holding the role itself does not allow granting or revoking it.
+        env.set_caller(user2);
+        assert_eq!(
+            contract.try_grant_role(&ROLE, &user1),
+            Err(Error::MissingRole.into())
+        );
+        assert_eq!(
+            contract.try_revoke_role(&ROLE, &user2),
+            Err(Error::MissingRole.into())
+        );
+        assert!(contract.has_role(&ROLE, &user2));
+        assert!(contract.has_role(&DEFAULT_ADMIN_ROLE, &admin));
+    }
+
+    #[test]
+    fn granting_twice_or_revoking_a_missing_role_emits_nothing() {
+        let (env, mut contract, _, user1, user2) = setup();
+
+        contract.grant_role(&ROLE, &user1);
+        let events = env.events_count(&contract);
+        contract.grant_role(&ROLE, &user1);
+        contract.unchecked_grant_role(&ROLE, &user1);
+        assert_eq!(env.events_count(&contract), events);
+        assert!(contract.has_role(&ROLE, &user1));
+
+        contract.revoke_role(&ROLE, &user2);
+        contract.unchecked_revoke_role(&ROLE, &user2);
+        assert_eq!(env.events_count(&contract), events);
+
+        contract.revoke_role(&ROLE, &user1);
+        let events = env.events_count(&contract);
+        contract.revoke_role(&ROLE, &user1);
+        assert_eq!(env.events_count(&contract), events);
+        assert!(!contract.has_role(&ROLE, &user1));
+    }
+
+    #[test]
+    fn an_account_renounces_only_its_own_role() {
+        let (env, mut contract, _, user1, user2) = setup();
+        contract.grant_role(&ROLE, &user1);
+        contract.grant_role(&ROLE, &user2);
+
+        env.set_caller(user1);
+        assert_eq!(
+            contract.try_renounce_role(&ROLE, &user2),
+            Err(Error::RoleRenounceForAnotherAddress.into())
+        );
+        assert!(contract.has_role(&ROLE, &user2));
+
+        contract.renounce_role(&ROLE, &user1);
+        assert!(!contract.has_role(&ROLE, &user1));
+        assert_eq!(
+            env.get_event(&contract, -1),
+            Ok(RoleRevoked {
+                role: ROLE,
+                address: user1,
+                sender: user1
+            })
+        );
+    }
+
+    #[test]
+    fn set_admin_role_moves_the_control_of_a_role() {
+        let (env, mut contract, admin, user1, user2) = setup();
+
+        contract.set_admin_role(&ROLE, &OTHER_ADMIN_ROLE);
+        assert_eq!(contract.get_role_admin(&ROLE), OTHER_ADMIN_ROLE);
+        assert_eq!(
+            env.get_event(&contract, -1),
+            Ok(RoleAdminChanged {
+                role: ROLE,
+                previous_admin_role: DEFAULT_ADMIN_ROLE,
+                new_admin_role: OTHER_ADMIN_ROLE
+            })
+        );
+
+        // The default admin no longer controls the role, a holder of the new admin role does.
+        assert_eq!(
+            contract.try_grant_role(&ROLE, &user2),
+            Err(Error::MissingRole.into())
+        );
+        contract.grant_role(&OTHER_ADMIN_ROLE, &user1);
+        env.set_caller(user1);
+        contract.grant_role(&ROLE, &user2);
+        assert!(contract.has_role(&ROLE, &user2));
+
+        // The previous admin role is reported on the next change.
+        env.set_caller(admin);
+        contract.set_admin_role(&ROLE, &DEFAULT_ADMIN_ROLE);
+        assert_eq!(
+            env.get_event(&contract, -1),
+            Ok(RoleAdminChanged {
+                role: ROLE,
+                previous_admin_role: OTHER_ADMIN_ROLE,
+                new_admin_role: DEFAULT_ADMIN_ROLE
+            })
+        );
+    }
+}
