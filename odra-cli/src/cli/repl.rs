@@ -204,6 +204,31 @@ mod tests {
     }
 
     #[test]
+    fn short_address_keeps_24_chars() {
+        let addr = "a".repeat(24);
+        assert_eq!(short_address(&addr), addr);
+        assert_eq!(
+            short_address(&"a".repeat(25)),
+            format!("{}…aaaa", "a".repeat(16))
+        );
+    }
+
+    #[test]
+    fn contracts_file_name_for_file_container() {
+        use crate::container::FileContractStorage;
+
+        let path = std::env::temp_dir()
+            .join(format!("odra-cli-repl-{}", std::process::id()))
+            .join("casper-test-contracts.toml");
+        let storage = FileContractStorage::new(Some(path)).unwrap();
+        let container = crate::DeployedContractsContainer::instance(storage);
+        assert_eq!(
+            contracts_file_name(&container),
+            "casper-test-contracts.toml"
+        );
+    }
+
+    #[test]
     fn short_address_leaves_short_strings_untouched() {
         assert_eq!(short_address("no chain"), "no chain");
     }

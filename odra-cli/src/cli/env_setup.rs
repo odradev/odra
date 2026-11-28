@@ -276,3 +276,48 @@ mod state_root_hash_arg_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_file_values_are_replaced_in_place_or_appended() {
+        let path = std::env::temp_dir().join(format!("odra-cli-env-{}", std::process::id()));
+        std::fs::write(&path, "# comment\nODRA_AB=keep\n  ODRA_A=old").unwrap();
+        write_env_file(
+            &path,
+            &[
+                ("ODRA_A".to_string(), "new".to_string()),
+                ("ODRA_B".to_string(), "b".to_string())
+            ]
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# comment\nODRA_AB=keep\nODRA_A=new\nODRA_B=b\n"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn variables_are_described() {
+        assert_eq!(
+            describe(ENV_CHAIN_NAME),
+            ("Chain name", "e.g. casper-net-1")
+        );
+        assert_eq!(describe("ODRA_OTHER"), ("Configuration value", ""));
+    }
+
+    #[test]
+    fn unloadable_secret_key_is_described() {
+        // A key file that does not exist: no key is read.
+        let err = odra::casper_types::SecretKey::from_file("/nonexistent/odra-cli/secret_key.pem")
+            .unwrap_err();
+        let message = problem_message(&LivenetError::SecrectKeyLoadError(err));
+        assert!(
+            message.starts_with("Could not load the livenet secret key: "),
+            "{message}"
+        );
+    }
+}

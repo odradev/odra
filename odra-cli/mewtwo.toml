@@ -1561,3 +1561,332 @@ pattern = """
             cmd = cmd.about(about);
         }"""
 change = ""
+
+[[mutations]]
+name = "upgrade_dispatch_first"
+file = "src/cmd/upgrade.rs"
+pattern = ".find(|cmd| cmd.package_name == package_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "upgrade_gas_not_set"
+file = "src/cmd/upgrade.rs"
+pattern = """
+        env.set_gas(request.gas);
+"""
+change = ""
+
+[[mutations]]
+name = "upgrade_gas_not_reset"
+file = "src/cmd/upgrade.rs"
+pattern = """
+        let result = (self.upgrader)(env, request.address, request.upgrade_args, request.cfg);
+        // Set back to 0 to avoid sending a huge amount of gas in consecutive calls.
+        env.set_gas(0);"""
+change = "        let result = (self.upgrader)(env, request.address, request.upgrade_args, request.cfg);"
+
+[[mutations]]
+name = "upgrade_error_message_debug"
+file = "src/cmd/upgrade.rs"
+pattern = "                    OdraError::VmError(VmError::Other(msg)) => msg,"
+change = '                    OdraError::VmError(VmError::Other(msg)) => format!("{msg:?}"),'
+
+[[mutations]]
+name = "upgrade_error_name_dropped"
+file = "src/cmd/upgrade.rs"
+pattern = """
+                "Upgrading {} failed with: {}",
+                self.package_name,"""
+change = """
+                "Upgrading {} failed with: {}",
+                "","""
+
+[[mutations]]
+name = "upgrade_report_address_dropped"
+file = "src/cmd/upgrade.rs"
+pattern = "            package_hash: address.to_string()"
+change = "            package_hash: String::new()"
+
+[[mutations]]
+name = "upgrade_print_hash_dropped"
+file = "src/cmd/upgrade.rs"
+pattern = """
+            "Contract {} upgraded, package hash: {}",
+            self.contract, self.package_hash"""
+change = """
+            "Contract {} upgraded, package hash: {}",
+            self.contract, self.contract"""
+
+[[mutations]]
+name = "upgrade_about_default"
+file = "src/cmd/upgrade.rs"
+pattern = '.unwrap_or_else(|| format!("Upgrades the {} contract", value.package_name));'
+change = ".unwrap_or_default();"
+
+[[mutations]]
+name = "children_dispatch_first"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".find(|cmd| cmd.package_name == package_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "children_one_per_batch"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".chunks(batch_size.unwrap_or(children.len()))"
+change = ".chunks(1)"
+
+[[mutations]]
+name = "children_batch_size_ignored"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".chunks(batch_size.unwrap_or(children.len()))"
+change = ".chunks(children.len())"
+
+[[mutations]]
+name = "children_none_not_an_error"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+        if children.is_empty() {
+            anyhow::bail!("Factory {} has no child contracts", self.package_name);
+        }"""
+change = """
+        if children.is_empty() {
+            return Ok(UpgradeChildrenReport {
+                factory: self.package_name.clone(),
+                transactions: 0,
+                children
+            });
+        }"""
+
+[[mutations]]
+name = "children_gas_not_set"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            env.set_gas(gas);
+            let result = env.raw_call_contract(address, call_def, false);"""
+change = "            let result = env.raw_call_contract(address, call_def, false);"
+
+[[mutations]]
+name = "children_gas_not_reset"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            let result = env.raw_call_contract(address, call_def, false);
+            // Set back to 0 to avoid sending a huge amount of gas in consecutive calls.
+            env.set_gas(0);"""
+change = "            let result = env.raw_call_contract(address, call_def, false);"
+
+[[mutations]]
+name = "children_upgraded_includes_failed"
+file = "src/cmd/upgrade_children.rs"
+pattern = "let upgraded = batches[..index].concat();"
+change = "let upgraded = batches[..=index].concat();"
+
+[[mutations]]
+name = "children_not_upgraded_skips_failed"
+file = "src/cmd/upgrade_children.rs"
+pattern = "list_or_none(&batches[index..].concat())"
+change = "list_or_none(&batches[index + 1..].concat())"
+
+[[mutations]]
+name = "children_batch_log_always"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            if batches.len() > 1 {
+"""
+change = """
+            if batches.len() >= 1 {
+"""
+
+[[mutations]]
+name = "children_report_one_transaction"
+file = "src/cmd/upgrade_children.rs"
+pattern = "            transactions: batches.len(),"
+change = "            transactions: 1,"
+
+[[mutations]]
+name = "children_names_any_event"
+file = "src/cmd/upgrade_children.rs"
+pattern = 'if !(event_name.starts_with("event_") && event_name.ends_with("ContractDeployed")) {'
+change = 'if !(event_name.starts_with("event_") || event_name.ends_with("ContractDeployed")) {'
+
+[[mutations]]
+name = "children_names_trailing_bytes"
+file = "src/cmd/upgrade_children.rs"
+pattern = "if rest.is_empty() && !names.contains(&name) {"
+change = "if !names.contains(&name) {"
+
+[[mutations]]
+name = "children_list_none_empty"
+file = "src/cmd/upgrade_children.rs"
+pattern = 'true => "none".to_string(),'
+change = "true => String::new(),"
+
+[[mutations]]
+name = "children_print_one_transaction"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            1 => String::new(),
+"""
+change = """
+            0 => String::new(),
+"""
+
+[[mutations]]
+name = "cli_register_by_type_name"
+file = "src/cli.rs"
+pattern = ".get(&(deployed_contract.name(), deployed_contract.key_name()))"
+change = ".get(&(deployed_contract.name(), deployed_contract.name()))"
+
+[[mutations]]
+name = "cli_register_skipped"
+file = "src/cli.rs"
+pattern = """
+            self.host_env().register_contract(
+                deployed_contract.address(),
+                deployed_contract.key_name(),
+                caller
+            );"""
+change = "            let _ = caller;"
+
+[[mutations]]
+name = "cli_register_error_path"
+file = "src/cli.rs"
+pattern = "Some(path) => path.to_str().map(|s| s.to_string()).unwrap_or_default(),"
+change = "Some(_path) => get_default_contracts_file(),"
+
+[[mutations]]
+name = "cli_named_caller_key"
+file = "src/cli.rs"
+pattern = "            (T::HostRef::ident(), name.clone()),"
+change = "            (T::HostRef::ident(), T::HostRef::ident()),"
+
+[[mutations]]
+name = "cli_upgrade_children_always"
+file = "src/cli.rs"
+pattern = "if !self.upgrade_children_cmd.is_empty() {"
+change = "if true {"
+
+[[mutations]]
+name = "cli_config_needs_env"
+file = "src/cli.rs"
+pattern = "if matches!(cmd.as_str(), COMPLETIONS_SUBCOMMAND | CONFIG_SUBCOMMAND) {"
+change = "if matches!(cmd.as_str(), COMPLETIONS_SUBCOMMAND) {"
+
+[[mutations]]
+name = "cli_dispatch_status_is_inspect"
+file = "src/cli.rs"
+pattern = "STATUS_SUBCOMMAND => self.run_command(&self.status_cmd, args, container),"
+change = "STATUS_SUBCOMMAND => self.run_command(&self.inspect_cmd, args, container),"
+
+[[mutations]]
+name = "cli_dispatch_unknown_ok"
+file = "src/cli.rs"
+pattern = '_ => Err(anyhow::anyhow!("Unknown command: {cmd}"))'
+change = "_ => Ok(())"
+
+[[mutations]]
+name = "cli_dispatch_deploy_missing_ok"
+file = "src/cli.rs"
+pattern = """
+                .ok_or_else(|| {
+                    anyhow::anyhow!("Deploy command not found. Did you forget to add it?")
+                })?"""
+change = '                .ok_or_else(|| anyhow::anyhow!(""))?'
+
+[[mutations]]
+name = "env_write_appends_duplicate"
+file = "src/cli/env_setup.rs"
+pattern = "            Some(slot) => *slot = new_line,"
+change = "            Some(_slot) => lines.push(new_line),"
+
+[[mutations]]
+name = "env_write_indented_line_missed"
+file = "src/cli/env_setup.rs"
+pattern = ".find(|l| l.trim_start().starts_with(&prefix))"
+change = ".find(|l| l.starts_with(&prefix))"
+
+[[mutations]]
+name = "env_write_no_final_newline"
+file = "src/cli/env_setup.rs"
+pattern = '''
+    content.push('\n');
+'''
+change = ""
+
+[[mutations]]
+name = "env_write_prefix_without_equals"
+file = "src/cli/env_setup.rs"
+pattern = 'let prefix = format!("{var}=");'
+change = "let prefix = var.to_string();"
+
+[[mutations]]
+name = "env_describe_chain"
+file = "src/cli/env_setup.rs"
+pattern = 'ENV_CHAIN_NAME => ("Chain name", "e.g. casper-net-1"),'
+change = 'ENV_CHAIN_NAME => ("Configuration value", ""),'
+
+[[mutations]]
+name = "env_problem_key_message"
+file = "src/cli/env_setup.rs"
+pattern = 'format!("Could not load the livenet secret key: {e}")'
+change = 'format!("Livenet misconfigured: {e}")'
+
+[[mutations]]
+name = "env_state_root_flag_value"
+file = "src/cli/env_setup.rs"
+pattern = "            return args.next();"
+change = "            return None;"
+
+[[mutations]]
+name = "repl_short_address_boundary"
+file = "src/cli/repl.rs"
+pattern = "    if chars.len() <= 24 {"
+change = "    if chars.len() < 24 {"
+
+[[mutations]]
+name = "repl_file_name_full_path"
+file = "src/cli/repl.rs"
+pattern = """
+        ContractStorageSource::File { path } => path
+            .file_name()"""
+change = """
+        ContractStorageSource::File { path } => path
+            .parent()"""
+
+[[mutations]]
+name = "completer_no_prefix_filter"
+file = "src/cli/completer.rs"
+pattern = """
+        .filter(|c| c.starts_with(current))
+"""
+change = ""
+
+[[mutations]]
+name = "completer_flags_not_skipped"
+file = "src/cli/completer.rs"
+pattern = """
+        if token.starts_with('-') {
+            continue; // a flag, not a subcommand
+        }"""
+change = ""
+
+[[mutations]]
+name = "completer_not_sorted"
+file = "src/cli/completer.rs"
+pattern = """
+    pairs.sort_by(|a, b| a.display.cmp(&b.display));
+"""
+change = ""
+
+[[mutations]]
+name = "completer_not_deduped"
+file = "src/cli/completer.rs"
+pattern = """
+    pairs.dedup_by(|a, b| a.display == b.display);
+"""
+change = ""
+
+[[mutations]]
+name = "completer_cursor_ignored"
+file = "src/cli/completer.rs"
+pattern = "let head = &line[..pos.min(line.len())];"
+change = "let head = line;"

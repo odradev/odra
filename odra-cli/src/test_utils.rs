@@ -547,7 +547,11 @@ pub struct RecordingHost {
     /// The entry point and `use_proxy` of every contract call, in order.
     pub calls: RefCell<Vec<(String, bool)>>,
     /// The args of every contract call, in order.
-    pub call_args: RefCell<Vec<RuntimeArgs>>
+    pub call_args: RefCell<Vec<RuntimeArgs>>,
+    /// The contracts registered, in order.
+    pub registered: RefCell<Vec<(Address, String)>>,
+    /// The index of a contract call to fail with `VmError::Other("refused")`.
+    pub fail_call: std::cell::Cell<Option<usize>>
 }
 
 impl RecordingHost {
@@ -557,7 +561,9 @@ impl RecordingHost {
             inner: odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()),
             gas: RefCell::new(Vec::new()),
             calls: RefCell::new(Vec::new()),
-            call_args: RefCell::new(Vec::new())
+            call_args: RefCell::new(Vec::new()),
+            registered: RefCell::new(Vec::new()),
+            fail_call: std::cell::Cell::new(None)
         });
         let env = HostEnv::new(host.clone());
         (host, env)
@@ -656,6 +662,11 @@ impl HostContext for RecordingHost {
             .borrow_mut()
             .push((call_def.entry_point().to_string(), use_proxy));
         self.call_args.borrow_mut().push(call_def.args().clone());
+        if self.fail_call.get() == Some(self.calls.borrow().len() - 1) {
+            return Err(odra::prelude::OdraError::VmError(odra::VmError::Other(
+                "refused".to_string()
+            )));
+        }
         self.inner.call_contract(address, call_def, use_proxy)
     }
 
@@ -686,6 +697,9 @@ impl HostContext for RecordingHost {
         contract_name: String,
         entry_points_caller: EntryPointsCaller
     ) {
+        self.registered
+            .borrow_mut()
+            .push((address, contract_name.clone()));
         self.inner
             .register_contract(address, contract_name, entry_points_caller)
     }
