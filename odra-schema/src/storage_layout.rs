@@ -1138,7 +1138,19 @@ mod tests {
             Ok(Some(vec![0]))
         })
         .unwrap();
-        assert_eq!(asked, vec![Type(NamedCLType::U32), Type(NamedCLType::Key)]);
+        resolve_storage_with(&loans(), "allowances", |ty| {
+            asked.push(ty.clone());
+            Ok(Some(String::new().to_bytes().unwrap()))
+        })
+        .unwrap();
+        assert_eq!(
+            asked,
+            vec![
+                Type(NamedCLType::U32),
+                Type(NamedCLType::Key),
+                Type(NamedCLType::String)
+            ]
+        );
     }
 
     /// `depth` modules nested in each other, the innermost holds `value` and a `List`.

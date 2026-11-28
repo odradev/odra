@@ -452,6 +452,15 @@ mod tests {
         let err =
             resolve_storage_from_text(&layout(), "total_supply", &keys(&[ACCOUNT])).unwrap_err();
         assert_eq!(err, StorageLayoutError::UnusedKeys { count: 1 });
+
+        let err = resolve_storage_from_text(&layout(), "allowances", &[]).unwrap_err();
+        assert_eq!(
+            err,
+            StorageLayoutError::MissingKey {
+                path: "allowances".to_string(),
+                ty: Type(<(Address, Address) as crate::NamedCLTyped>::ty())
+            }
+        );
     }
 
     #[test]

@@ -1614,3 +1614,107 @@ pattern = """
 change = """
                 String::from("'0x00,0x01,...'"),
 """
+
+[[mutations]]
+name = "lib_enum_custom_variant_unit"
+file = "src/lib.rs"
+pattern = "        ty: NamedCLType::Custom(custom_type.into()).into()"
+change = "        ty: NamedCLType::Unit.into()"
+
+[[mutations]]
+name = "lib_error_description_dropped"
+file = "src/lib.rs"
+pattern = """
+        description: Some(description.into()),
+        discriminant
+"""
+change = """
+        description: None,
+        discriminant
+"""
+
+[[mutations]]
+name = "lib_error_codes_names_separator"
+file = "src/lib.rs"
+pattern = 'names.join(" and ")'
+change = 'names.join(", ")'
+
+[[mutations]]
+name = "lib_schema_errors_not_listed"
+file = "src/lib.rs"
+pattern = """
+        errors,
+        storage: T::storage_kind()"""
+change = """
+        errors: { let _ = errors; vec![] },
+        storage: T::storage_kind()"""
+
+[[mutations]]
+name = "lib_schema_events_dropped"
+file = "src/lib.rs"
+pattern = """
+        events,
+        call: Some("""
+change = """
+        events: { let _ = events; vec![] },
+        call: Some("""
+
+[[mutations]]
+name = "lib_schema_authors_dropped"
+file = "src/lib.rs"
+pattern = """
+        authors,
+        repository,"""
+change = """
+        authors: { let _ = authors; vec![] },
+        repository,"""
+
+[[mutations]]
+name = "sl_readable_list_item_as_value"
+file = "src/storage_layout.rs"
+pattern = """
+                item,
+                FieldStorage::ListItem"""
+change = """
+                item,
+                FieldStorage::Value"""
+
+[[mutations]]
+name = "sl_dictionary_asks_value_type"
+file = "src/storage_layout.rs"
+pattern = """
+                let key_bytes = self.next_key(&key)?;
+                let key = encode_dictionary_key"""
+change = """
+                let key_bytes = self.next_key(&value)?;
+                let key = encode_dictionary_key"""
+
+[[mutations]]
+name = "cx_text_missing_key_invalid"
+file = "src/codec/mod.rs"
+pattern = """
+        let Some(key) = pending_keys.next() else {
+            return Ok(None);"""
+change = """
+        let Some(key) = pending_keys.next() else {
+            return Err("no key".to_string());"""
+
+[[mutations]]
+name = "dc_option_none_rest"
+file = "src/codec/decoder.rs"
+pattern = '        Ok(("None".to_string(), rem))'
+change = '        Ok(("None".to_string(), bytes))'
+
+[[mutations]]
+name = "cx_some_value_type"
+file = "src/codec/mod.rs"
+pattern = """
+                result.extend(into_bytes(ty, value)?);
+                Ok(result)
+            } else {
+                Err(Error::Formatting(Format::Option))"""
+change = """
+                result.extend(into_bytes(&NamedCLType::String, value)?);
+                Ok(result)
+            } else {
+                Err(Error::Formatting(Format::Option))"""

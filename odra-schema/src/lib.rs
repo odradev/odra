@@ -718,7 +718,11 @@ mod test {
         }
     }
     impl SchemaEvents for Installable {}
-    impl SchemaErrors for Installable {}
+    impl SchemaErrors for Installable {
+        fn schema_errors() -> Vec<UserError> {
+            vec![super::error("NotOwner", "The caller is not the owner", 1)]
+        }
+    }
     impl SchemaCustomTypes for Installable {
         fn schema_types() -> Vec<Option<CustomType>> {
             vec![Some(installable_type()), None]
@@ -762,6 +766,7 @@ mod test {
         // An empty link is left out, not written as "".
         assert_eq!(schema.repository, None);
         assert_eq!(schema.homepage, None);
+        assert_eq!(schema.errors, Installable::schema_errors());
     }
 
     #[test]
