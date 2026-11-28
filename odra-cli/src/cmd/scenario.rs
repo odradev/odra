@@ -528,4 +528,130 @@ mod tests {
 
         assert_eq!(ScenarioArgs(&matches).get_single::<u32>("arg1").unwrap(), 1);
     }
+
+    struct FailingScenario;
+
+    impl Scenario for FailingScenario {
+        fn run(
+            &self,
+            _env: &HostEnv,
+            _container: &DeployedContractsContainer,
+            _args: ScenarioArgs
+        ) -> core::result::Result<(), ScenarioError> {
+            Err(ScenarioError::MissingScenarioArg("x".to_string()))
+        }
+    }
+
+    impl ScenarioMetadata for FailingScenario {
+        const NAME: &'static str = "fails";
+        const DESCRIPTION: &'static str = "Always fails";
+    }
+
+    fn scenarios() -> ScenariosCmd {
+        let mut scenarios = ScenariosCmd::default();
+        scenarios.add_scenario(TestScenario);
+        scenarios.add_scenario(FailingScenario);
+        scenarios
+    }
+
+    fn exec_scenarios(argv: &[&str]) -> Result<ScenarioOutput> {
+        let scenarios = scenarios();
+        let matches = Command::from(&scenarios)
+            .try_get_matches_from(argv)
+            .unwrap();
+        scenarios.exec(
+            &test_utils::mock_host_env(),
+            &matches,
+            &CustomTypeSet::default(),
+            &test_utils::mock_contracts_container()
+        )
+    }
+
+    #[test]
+    fn scenario_is_picked_by_its_name_and_its_error_is_returned() {
+        assert!(
+            exec_scenarios(&["scenario", "test_scenario", "--arg1", "1", "--arg2", "a"]).is_ok()
+        );
+        let err = exec_scenarios(&["scenario", "fails"]).err().unwrap();
+        assert_eq!(err.to_string(), "Missing scenario argument: x");
+    }
+
+    #[test]
+    fn scenarios_command_needs_a_scenario() {
+        let err = Command::from(&scenarios())
+            .try_get_matches_from(["scenario"])
+            .unwrap_err();
+        assert_eq!(
+            err.kind(),
+            clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        );
+    }
+
+    #[test]
+    fn scenario_command_is_described_by_the_metadata() {
+        let cmd = Command::from(&ScenarioCmd::new(FailingScenario));
+        assert_eq!(cmd.get_name(), "fails");
+        assert_eq!(cmd.get_about().unwrap().to_string(), "Always fails");
+    }
+
+    #[test]
+    fn odra_error_keeps_its_debug_message() {
+        let err = ScenarioError::from(OdraError::VmError(odra::VmError::Other("boom".to_string())));
+        assert_eq!(err.to_string(), "Odra error: VmError(Other(\"boom\"))");
+    }
+
+    fn arg_error(result: core::result::Result<impl core::fmt::Debug, ScenarioError>) -> ArgError {
+        match result {
+            Err(ScenarioError::ArgError(err)) => err,
+            other => panic!("expected an arg error, got {other:?}")
+        }
+    }
+
+    #[test]
+    fn scenario_args_errors_name_the_arg() {
+        let cmd: Command = (&ScenarioCmd::new(TestScenario)).into();
+        let matches = cmd
+            .try_get_matches_from(vec!["odra-cli", "--arg1", "1", "--arg3", "a"])
+            .unwrap();
+        let args = ScenarioArgs::new(&matches);
+        assert_eq!(
+            arg_error(args.get_single::<String>("arg2")),
+            ArgError::MissingArg("arg2".to_string())
+        );
+        assert_eq!(
+            arg_error(args.get_single::<u32>("nope")),
+            ArgError::UnexpectedArg("nope".to_string())
+        );
+        assert_eq!(
+            arg_error(args.get_many::<u32>("nope")),
+            ArgError::UnexpectedArg("nope".to_string())
+        );
+        assert_eq!(
+            arg_error(args.get_single::<String>("arg1")),
+            ArgError::Deserialization("arg1".to_string())
+        );
+        assert_eq!(
+            arg_error(args.get_many::<u32>("arg3")),
+            ArgError::Deserialization("arg3".to_string())
+        );
+        assert!(args.get_many::<String>("arg2").unwrap().is_empty());
+    }
+
+    #[test]
+    fn scenario_output_says_whether_it_succeeded() {
+        let Some(out) = test_utils::stdout_of(
+            module_path!(),
+            "scenario_output_says_whether_it_succeeded",
+            || {
+                ScenarioOutput { success: true }.pretty_print();
+                println!("--");
+                ScenarioOutput { success: false }.pretty_print();
+            }
+        ) else {
+            return;
+        };
+        let (success, failure) = out.split_once("--").unwrap();
+        assert!(success.contains("Scenario executed successfully"), "{out}");
+        assert!(failure.contains("Scenario failed"), "{out}");
+    }
 }

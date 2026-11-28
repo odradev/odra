@@ -949,3 +949,298 @@ pattern = """
             // Set back to 0 to avoid unintedend sending huge amount of gas in consequtive calls
             env.set_gas(0);"""
 change = "            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"
+
+[[mutations]]
+name = "scen_output_flipped"
+file = "src/cmd/scenario.rs"
+pattern = """
+        if self.success {
+"""
+change = """
+        if !self.success {
+"""
+
+[[mutations]]
+name = "scen_dispatch_first"
+file = "src/cmd/scenario.rs"
+pattern = ".find(|cmd| cmd.name == scenario_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "scen_captures_always"
+file = "src/cmd/scenario.rs"
+pattern = "env.set_captures_events(self.scenario.captures_events());"
+change = "env.set_captures_events(true);"
+
+[[mutations]]
+name = "scen_run_error_ignored"
+file = "src/cmd/scenario.rs"
+pattern = """
+        self.scenario.run(env, container, args)?;
+"""
+change = """
+        let _ = self.scenario.run(env, container, args);
+"""
+
+[[mutations]]
+name = "scen_about_is_name"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .about(&value.description)
+"""
+change = """
+            .about(&value.name)
+"""
+
+[[mutations]]
+name = "scen_subcommand_optional"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .subcommand_required(true)
+            .arg_required_else_help(true)
+            .subcommands(&value.scenarios)"""
+change = "            .subcommands(&value.scenarios)"
+
+[[mutations]]
+name = "scen_odra_error_message_dropped"
+file = "src/cmd/scenario.rs"
+pattern = """
+        ScenarioError::OdraError {
+            message: format!("{:?}", err)
+        }"""
+change = """
+        ScenarioError::OdraError {
+            message: String::new()
+        }"""
+
+[[mutations]]
+name = "scen_single_missing_name"
+file = "src/cmd/scenario.rs"
+pattern = ".ok_or(ArgError::MissingArg(name.to_string()))?;"
+change = ".ok_or(ArgError::MissingArg(String::new()))?;"
+
+[[mutations]]
+name = "scen_single_unexpected_is_missing"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .try_get_one::<CLValue>(name)
+            .map_err(|_| ScenarioError::ArgError(ArgError::UnexpectedArg(name.to_string())))?"""
+change = """
+            .try_get_one::<CLValue>(name)
+            .unwrap_or(None)"""
+
+[[mutations]]
+name = "scen_single_deserialization_name"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .into_t::<T>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(name.to_string())))"""
+change = """
+            .into_t::<T>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(String::new())))"""
+
+[[mutations]]
+name = "scen_many_unexpected_is_empty"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .try_get_many::<CLValue>(name)
+            .map_err(|_| ScenarioError::ArgError(ArgError::UnexpectedArg(name.to_string())))?"""
+change = """
+            .try_get_many::<CLValue>(name)
+            .unwrap_or(None)"""
+
+[[mutations]]
+name = "scen_many_deserialization_name"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .collect::<Result<Vec<T>, _>>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(name.to_string())))"""
+change = """
+            .collect::<Result<Vec<T>, _>>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(String::new())))"""
+
+[[mutations]]
+name = "deploy_mode_not_applied"
+file = "src/cmd/deploy.rs"
+pattern = """
+        container.apply_deploy_mode(deploy_mode)?;
+"""
+change = """
+        let _ = deploy_mode;
+"""
+
+[[mutations]]
+name = "deploy_script_not_run"
+file = "src/cmd/deploy.rs"
+pattern = """
+        self.script.deploy(env, container)?;
+"""
+change = ""
+
+[[mutations]]
+name = "deploy_odra_error_message_dropped"
+file = "src/cmd/deploy.rs"
+pattern = 'message: format!("{err:?}")'
+change = "message: String::new()"
+
+[[mutations]]
+name = "contract_dispatch_first_contract"
+file = "src/cmd/contract.rs"
+pattern = ".find(|cmd| cmd.package_name == contract_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "contract_dispatch_first_entry_point"
+file = "src/cmd/contract.rs"
+pattern = ".find(|cmd| cmd.entry_point.name == entrypoint_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "contract_init_listed"
+file = "src/cmd/contract.rs"
+pattern = '"init" | "upgrade" | entry_point::factory::BATCH_UPGRADE_CHILD_CONTRACT'
+change = '"upgrade" | entry_point::factory::BATCH_UPGRADE_CHILD_CONTRACT'
+
+[[mutations]]
+name = "contract_named_ignored"
+file = "src/cmd/contract.rs"
+pattern = """
+        let contract_name = T::HostRef::ident();
+        let package_name = package_name.unwrap_or(T::HostRef::ident());"""
+change = """
+        let contract_name = T::HostRef::ident();
+        let package_name = package_name.map(|_| T::HostRef::ident()).unwrap_or(T::HostRef::ident());"""
+
+[[mutations]]
+name = "contract_report_event_index"
+file = "src/cmd/contract.rs"
+pattern = 'log(format!("Event {}: {}", i + 1, event));'
+change = 'log(format!("Event {}: {}", i, event));'
+
+[[mutations]]
+name = "contract_report_result_hidden"
+file = "src/cmd/contract.rs"
+pattern = 'Some(result) => log(format!("Call result: {result}")),'
+change = 'Some(_result) => log("Call executed successfully, but no result was returned."),'
+
+[[mutations]]
+name = "contract_report_events_hidden"
+file = "src/cmd/contract.rs"
+pattern = """
+        for group in &self.events {
+"""
+change = """
+        for group in self.events.iter().take(0) {
+"""
+
+[[mutations]]
+name = "events_dispatch_first"
+file = "src/cmd/events.rs"
+pattern = ".find(|c| c.contract_name == subcmd)"
+change = ".find(|_c| true)"
+
+[[mutations]]
+name = "events_not_capped"
+file = "src/cmd/events.rs"
+pattern = """
+            .unwrap_or(events_count)
+            .min(events_count);"""
+change = "            .unwrap_or(events_count);"
+
+[[mutations]]
+name = "events_oldest_first"
+file = "src/cmd/events.rs"
+pattern = "let idx = events_count - i - 1;"
+change = "let idx = i;"
+
+[[mutations]]
+name = "events_count_is_total"
+file = "src/cmd/events.rs"
+pattern = "            count: max_events,"
+change = "            count: events_count,"
+
+[[mutations]]
+name = "events_print_index"
+file = "src/cmd/events.rs"
+pattern = 'log(format!("Event {}: {}", i + 1, event.data));'
+change = 'log(format!("Event {}: {}", i, event.data));'
+
+[[mutations]]
+name = "events_named_ignored"
+file = "src/cmd/events.rs"
+pattern = "let contract_name = package_name.unwrap_or_else(T::HostRef::ident);"
+change = "let contract_name = T::HostRef::ident();"
+
+[[mutations]]
+name = "status_file_never_exists"
+file = "src/cmd/status.rs"
+pattern = "ContractStorageSource::File { path } => path.exists(),"
+change = "ContractStorageSource::File { path: _ } => false,"
+
+[[mutations]]
+name = "status_match_by_type_name"
+file = "src/cmd/status.rs"
+pattern = ".find(|d| d.key_name() == reg.key_name)"
+change = ".find(|d| d.name() == reg.key_name)"
+
+[[mutations]]
+name = "status_unregistered_inverted"
+file = "src/cmd/status.rs"
+pattern = ".filter(|d| !self.registered.iter().any(|r| r.key_name == d.key_name()))"
+change = ".filter(|d| self.registered.iter().any(|r| r.key_name == d.key_name()))"
+
+[[mutations]]
+name = "status_entry_count_zero"
+file = "src/cmd/status.rs"
+pattern = "            entry_count: deployed.len(),"
+change = "            entry_count: 0,"
+
+[[mutations]]
+name = "status_last_updated_dropped"
+file = "src/cmd/status.rs"
+pattern = "            last_updated: container.last_updated(),"
+change = "            last_updated: String::new(),"
+
+[[mutations]]
+name = "status_named_ident"
+file = "src/cmd/status.rs"
+pattern = """
+            ident: T::HostRef::ident(),
+            key_name
+        });"""
+change = """
+            ident: key_name.clone(),
+            key_name
+        });"""
+
+[[mutations]]
+name = "status_print_entry_noun"
+file = "src/cmd/status.rs"
+pattern = "let noun = if self.entry_count == 1 {"
+change = "let noun = if self.entry_count <= 1 {"
+
+[[mutations]]
+name = "status_print_empty_check"
+file = "src/cmd/status.rs"
+pattern = "if self.registered.is_empty() && self.unregistered.is_empty() {"
+change = "if self.registered.is_empty() || self.unregistered.is_empty() {"
+
+[[mutations]]
+name = "status_print_unregistered_hidden"
+file = "src/cmd/status.rs"
+pattern = """
+        if !self.unregistered.is_empty() {
+"""
+change = """
+        if false {
+"""
+
+[[mutations]]
+name = "status_print_file_status"
+file = "src/cmd/status.rs"
+pattern = """
+        if self.file_exists {
+"""
+change = """
+        if !self.file_exists {
+"""
