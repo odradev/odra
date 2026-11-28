@@ -994,3 +994,459 @@ pattern = """
 change = """
             operator: Some(*from),
             from: Some(*operator),"""
+
+[[mutations]]
+name = "erc1155_balance_of_batch_no_len_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        if owners.len() != ids.len() {
+            self.env().revert(Error::AccountsAndIdsLengthMismatch);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_balance_of_batch_first_owner"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "            let balance = self.balance_of(&owners[i], &ids[i]);"
+change = "            let balance = self.balance_of(&owners[0], &ids[i]);"
+
+[[mutations]]
+name = "erc1155_approval_self_allowed"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        if owner == *operator {
+            self.env().revert(Error::ApprovalForSelf);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_approval_always_true"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "        self.approvals.set(&(owner, *operator), approved);"
+change = "        self.approvals.set(&(owner, *operator), true);"
+
+[[mutations]]
+name = "erc1155_approval_no_event"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(ApprovalForAll {
+            owner,
+            operator: *operator,
+            approved
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155_transfer_no_auth"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        let caller = self.env().caller();
+        self.assert_approved_or_owner(&caller, from);
+
+        let from_balance = self.balance_of(from, id);"""
+change = """
+        let caller = self.env().caller();
+
+        let from_balance = self.balance_of(from, id);"""
+
+[[mutations]]
+name = "erc1155_transfer_balance_check_off_by_one"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        let from_balance = self.balance_of(from, id);
+        if from_balance < *amount {"""
+change = """
+        let from_balance = self.balance_of(from, id);
+        if from_balance <= *amount {"""
+
+[[mutations]]
+name = "erc1155_transfer_from_not_debited"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.balances.set(&(*from, *id), from_balance - *amount);
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_transfer_to_replaced"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.balances
+            .set(&(*to, *id), self.balance_of(to, id) + *amount);"""
+change = "        self.balances.set(&(*to, *id), *amount);"
+
+[[mutations]]
+name = "erc1155_transfer_no_event"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: Some(*from),
+            to: Some(*to),
+            id: *id,
+            value: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155_transfer_event_operator_is_from"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: Some(*from),"""
+change = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(*from),
+            from: Some(*from),"""
+
+[[mutations]]
+name = "erc1155_transfer_no_acceptance_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.safe_transfer_acceptance_check(&caller, from, to, id, amount, data);
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_batch_no_auth"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.assert_approved_or_owner(&caller, from);
+
+        if ids.len() != amounts.len() {"""
+change = """
+
+        if ids.len() != amounts.len() {"""
+
+[[mutations]]
+name = "erc1155_batch_no_len_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.assert_approved_or_owner(&caller, from);
+
+        if ids.len() != amounts.len() {
+            self.env().revert(Error::IdsAndAmountsLengthMismatch);
+        }
+"""
+change = """
+        self.assert_approved_or_owner(&caller, from);
+"""
+
+[[mutations]]
+name = "erc1155_batch_balance_check_removed"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+            if from_balance < amount {
+                self.env().revert(Error::InsufficientBalance);
+            }
+"""
+change = """
+            if from_balance < amount {
+                break;
+            }
+"""
+
+[[mutations]]
+name = "erc1155_batch_only_first"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "        for i in 0..ids.len() {"
+change = "        for i in 0..ids.len().min(1) {"
+
+[[mutations]]
+name = "erc1155_batch_to_replaced"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+            self.balances
+                .set(&(*to, id), self.balance_of(to, &id) + amount);"""
+change = "            self.balances.set(&(*to, id), amount);"
+
+[[mutations]]
+name = "erc1155_batch_no_event"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(TransferBatch {
+            operator: Some(caller),
+            from: Some(*from),
+            to: Some(*to),
+            ids: ids.to_vec(),
+            values: amounts.to_vec()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155_batch_no_acceptance_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.safe_batch_transfer_acceptance_check(&caller, from, to, ids, amounts, data);
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_operator_ignored"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "        spender_is_owner || spender_is_approved"
+change = "        spender_is_owner"
+
+[[mutations]]
+name = "erc1155_acceptance_ignores_response"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+                .on_erc1155_received(operator, from, id, amount, data);
+            if !response {"""
+change = """
+                .on_erc1155_received(operator, from, id, amount, data);
+            if !response && false {"""
+
+[[mutations]]
+name = "erc1155_batch_acceptance_ignores_response"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+                .on_erc1155_batch_received(operator, from, ids.to_vec(), amounts.to_vec(), data);
+            if !response {"""
+change = """
+                .on_erc1155_batch_received(operator, from, ids.to_vec(), amounts.to_vec(), data);
+            if !response && false {"""
+
+[[mutations]]
+name = "erc1155_acceptance_operator_from_swapped"
+file = "src/erc1155/erc1155_base.rs"
+pattern = ".on_erc1155_received(operator, from, id, amount, data);"
+change = ".on_erc1155_received(from, operator, id, amount, data);"
+
+[[mutations]]
+name = "erc1155t_mint_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+change = """
+        let caller = self.env().caller();
+
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+
+[[mutations]]
+name = "erc1155t_mint_replaces_balance"
+file = "src/erc1155_token.rs"
+pattern = """
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));
+        self.core
+            .balances
+            .set(&(*to, *id), *amount + current_balance);
+
+        self.env().emit_event(TransferSingle {"""
+change = """
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));
+        self.core.balances.set(&(*to, *id), *amount);
+        let _ = current_balance;
+
+        self.env().emit_event(TransferSingle {"""
+
+[[mutations]]
+name = "erc1155t_mint_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: None,
+            to: Some(*to),
+            id: *id,
+            value: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_mint_no_acceptance_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.core
+            .safe_transfer_acceptance_check(&caller, &caller, to, id, amount, data);"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_len_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        if ids.len() != amounts.len() {
+            self.env().revert(Error::IdsAndAmountsLengthMismatch)
+        }
+
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+change = """
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+change = """
+        let caller = self.env().caller();
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+
+[[mutations]]
+name = "erc1155t_mint_batch_replaces_balance"
+file = "src/erc1155_token.rs"
+pattern = """
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));
+            self.core
+                .balances
+                .set(&(*to, *id), *amount + current_balance);
+        }"""
+change = """
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));
+            self.core.balances.set(&(*to, *id), *amount);
+            let _ = current_balance;
+        }"""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferBatch {
+            operator: Some(caller),
+            from: None,
+            to: Some(*to),
+            ids: ids.to_vec(),
+            values: amounts.to_vec()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_acceptance_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.core
+            .safe_batch_transfer_acceptance_check(&caller, &caller, to, ids, amounts, data);"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_burn_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.ownable.assert_owner(&caller);
+
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+change = """
+
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+
+[[mutations]]
+name = "erc1155t_burn_check_off_by_one"
+file = "src/erc1155_token.rs"
+pattern = """
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));
+
+        if current_balance < *amount {"""
+change = """
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));
+
+        if current_balance <= *amount {"""
+
+[[mutations]]
+name = "erc1155t_burn_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: Some(*from),
+            to: None,
+            id: *id,
+            value: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_burn_batch_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+change = """
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+
+[[mutations]]
+name = "erc1155t_burn_batch_check_removed"
+file = "src/erc1155_token.rs"
+pattern = """
+            if current_balance < *amount {
+                self.env().revert(Error::InsufficientBalance)
+            }
+            self.core"""
+change = """
+            if current_balance < *amount {
+                continue;
+            }
+            self.core"""
+
+[[mutations]]
+name = "erc1155t_burn_batch_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferBatch {
+            operator: Some(caller),
+            from: Some(*from),
+            to: None,
+            ids: ids.to_vec(),
+            values: amounts.to_vec()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_transfer_ownership_noop"
+file = "src/erc1155_token.rs"
+pattern = "        self.ownable.transfer_ownership(new_owner);"
+change = "        let _ = new_owner;"
+
+[[mutations]]
+name = "erc1155t_renounce_noop"
+file = "src/erc1155_token.rs"
+pattern = "        self.ownable.renounce_ownership();"
+change = ""
+
+[[mutations]]
+name = "erc1155_receiver_single_no_event"
+file = "src/erc1155_receiver.rs"
+pattern = """
+        self.env().emit_event(SingleReceived {
+            operator: Some(*operator),
+            from: Some(*from),
+            token_id: *token_id,
+            amount: *amount,
+            data: data.clone()
+        });"""
+change = "        let _ = (operator, from, token_id, amount, data);"
+
+[[mutations]]
+name = "erc1155_receiver_batch_from_is_operator"
+file = "src/erc1155_receiver.rs"
+pattern = """
+        self.env().emit_event(BatchReceived {
+            operator: Some(*operator),
+            from: Some(*from),"""
+change = """
+        self.env().emit_event(BatchReceived {
+            operator: Some(*operator),
+            from: Some(*operator),"""

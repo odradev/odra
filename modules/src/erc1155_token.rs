@@ -179,6 +179,7 @@ impl OwnedErc1155 for Erc1155Token {
 
 #[cfg(test)]
 mod tests {
+    use crate::access::errors::Error as AccessError;
     use crate::erc1155::errors::Error;
     use crate::erc1155::errors::Error::InsufficientBalance;
     use crate::erc1155::events::{ApprovalForAll, TransferBatch, TransferSingle};
@@ -229,7 +230,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferSingle {
                 operator: Some(env.owner),
@@ -238,7 +239,7 @@ mod tests {
                 id: U256::one(),
                 value: 100.into()
             }
-        );
+        ));
     }
 
     #[test]
@@ -255,7 +256,7 @@ mod tests {
         );
 
         // Then it emits the event
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &env.token,
             TransferBatch {
                 operator: Some(env.owner),
@@ -264,7 +265,7 @@ mod tests {
                 ids: vec![U256::one(), U256::from(2)],
                 values: vec![100.into(), 200.into()]
             }
-        );
+        ));
 
         // And the balances are updated
         assert_eq!(env.token.balance_of(&env.alice, &U256::one()), 100.into());
@@ -304,7 +305,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferSingle {
                 operator: Some(env.owner),
@@ -313,7 +314,7 @@ mod tests {
                 id: U256::one(),
                 value: 50.into()
             }
-        );
+        ));
     }
 
     #[test]
@@ -366,7 +367,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferBatch {
                 operator: Some(env.owner),
@@ -375,7 +376,7 @@ mod tests {
                 ids: vec![U256::one(), U256::from(2)],
                 values: vec![50.into(), 100.into()]
             }
-        );
+        ));
     }
 
     #[test]
@@ -540,14 +541,14 @@ mod tests {
         assert!(env.token.is_approved_for_all(&env.alice, &env.bob));
 
         // And the event is emitted
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &env.token,
             ApprovalForAll {
                 owner: env.alice,
                 operator: env.bob,
                 approved: true
             }
-        );
+        ));
     }
 
     #[test]
@@ -568,14 +569,14 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             ApprovalForAll {
                 owner: env.alice,
                 operator: env.bob,
                 approved: false
             }
-        );
+        ));
     }
 
     #[test]
@@ -611,7 +612,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferSingle {
                 operator: Some(env.alice),
@@ -620,7 +621,7 @@ mod tests {
                 id: U256::one(),
                 value: 50.into()
             }
-        );
+        ));
     }
 
     #[test]
@@ -646,7 +647,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferSingle {
                 operator: Some(env.bob),
@@ -655,7 +656,7 @@ mod tests {
                 id: U256::one(),
                 value: 50.into()
             }
-        );
+        ));
     }
 
     #[test]
@@ -717,7 +718,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferBatch {
                 operator: Some(env.alice),
@@ -726,7 +727,7 @@ mod tests {
                 ids: vec![U256::one(), U256::from(2)],
                 values: vec![50.into(), 100.into()]
             }
-        );
+        ));
     }
 
     #[test]
@@ -761,7 +762,7 @@ mod tests {
 
         // And the event is emitted
         let contract = env.token;
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &contract,
             TransferBatch {
                 operator: Some(env.bob),
@@ -770,7 +771,7 @@ mod tests {
                 ids: vec![U256::one(), U256::from(2)],
                 values: vec![50.into(), 100.into()]
             }
-        );
+        ));
     }
 
     #[test]
@@ -846,7 +847,7 @@ mod tests {
         );
 
         // And receiver contract is aware of received tokens
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &receiver,
             SingleReceived {
                 operator: Some(env.alice),
@@ -855,7 +856,7 @@ mod tests {
                 amount: 100.into(),
                 data: None
             }
-        );
+        ));
     }
 
     #[test]
@@ -885,7 +886,7 @@ mod tests {
         );
 
         // And receiver contract is aware of received tokens and data
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &receiver,
             SingleReceived {
                 operator: Some(env.alice),
@@ -894,7 +895,7 @@ mod tests {
                 amount: 100.into(),
                 data: Some(Bytes::from(b"data".to_vec()))
             }
-        );
+        ));
     }
 
     #[test]
@@ -958,7 +959,7 @@ mod tests {
         );
 
         // And receiver contract is aware of received tokens
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &receiver,
             BatchReceived {
                 operator: Some(env.alice),
@@ -967,7 +968,7 @@ mod tests {
                 amounts: [100.into(), 100.into()].to_vec(),
                 data: None
             }
-        );
+        ));
     }
 
     #[test]
@@ -1004,7 +1005,7 @@ mod tests {
         );
 
         // And receiver contract is aware of received tokens and data
-        env.env.emitted_event(
+        assert!(env.env.emitted_event(
             &receiver,
             BatchReceived {
                 operator: Some(env.alice),
@@ -1013,7 +1014,7 @@ mod tests {
                 amounts: [100.into(), 100.into()].to_vec(),
                 data: Some(Bytes::from(b"data".to_vec()))
             }
-        );
+        ));
     }
 
     #[test]
@@ -1046,5 +1047,227 @@ mod tests {
                 "on_erc1155_batch_received".to_string()
             ))
         );
+    }
+
+    #[test]
+    fn only_the_owner_mints_and_burns() {
+        let mut env = setup();
+        env.token.mint(&env.alice, &U256::one(), &100.into(), &None);
+        env.env.set_caller(env.alice);
+        let not_the_owner = Err(AccessError::CallerNotTheOwner.into());
+
+        assert_eq!(
+            env.token
+                .try_mint(&env.alice, &U256::one(), &100.into(), &None),
+            not_the_owner
+        );
+        assert_eq!(
+            env.token
+                .try_mint_batch(&env.alice, vec![U256::one()], vec![100.into()], &None),
+            not_the_owner
+        );
+        assert_eq!(
+            env.token.try_burn(&env.alice, &U256::one(), &1.into()),
+            not_the_owner
+        );
+        assert_eq!(
+            env.token
+                .try_burn_batch(&env.alice, vec![U256::one()], vec![1.into()]),
+            not_the_owner
+        );
+        assert_eq!(env.token.balance_of(&env.alice, &U256::one()), 100.into());
+    }
+
+    #[test]
+    fn minting_and_receiving_add_to_the_balance() {
+        let mut env = setup();
+        let (one, two) = (U256::one(), U256::from(2));
+        env.token.mint(&env.alice, &one, &100.into(), &None);
+        env.token.mint(&env.alice, &one, &10.into(), &None);
+        env.token
+            .mint_batch(&env.alice, vec![one, two], vec![1.into(), 2.into()], &None);
+        env.token
+            .mint_batch(&env.alice, vec![two], vec![3.into()], &None);
+        assert_eq!(env.token.balance_of(&env.alice, &one), 111.into());
+        assert_eq!(env.token.balance_of(&env.alice, &two), 5.into());
+
+        env.token.mint(&env.bob, &one, &1.into(), &None);
+        env.token.mint(&env.bob, &two, &1.into(), &None);
+        env.env.set_caller(env.alice);
+        env.token
+            .safe_transfer_from(&env.alice, &env.bob, &one, &10.into(), &None);
+        env.token.safe_batch_transfer_from(
+            &env.alice,
+            &env.bob,
+            vec![one, two],
+            vec![1.into(), 2.into()],
+            &None
+        );
+        assert_eq!(env.token.balance_of(&env.bob, &one), 12.into());
+        assert_eq!(env.token.balance_of(&env.bob, &two), 3.into());
+        assert_eq!(env.token.balance_of(&env.alice, &one), 100.into());
+        assert_eq!(env.token.balance_of(&env.alice, &two), 3.into());
+    }
+
+    #[test]
+    fn burning_the_whole_balance_works() {
+        let mut env = setup();
+        env.token.mint(&env.alice, &U256::one(), &100.into(), &None);
+
+        env.token.burn(&env.alice, &U256::one(), &100.into());
+
+        assert_eq!(env.token.balance_of(&env.alice, &U256::one()), 0.into());
+    }
+
+    #[test]
+    fn batch_transfer_with_mismatched_lengths_reverts() {
+        let mut env = setup();
+        env.token.mint(&env.alice, &U256::one(), &100.into(), &None);
+        env.env.set_caller(env.alice);
+
+        assert_eq!(
+            env.token.try_safe_batch_transfer_from(
+                &env.alice,
+                &env.bob,
+                vec![U256::one()],
+                vec![1.into(), 2.into()],
+                &None
+            ),
+            Err(Error::IdsAndAmountsLengthMismatch.into())
+        );
+    }
+
+    #[test]
+    fn transfers_by_an_operator_report_the_operator() {
+        let mut env = setup();
+        let receiver = Erc1155Receiver::deploy(&env.env, NoArgs);
+        let (one, two) = (U256::one(), U256::from(2));
+        env.token.mint(&env.alice, &one, &100.into(), &None);
+        env.token.mint(&env.alice, &two, &100.into(), &None);
+        env.env.set_caller(env.alice);
+        env.token.set_approval_for_all(&env.bob, true);
+        env.env.set_caller(env.bob);
+
+        env.token
+            .safe_transfer_from(&env.alice, &receiver.address(), &one, &10.into(), &None);
+        assert_eq!(
+            env.env.get_event(&env.token, -1),
+            Ok(TransferSingle {
+                operator: Some(env.bob),
+                from: Some(env.alice),
+                to: Some(receiver.address()),
+                id: one,
+                value: 10.into()
+            })
+        );
+        assert_eq!(
+            env.env.get_event(&receiver, -1),
+            Ok(SingleReceived {
+                operator: Some(env.bob),
+                from: Some(env.alice),
+                token_id: one,
+                amount: 10.into(),
+                data: None
+            })
+        );
+
+        env.token.safe_batch_transfer_from(
+            &env.alice,
+            &receiver.address(),
+            vec![two],
+            vec![20.into()],
+            &None
+        );
+        assert_eq!(
+            env.env.get_event(&receiver, -1),
+            Ok(BatchReceived {
+                operator: Some(env.bob),
+                from: Some(env.alice),
+                token_ids: vec![two],
+                amounts: vec![20.into()],
+                data: None
+            })
+        );
+    }
+
+    /// A receiver that refuses every token.
+    #[odra::module]
+    pub struct RejectingReceiver;
+
+    #[odra::module]
+    impl RejectingReceiver {
+        pub fn on_erc1155_received(
+            &mut self,
+            operator: &Address,
+            from: &Address,
+            token_id: &U256,
+            amount: &U256,
+            data: &Option<Bytes>
+        ) -> bool {
+            let _ = (operator, from, token_id, amount, data);
+            false
+        }
+
+        pub fn on_erc1155_batch_received(
+            &mut self,
+            operator: &Address,
+            from: &Address,
+            token_ids: Vec<U256>,
+            amounts: Vec<U256>,
+            data: &Option<Bytes>
+        ) -> bool {
+            let _ = (operator, from, token_ids, amounts, data);
+            false
+        }
+    }
+
+    #[test]
+    fn a_refusing_receiver_rejects_transfers_and_mints() {
+        let mut env = setup();
+        let receiver = RejectingReceiver::deploy(&env.env, NoArgs).address();
+        let rejected = Err(Error::TransferRejected.into());
+
+        assert_eq!(
+            env.token
+                .try_mint(&receiver, &U256::one(), &1.into(), &None),
+            rejected
+        );
+        assert_eq!(
+            env.token
+                .try_mint_batch(&receiver, vec![U256::one()], vec![1.into()], &None),
+            rejected
+        );
+
+        env.token.mint(&env.alice, &U256::one(), &100.into(), &None);
+        env.env.set_caller(env.alice);
+        assert_eq!(
+            env.token
+                .try_safe_transfer_from(&env.alice, &receiver, &U256::one(), &1.into(), &None),
+            rejected
+        );
+        assert_eq!(
+            env.token.try_safe_batch_transfer_from(
+                &env.alice,
+                &receiver,
+                vec![U256::one()],
+                vec![1.into()],
+                &None
+            ),
+            rejected
+        );
+        assert_eq!(env.token.balance_of(&env.alice, &U256::one()), 100.into());
+        assert_eq!(env.token.balance_of(&receiver, &U256::one()), 0.into());
+    }
+
+    #[test]
+    fn ownership_can_be_transferred_and_renounced() {
+        let mut env = setup();
+
+        env.token.transfer_ownership(&env.alice);
+        assert_eq!(env.token.owner(), env.alice);
+
+        env.env.set_caller(env.alice);
+        env.token.renounce_ownership();
+        assert_eq!(env.token.try_owner(), Err(AccessError::OwnerNotSet.into()));
     }
 }
