@@ -534,7 +534,33 @@ mod tests {
         let b = |ty: NamedCLType| Box::new(ty);
         let c = |ty: CLType| Box::new(ty);
         let cases = [
+            (NamedCLType::Bool, CLType::Bool),
+            (NamedCLType::I32, CLType::I32),
             (NamedCLType::I64, CLType::I64),
+            (NamedCLType::U8, CLType::U8),
+            (NamedCLType::U32, CLType::U32),
+            (NamedCLType::U64, CLType::U64),
+            (NamedCLType::U128, CLType::U128),
+            (NamedCLType::U256, CLType::U256),
+            (NamedCLType::U512, CLType::U512),
+            (NamedCLType::String, CLType::String),
+            (NamedCLType::Key, CLType::Key),
+            (NamedCLType::URef, CLType::URef),
+            (NamedCLType::PublicKey, CLType::PublicKey),
+            (NamedCLType::Unit, CLType::Unit),
+            (NamedCLType::ByteArray(32), CLType::ByteArray(32)),
+            (
+                NamedCLType::List(b(NamedCLType::U8)),
+                CLType::List(c(CLType::U8))
+            ),
+            (
+                NamedCLType::Tuple1([b(NamedCLType::U8)]),
+                CLType::Tuple1([c(CLType::U8)])
+            ),
+            (
+                NamedCLType::Tuple2([b(NamedCLType::U8), b(NamedCLType::String)]),
+                CLType::Tuple2([c(CLType::U8), c(CLType::String)])
+            ),
             (NamedCLType::Custom("Point".into()), CLType::Any),
             (
                 NamedCLType::Option(b(NamedCLType::U8)),

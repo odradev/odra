@@ -382,6 +382,8 @@ mod tests {
         );
         let big = U512::from(u128::MAX) * U512::from(4);
         assert_eq!(text(NamedCLType::U512, &to_bytes(big)), big.to_string());
+        let big = U256::from(u128::MAX) * U256::from(4);
+        assert_eq!(text(NamedCLType::U256, &to_bytes(big)), big.to_string());
         assert_eq!(
             text(NamedCLType::U128, &to_bytes(U128::from(u128::MAX))),
             u128::MAX.to_string()
