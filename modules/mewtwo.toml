@@ -2473,3 +2473,213 @@ name = "eip712_encode_same_tag"
 file = "src/eip712/encode.rs"
 pattern = "        Address::Contract(_) => bytes[0] = KeyTag::Hash as u8"
 change = "        Address::Contract(_) => bytes[0] = KeyTag::Account as u8"
+
+[[mutations]]
+name = "auth_valid_after_inclusive"
+file = "src/cep3009.rs"
+pattern = "        if now_secs <= valid_after {"
+change = "        if now_secs < valid_after {"
+
+[[mutations]]
+name = "auth_valid_before_inclusive"
+file = "src/cep3009.rs"
+pattern = "        if now_secs >= valid_before {"
+change = "        if now_secs > valid_before {"
+
+[[mutations]]
+name = "auth_no_replay_check"
+file = "src/cep3009.rs"
+pattern = """
+        if self.used_nonces.get_or_default(&from, &nonce) {
+            self.env().revert(Error::NonceAlreadyUsed);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "auth_nonce_not_marked"
+file = "src/cep3009.rs"
+pattern = """
+        // 8. Mark nonce as used
+        self.used_nonces.set(&from, &nonce, true);
+"""
+change = ""
+
+[[mutations]]
+name = "auth_nonce_marked_for_to"
+file = "src/cep3009.rs"
+pattern = """
+        // 8. Mark nonce as used
+        self.used_nonces.set(&from, &nonce, true);"""
+change = """
+        // 8. Mark nonce as used
+        self.used_nonces.set(&to, &nonce, true);"""
+
+[[mutations]]
+name = "auth_used_no_event"
+file = "src/cep3009.rs"
+pattern = """
+        self.env().emit_event(AuthorizationUsed {
+            authorizer: from,
+            nonce
+        });"""
+change = "        let _ = nonce;"
+
+[[mutations]]
+name = "auth_no_transfer"
+file = "src/cep3009.rs"
+pattern = """
+        self.token.raw_transfer(&from, &to, &value);
+"""
+change = ""
+
+[[mutations]]
+name = "auth_transfer_no_event"
+file = "src/cep3009.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            sender: from,
+            recipient: to,
+            amount: value
+        });"""
+change = ""
+
+[[mutations]]
+name = "auth_message_valid_window_swapped"
+file = "src/cep3009.rs"
+pattern = """
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_after));
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_before));
+        encoded_data.extend(casper_eip_712::encode_bytes32(nonce));
+        let domain = self.domain_separator();"""
+change = """
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_before));
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_after));
+        encoded_data.extend(casper_eip_712::encode_bytes32(nonce));
+        let domain = self.domain_separator();"""
+
+[[mutations]]
+name = "auth_message_to_is_from"
+file = "src/cep3009.rs"
+pattern = """
+        encoded_data.extend(eip712::encode_address(from));
+        encoded_data.extend(eip712::encode_address(to));"""
+change = """
+        encoded_data.extend(eip712::encode_address(from));
+        encoded_data.extend(eip712::encode_address(from));"""
+
+[[mutations]]
+name = "auth_receive_uses_transfer_typehash"
+file = "src/cep3009.rs"
+pattern = """
+        self.raw_transfer_with_authorization(
+            RECEIVE_WITH_AUTHORIZATION_TYPEHASH,"""
+change = """
+        self.raw_transfer_with_authorization(
+            TRANSFER_WITH_AUTHORIZATION_TYPEHASH,"""
+
+[[mutations]]
+name = "auth_receive_any_caller"
+file = "src/cep3009.rs"
+pattern = """
+        if caller != to {
+            self.env().revert(Error::InvalidCaller);
+        }"""
+change = "        let _ = caller;"
+
+[[mutations]]
+name = "auth_transfer_typehash_byte"
+file = "src/cep3009.rs"
+pattern = "    0x7c, 0x7c, 0x6c, 0xdb,"
+change = "    0x7c, 0x7c, 0x6c, 0xdc,"
+
+[[mutations]]
+name = "auth_receive_typehash_byte"
+file = "src/cep3009.rs"
+pattern = "    0xd0, 0x99, 0xcc, 0x98,"
+change = "    0xd0, 0x99, 0xcc, 0x99,"
+
+[[mutations]]
+name = "auth_cancel_typehash_byte"
+file = "src/cep3009.rs"
+pattern = "    0x15, 0x8b, 0x0a, 0x9e,"
+change = "    0x15, 0x8b, 0x0a, 0x9f,"
+
+[[mutations]]
+name = "auth_domain_version"
+file = "src/cep3009.rs"
+pattern = 'const DOMAIN_VERSION: &str = "1";'
+change = 'const DOMAIN_VERSION: &str = "2";'
+
+[[mutations]]
+name = "auth_domain_symbol"
+file = "src/cep3009.rs"
+pattern = """
+        let name = self.token.name();
+        let chain_name = self.chain_name.get();
+        eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+change = """
+        let name = self.token.symbol();
+        let chain_name = self.chain_name.get();
+        eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+
+[[mutations]]
+name = "auth_cancel_no_used_check"
+file = "src/cep3009.rs"
+pattern = """
+        if self.authorization_state(authorizer, nonce.clone()) {
+            self.env().revert(Error::AuthorizationUsed);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "auth_cancel_no_pubkey_check"
+file = "src/cep3009.rs"
+pattern = """
+        if Address::from(public_key.clone()) != authorizer {
+            self.env().revert(Error::InvalidPublicKey);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "auth_cancel_no_signature_check"
+file = "src/cep3009.rs"
+pattern = """
+        let message = self.build_cancel_message(authorizer, nonce_bytes);
+        if !self"""
+change = """
+        let message = self.build_cancel_message(authorizer, nonce_bytes);
+        if false && !self"""
+
+[[mutations]]
+name = "auth_cancel_not_marked"
+file = "src/cep3009.rs"
+pattern = """
+        self.used_nonces.set(&authorizer, &nonce, true);
+        self.env()
+            .emit_event(AuthorizationCanceled { authorizer, nonce });"""
+change = """
+        self.env()
+            .emit_event(AuthorizationCanceled { authorizer, nonce });"""
+
+[[mutations]]
+name = "auth_cancel_no_event"
+file = "src/cep3009.rs"
+pattern = """
+        self.env()
+            .emit_event(AuthorizationCanceled { authorizer, nonce });"""
+change = "        self.used_nonces.set(&authorizer, &nonce, true);"
+
+[[mutations]]
+name = "auth_cancel_emits_used"
+file = "src/cep3009.rs"
+pattern = "            .emit_event(AuthorizationCanceled { authorizer, nonce });"
+change = "            .emit_event(AuthorizationUsed { authorizer, nonce });"
+
+[[mutations]]
+name = "auth_state_wrong_key"
+file = "src/cep3009.rs"
+pattern = "        self.used_nonces.get_or_default(&authorizer, &nonce)"
+change = "        !self.used_nonces.get_or_default(&authorizer, &nonce)"
