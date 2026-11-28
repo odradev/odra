@@ -1718,3 +1718,69 @@ change = """
                 Ok(result)
             } else {
                 Err(Error::Formatting(Format::Option))"""
+
+[[mutations]]
+name = "lib_error_codes_merge_by_name"
+file = "src/lib.rs"
+pattern = "        if !same_code.contains(&error) {"
+change = "        if !same_code.iter().any(|e| e.name == error.name) {"
+
+[[mutations]]
+name = "lib_schema_init_from_upgrade"
+file = "src/lib.rs"
+pattern = 'let init_ep = entry_points.iter().find(|e| e.name == "init");'
+change = 'let init_ep = entry_points.iter().find(|e| e.name == "upgrade");'
+
+[[mutations]]
+name = "sl_descend_without_unwrap"
+file = "src/storage_layout.rs"
+pattern = """
+        let kind = self.unwrap(kind)?;
+        let StorageKind::Module { fields } = kind else {"""
+change = "        let StorageKind::Module { fields } = kind else {"
+
+[[mutations]]
+name = "sl_missing_keys_empty"
+file = "src/storage_layout.rs"
+pattern = "resolve_storage_with(layout, path, |_| Ok(keys.next().cloned()))?;"
+change = "resolve_storage_with(layout, path, |_| Ok(keys.next().cloned().or(Some(vec![]))))?;"
+
+[[mutations]]
+name = "sl_readable_value_keys_dropped"
+file = "src/storage_layout.rs"
+pattern = "StorageKind::Value { ty } => push(path.to_string(), keys.to_vec(), ty, FieldStorage::Value),"
+change = "StorageKind::Value { ty } => push(path.to_string(), vec![], ty, FieldStorage::Value),"
+
+[[mutations]]
+name = "cx_map_value_as_key_type"
+file = "src/codec/mod.rs"
+pattern = "                result.extend(into_bytes(value, v)?);"
+change = "                result.extend(into_bytes(key, v)?);"
+
+[[mutations]]
+name = "cx_tuple3_middle_type"
+file = "src/codec/mod.rs"
+pattern = """
+            result.extend(into_bytes(&ty[1], parts[1])?);
+            result.extend(into_bytes(&ty[2], parts[2])?);"""
+change = """
+            result.extend(into_bytes(&ty[2], parts[1])?);
+            result.extend(into_bytes(&ty[2], parts[2])?);"""
+
+[[mutations]]
+name = "dc_map_key_as_value_type"
+file = "src/codec/decoder.rs"
+pattern = "        let (k, rem) = decode(stream, &k_ty, types)?;"
+change = "        let (k, rem) = decode(stream, &v_ty, types)?;"
+
+[[mutations]]
+name = "dc_result_err_as_ok_type"
+file = "src/codec/decoder.rs"
+pattern = "            let ty = Type(err.clone());"
+change = "            let ty = Type(ok.clone());"
+
+[[mutations]]
+name = "dc_list_single_item"
+file = "src/codec/decoder.rs"
+pattern = "    for _ in 0..len {"
+change = "    for _ in 0..len.min(1) {"

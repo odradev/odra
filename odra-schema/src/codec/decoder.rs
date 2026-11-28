@@ -426,6 +426,18 @@ mod tests {
             ),
             ""
         );
+        // Keys and values of different types.
+        let names: std::collections::BTreeMap<String, u8> = [("a".to_string(), 1)].into();
+        assert_eq!(
+            text(
+                NamedCLType::Map {
+                    key: b(NamedCLType::String),
+                    value: b(NamedCLType::U8)
+                },
+                &to_bytes(names)
+            ),
+            "a:1"
+        );
     }
 
     fn point(x: u8, label: &str) -> Vec<u8> {
