@@ -669,3 +669,328 @@ file = "src/erc20.rs"
 pattern = "        if let Some(initial_supply) = initial_supply {"
 change = "        if let Some(initial_supply) = initial_supply.or(Some(U256::zero())) {"
 skip = "equivalent: None and Some(0) both leave the total supply and the caller balance reading 0 through get_or_default, and a zero supply emits no event"
+
+[[mutations]]
+name = "erc721_safe_transfer_no_auth"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.is_approved_or_owner(&self.env().caller(), token_id) {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.safe_transfer(from, to, token_id, &None);"""
+change = "        self.safe_transfer(from, to, token_id, &None);"
+
+[[mutations]]
+name = "erc721_safe_transfer_data_no_auth"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.is_approved_or_owner(&self.env().caller(), token_id) {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.safe_transfer(from, to, token_id, &Some(data.clone()));"""
+change = "        self.safe_transfer(from, to, token_id, &Some(data.clone()));"
+
+[[mutations]]
+name = "erc721_safe_transfer_data_dropped"
+file = "src/erc721/erc721_base.rs"
+pattern = "self.safe_transfer(from, to, token_id, &Some(data.clone()));"
+change = "self.safe_transfer(from, to, token_id, &None);"
+
+[[mutations]]
+name = "erc721_transfer_from_no_auth"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.is_approved_or_owner(&self.env().caller(), token_id) {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.transfer(from, to, token_id);"""
+change = "        self.transfer(from, to, token_id);"
+
+[[mutations]]
+name = "erc721_approve_to_owner_allowed"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if &Some(owner) == approved {
+            self.env().revert(Error::ApprovalToCurrentOwner);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_approve_operator_cannot"
+file = "src/erc721/erc721_base.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(&owner, &caller) {"
+change = "        if caller != owner {"
+
+[[mutations]]
+name = "erc721_approve_anyone"
+file = "src/erc721/erc721_base.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(&owner, &caller) {"
+change = "        if caller != owner && false {"
+
+[[mutations]]
+name = "erc721_approve_no_event"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(Approval {
+            owner,
+            approved: *approved,
+            token_id: *token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_approve_event_owner_is_caller"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(Approval {
+            owner,"""
+change = """
+        self.env().emit_event(Approval {
+            owner: caller,"""
+
+[[mutations]]
+name = "erc721_approval_for_all_self_allowed"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if &caller == operator {
+            self.env().revert(Error::ApproveToCaller)
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_approval_for_all_always_true"
+file = "src/erc721/erc721_base.rs"
+pattern = "self.operator_approvals.set(&(caller, *operator), approved);"
+change = "self.operator_approvals.set(&(caller, *operator), true);"
+
+[[mutations]]
+name = "erc721_approval_for_all_no_event"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(ApprovalForAll {
+            owner: caller,
+            operator: *operator,
+            approved
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_get_approved_no_exists_check"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.assert_exists(token_id);
+        self.token_approvals.get(token_id).unwrap_or_default()"""
+change = "        self.token_approvals.get(token_id).unwrap_or_default()"
+
+[[mutations]]
+name = "erc721_is_approved_or_owner_no_token_approval"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            || self.get_approved(token_id) == Some(*spender)
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_is_approved_or_owner_no_operator"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            || self.is_approved_for_all(owner, spender)
+"""
+change = """
+
+"""
+
+[[mutations]]
+name = "erc721_safe_transfer_no_receiver_call"
+file = "src/erc721/erc721_base.rs"
+pattern = "        if to.is_contract() {"
+change = "        if false {"
+
+[[mutations]]
+name = "erc721_safe_transfer_ignores_response"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            if !response {
+                self.env().revert(Error::TransferFailed)
+            }"""
+change = "            let _ = response;"
+
+[[mutations]]
+name = "erc721_safe_transfer_operator_is_from"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            let response = Erc721ReceiverContractRef::new(self.env(), *to).on_erc721_received(
+                &self.env().caller(),
+                from,"""
+change = """
+            let response = Erc721ReceiverContractRef::new(self.env(), *to).on_erc721_received(
+                from,
+                from,"""
+
+[[mutations]]
+name = "erc721_transfer_no_clear_approval"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.clear_approval(token_id);
+        self.balances.set(from, self.balance_of(from) - 1);"""
+change = "        self.balances.set(from, self.balance_of(from) - 1);"
+
+[[mutations]]
+name = "erc721_transfer_from_balance_kept"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.balances.set(from, self.balance_of(from) - 1);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_transfer_to_balance_kept"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.balances.set(to, self.balance_of(to) + 1);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_transfer_no_event"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: Some(*from),
+            to: Some(*to),
+            token_id: *token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_clear_approval_noop"
+file = "src/erc721/erc721_base.rs"
+pattern = "            self.token_approvals.set(token_id, None);"
+change = "            let _ = token_id;"
+
+[[mutations]]
+name = "erc721_assert_exists_noop"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.exists(token_id) {
+            self.env().revert(Error::InvalidTokenId);"""
+change = """
+        if false {
+            self.env().revert(Error::InvalidTokenId);"""
+
+[[mutations]]
+name = "erc721t_mint_no_owner_check"
+file = "src/erc721_token.rs"
+pattern = """
+        self.ownable.assert_owner(&self.env().caller());
+
+        if self.core.exists(token_id) {"""
+change = """
+
+        if self.core.exists(token_id) {"""
+
+[[mutations]]
+name = "erc721t_burn_no_owner_check"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.assert_exists(token_id);
+        self.ownable.assert_owner(&self.env().caller());
+"""
+change = """
+        self.core.assert_exists(token_id);
+"""
+
+[[mutations]]
+name = "erc721t_burn_balance_kept"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.balances.set(&owner, balance - U256::from(1));
+"""
+change = ""
+
+[[mutations]]
+name = "erc721t_burn_owner_kept"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.owners.set(token_id, None);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721t_burn_approval_kept"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.clear_approval(token_id);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721t_burn_no_event"
+file = "src/erc721_token.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: Some(owner),
+            to: None,
+            token_id: *token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721t_transfer_ownership_noop"
+file = "src/erc721_token.rs"
+pattern = "        self.ownable.transfer_ownership(new_owner);"
+change = "        let _ = new_owner;"
+
+[[mutations]]
+name = "erc721t_renounce_noop"
+file = "src/erc721_token.rs"
+pattern = "        self.ownable.renounce_ownership();"
+change = ""
+
+[[mutations]]
+name = "erc721t_symbol_is_name"
+file = "src/erc721_token.rs"
+pattern = """
+    fn symbol(&self) -> String {
+        self.metadata.symbol()"""
+change = """
+    fn symbol(&self) -> String {
+        self.metadata.name()"""
+
+[[mutations]]
+name = "erc721_meta_base_uri_error"
+file = "src/erc721/extensions/erc721_metadata.rs"
+pattern = ".unwrap_or_revert_with(&self.env(), Error::BaseUriNotSet)"
+change = ".unwrap_or_revert_with(&self.env(), Error::NameNotSet)"
+
+[[mutations]]
+name = "erc721_receiver_no_event"
+file = "src/erc721_receiver.rs"
+pattern = """
+        self.env().emit_event(Received {
+            operator: Some(*operator),
+            from: Some(*from),
+            token_id: *token_id,
+            data: data.clone()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_receiver_always_true"
+file = "src/erc721_receiver.rs"
+pattern = """
+        Erc721TokenContractRef::new(self.env(), self.env().caller()).owner_of(token_id)
+            == self.env().self_address()"""
+change = "        true"
+
+[[mutations]]
+name = "erc721_receiver_operator_from_swapped"
+file = "src/erc721_receiver.rs"
+pattern = """
+            operator: Some(*operator),
+            from: Some(*from),"""
+change = """
+            operator: Some(*from),
+            from: Some(*operator),"""

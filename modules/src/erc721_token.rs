@@ -142,14 +142,26 @@ mod tests {
     use super::{Erc721Token, Erc721TokenHostRef, Erc721TokenInitArgs};
     use crate::access::errors::Error as AccessError;
     use crate::erc20::{Erc20, Erc20InitArgs};
-    use crate::erc721::errors::Error::{InvalidTokenId, NotAnOwnerOrApproved};
+    use crate::erc721::errors::Error::{
+        ApprovalToCurrentOwner, ApproveToCaller, InvalidTokenId, NotAnOwnerOrApproved,
+        TransferFailed
+    };
+    use crate::erc721::events::{Approval, ApprovalForAll, Transfer};
+    use crate::erc721::extensions::erc721_metadata::{
+        errors::Error as MetadataError, Erc721Metadata, Erc721MetadataExtension
+    };
+    use crate::erc721::extensions::erc721_receiver::Erc721Receiver as _;
     use crate::erc721::owned_erc721_with_metadata::OwnedErc721WithMetadata;
     use crate::erc721_receiver::events::Received;
     use crate::erc721_receiver::Erc721Receiver;
+    use crate::erc721_receiver::Erc721ReceiverContractRef;
     use crate::erc721_token::errors::Error::TokenAlreadyExists;
     use odra::host::{Deployer, HostEnv, NoArgs};
     use odra::prelude::*;
-    use odra::{casper_types::U256, VmError};
+    use odra::{
+        casper_types::{bytesrepr::Bytes, U256},
+        ContractRef, VmError
+    };
     const NAME: &str = "PlascoinNFT";
     const SYMBOL: &str = "PLSNFT";
     const BASE_URI: &str = "https://plascoin.org/";
@@ -551,7 +563,7 @@ mod tests {
             receiver.address()
         );
         // And the receiver contract is aware of the transfer
-        erc721_env.env.emitted_event(
+        assert!(erc721_env.env.emitted_event(
             &receiver,
             Received {
                 operator: Some(erc721_env.alice),
@@ -559,7 +571,7 @@ mod tests {
                 token_id: U256::from(1),
                 data: None
             }
-        );
+        ));
     }
 
     #[test]
@@ -587,7 +599,7 @@ mod tests {
             receiver.address()
         );
         // And the receiver contract is aware of the transfer
-        erc721_env.env.emitted_event(
+        assert!(erc721_env.env.emitted_event(
             &receiver,
             Received {
                 operator: Some(erc721_env.alice),
@@ -595,7 +607,7 @@ mod tests {
                 token_id: U256::from(1),
                 data: Some(b"data".to_vec().into())
             }
-        );
+        ));
     }
 
     #[test]
@@ -661,5 +673,309 @@ mod tests {
             .try_mint(&erc721_env.alice, &U256::from(1))
             .unwrap_err();
         assert_eq!(err, AccessError::CallerNotTheOwner.into());
+    }
+
+    #[test]
+    fn transfer_moves_balances_clears_the_approval_and_emits_transfer() {
+        let mut e = setup();
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.env.set_caller(e.alice);
+        e.token.approve(&Some(e.bob), &id);
+
+        e.token.transfer_from(&e.alice, &e.carol, &id);
+
+        assert_eq!(e.token.balance_of(&e.alice), U256::zero());
+        assert_eq!(e.token.balance_of(&e.carol), U256::one());
+        assert_eq!(e.token.get_approved(&id), None);
+        assert_eq!(
+            e.env.get_event(&e.token, -1),
+            Ok(Transfer {
+                from: Some(e.alice),
+                to: Some(e.carol),
+                token_id: id
+            })
+        );
+
+        // The approval given by the previous owner is gone.
+        e.env.set_caller(e.bob);
+        assert_eq!(
+            e.token.try_transfer_from(&e.carol, &e.bob, &id),
+            Err(NotAnOwnerOrApproved.into())
+        );
+    }
+
+    #[test]
+    fn safe_transfers_need_an_owner_or_approved_caller() {
+        let mut e = setup();
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+
+        e.env.set_caller(e.bob);
+        assert_eq!(
+            e.token.try_safe_transfer_from(&e.alice, &e.bob, &id),
+            Err(NotAnOwnerOrApproved.into())
+        );
+        assert_eq!(
+            e.token.try_safe_transfer_from_with_data(
+                &e.alice,
+                &e.bob,
+                &id,
+                &b"data".to_vec().into()
+            ),
+            Err(NotAnOwnerOrApproved.into())
+        );
+        assert_eq!(e.token.owner_of(&id), e.alice);
+    }
+
+    #[test]
+    fn approve_emits_approval_with_the_token_owner() {
+        let mut e = setup();
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.env.set_caller(e.alice);
+
+        e.token.approve(&Some(e.bob), &id);
+        assert_eq!(
+            e.env.get_event(&e.token, -1),
+            Ok(Approval {
+                owner: e.alice,
+                approved: Some(e.bob),
+                token_id: id
+            })
+        );
+
+        assert_eq!(
+            e.token.try_approve(&Some(e.alice), &id),
+            Err(ApprovalToCurrentOwner.into())
+        );
+    }
+
+    #[test]
+    fn an_operator_can_approve() {
+        let mut e = setup();
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.env.set_caller(e.alice);
+        e.token.set_approval_for_all(&e.bob, true);
+
+        e.env.set_caller(e.bob);
+        e.token.approve(&Some(e.carol), &id);
+
+        assert_eq!(e.token.get_approved(&id), Some(e.carol));
+        assert_eq!(
+            e.env.get_event(&e.token, -1),
+            Ok(Approval {
+                owner: e.alice,
+                approved: Some(e.carol),
+                token_id: id
+            })
+        );
+    }
+
+    #[test]
+    fn set_approval_for_all_emits_and_rejects_the_caller() {
+        let mut e = setup();
+        e.env.set_caller(e.alice);
+
+        e.token.set_approval_for_all(&e.bob, true);
+        assert_eq!(
+            e.env.get_event(&e.token, -1),
+            Ok(ApprovalForAll {
+                owner: e.alice,
+                operator: e.bob,
+                approved: true
+            })
+        );
+
+        assert_eq!(
+            e.token.try_set_approval_for_all(&e.alice, true),
+            Err(ApproveToCaller.into())
+        );
+        assert!(!e.token.is_approved_for_all(&e.alice, &e.alice));
+    }
+
+    #[test]
+    fn get_approved_of_a_token_never_minted_reverts() {
+        let e = setup();
+
+        assert_eq!(
+            e.token.try_get_approved(&U256::from(1)),
+            Err(InvalidTokenId.into())
+        );
+    }
+
+    #[test]
+    fn burn_updates_the_balance_drops_the_approval_and_emits_transfer() {
+        let mut e = setup();
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.token.mint(&e.alice, &U256::from(2));
+        let minter = e.env.get_account(0);
+        e.env.set_caller(e.alice);
+        e.token.approve(&Some(e.bob), &id);
+
+        e.env.set_caller(minter);
+        e.token.burn(&id);
+
+        assert_eq!(e.token.balance_of(&e.alice), U256::one());
+        assert_ne!(e.token.try_get_approved(&id), Ok(Some(e.bob)));
+        assert_eq!(
+            e.env.get_event(&e.token, -1),
+            Ok(Transfer {
+                from: Some(e.alice),
+                to: None,
+                token_id: id
+            })
+        );
+    }
+
+    #[test]
+    fn ownership_can_be_transferred_and_renounced() {
+        let mut e = setup();
+
+        e.token.transfer_ownership(&e.alice);
+        assert_eq!(e.token.owner(), e.alice);
+
+        e.env.set_caller(e.alice);
+        e.token.renounce_ownership();
+        assert_eq!(e.token.try_owner(), Err(AccessError::OwnerNotSet.into()));
+    }
+
+    #[test]
+    fn safe_transfer_reports_the_operator_to_the_receiver() {
+        let mut e = setup();
+        let receiver = Erc721Receiver::deploy(&e.env, NoArgs);
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.env.set_caller(e.alice);
+        e.token.approve(&Some(e.bob), &id);
+
+        e.env.set_caller(e.bob);
+        e.token
+            .safe_transfer_from(&e.alice, &receiver.address(), &id);
+
+        assert_eq!(
+            e.env.get_event(&receiver, -1),
+            Ok(Received {
+                operator: Some(e.bob),
+                from: Some(e.alice),
+                token_id: id,
+                data: None
+            })
+        );
+    }
+
+    /// A receiver that refuses every token.
+    #[odra::module]
+    pub struct RejectingReceiver;
+
+    #[odra::module]
+    impl RejectingReceiver {
+        pub fn on_erc721_received(
+            &mut self,
+            operator: &Address,
+            from: &Address,
+            token_id: &U256,
+            data: &Option<Bytes>
+        ) -> bool {
+            let _ = (operator, from, token_id, data);
+            false
+        }
+    }
+
+    #[test]
+    fn safe_transfer_to_a_refusing_receiver_fails() {
+        let mut e = setup();
+        let receiver = RejectingReceiver::deploy(&e.env, NoArgs);
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.env.set_caller(e.alice);
+
+        assert_eq!(
+            e.token
+                .try_safe_transfer_from(&e.alice, &receiver.address(), &id),
+            Err(TransferFailed.into())
+        );
+        assert_eq!(e.token.owner_of(&id), e.alice);
+    }
+
+    /// A token contract whose `owner_of` returns a fixed address, to ask the receiver directly.
+    #[odra::module]
+    pub struct FixedOwnerToken {
+        owner: Var<Address>
+    }
+
+    #[odra::module]
+    impl FixedOwnerToken {
+        pub fn init(&mut self, owner: Address) {
+            self.owner.set(owner);
+        }
+
+        pub fn owner_of(&self, token_id: &U256) -> Address {
+            let _ = token_id;
+            self.owner.get().unwrap()
+        }
+
+        pub fn notify(&mut self, receiver: Address, token_id: U256) -> bool {
+            let caller = self.env().caller();
+            Erc721ReceiverContractRef::new(self.env(), receiver)
+                .on_erc721_received(&caller, &caller, &token_id, &None)
+        }
+    }
+
+    #[test]
+    fn receiver_accepts_only_tokens_it_owns() {
+        let e = setup();
+        let receiver = Erc721Receiver::deploy(&e.env, NoArgs);
+
+        let mut owned = FixedOwnerToken::deploy(
+            &e.env,
+            FixedOwnerTokenInitArgs {
+                owner: receiver.address()
+            }
+        );
+        assert!(owned.notify(receiver.address(), U256::one()));
+
+        let mut not_owned =
+            FixedOwnerToken::deploy(&e.env, FixedOwnerTokenInitArgs { owner: e.alice });
+        assert!(!not_owned.notify(receiver.address(), U256::one()));
+    }
+
+    /// The metadata extension composed without calling `init`.
+    #[odra::module]
+    pub struct BareMetadata {
+        metadata: SubModule<Erc721MetadataExtension>
+    }
+
+    #[odra::module]
+    impl BareMetadata {
+        pub fn name(&self) -> String {
+            self.metadata.name()
+        }
+
+        pub fn symbol(&self) -> String {
+            self.metadata.symbol()
+        }
+
+        pub fn base_uri(&self) -> String {
+            self.metadata.base_uri()
+        }
+    }
+
+    #[test]
+    fn metadata_not_set_reverts_with_its_own_error() {
+        let env = odra_test::env();
+        let metadata = BareMetadata::deploy(&env, NoArgs);
+
+        assert_eq!(metadata.try_name(), Err(MetadataError::NameNotSet.into()));
+        assert_eq!(
+            metadata.try_symbol(),
+            Err(MetadataError::SymbolNotSet.into())
+        );
+        assert_eq!(
+            metadata.try_base_uri(),
+            Err(MetadataError::BaseUriNotSet.into())
+        );
     }
 }
