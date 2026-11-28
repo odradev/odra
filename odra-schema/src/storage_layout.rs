@@ -755,6 +755,16 @@ mod tests {
                     2,
                     <List<U256> as SchemaStorageLayout>::storage_kind()
                 ),
+                StorageField::new(
+                    "nonce",
+                    3,
+                    <Sequence<u32> as SchemaStorageLayout>::storage_kind()
+                ),
+                StorageField::new(
+                    "notes",
+                    4,
+                    dictionary::<String, u8>("notes", KeyEncoding::Utf8)
+                ),
             ]
         };
         StorageKind::Module {
@@ -822,6 +832,8 @@ mod tests {
                 "accounts.owner [Key] Key Value",
                 "accounts.history [Key, U32] U256 ListItem",
                 "accounts.history.len [Key] U32 ListLength",
+                "accounts.nonce [Key] U32 Sequence",
+                r#"accounts.notes [Key, String] U8 Dictionary { name: "notes" }"#,
                 // No `scores.len`: the list is the value of a mapping.
                 "scores [U8, U32] U32 ListItem",
             ]

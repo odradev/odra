@@ -1996,3 +1996,33 @@ change = """
 impl NamedCLTyped for U512 {
     fn ty() -> NamedCLType {
         NamedCLType::U256"""
+
+[[mutations]]
+name = "sl_readable_sequence_keys_dropped"
+file = "src/storage_layout.rs"
+pattern = "push(path.to_string(), keys.to_vec(), ty, FieldStorage::Sequence)"
+change = "push(path.to_string(), vec![], ty, FieldStorage::Sequence)"
+
+[[mutations]]
+name = "sl_readable_dictionary_outer_keys_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            with_key(key),
+            value,
+            FieldStorage::Dictionary"""
+change = """
+            vec![key.clone()],
+            value,
+            FieldStorage::Dictionary"""
+
+[[mutations]]
+name = "cargo_json_order_not_preserved"
+file = "Cargo.toml"
+pattern = 'features = ["std", "preserve_order"], optional = true'
+change = 'features = ["std"], optional = true'
+
+[[mutations]]
+name = "dc_list_items_as_strings"
+file = "src/codec/decoder.rs"
+pattern = "                .map(|item| json_value(inner, item))"
+change = "                .map(Value::String)"

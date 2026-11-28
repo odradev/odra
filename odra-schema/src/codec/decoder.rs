@@ -476,13 +476,19 @@ mod tests {
         );
 
         let list = text(NamedCLType::List(b(custom("Point"))), &points);
+        // The members keep the order of the struct, they are not sorted.
         assert_eq!(
             list,
-            serde_json::to_string_pretty(&json!([
-                { "x": "1", "label": "a" },
-                { "x": "2", "label": "b" }
-            ]))
-            .unwrap()
+            r#"[
+  {
+    "x": "1",
+    "label": "a"
+  },
+  {
+    "x": "2",
+    "label": "b"
+  }
+]"#
         );
     }
 
