@@ -427,3 +427,40 @@ pub fn contracts_container_with<T: HasIdent>(
     data.add_contract::<T>(address, package_name).unwrap();
     DeployedContractsContainer::with_data(data, MockContractStorage)
 }
+
+/// Set in a child started by [`stdout_of`] to the name of the test it runs.
+const STDOUT_CHILD: &str = "__ODRA_CLI_STDOUT_CHILD";
+
+/// What `print` writes to stdout, for tests of `pretty_print` and the commands' output.
+///
+/// The commands print with `println!`, which the test harness captures where a test cannot read
+/// it. So the test runs again in a child process, alone and with `--nocapture`: there `print`
+/// runs and this returns `None`, so the test passes; in the parent this returns the child's
+/// stdout. Call it with `module_path!()` and the name of the calling test:
+///
+/// ```ignore
+/// let Some(out) = stdout_of(module_path!(), "my_test", || report.pretty_print()) else {
+///     return;
+/// };
+/// ```
+pub fn stdout_of(module: &str, test: &str, print: impl FnOnce()) -> Option<String> {
+    let module = module.split_once("::").map(|(_, rest)| rest).unwrap_or("");
+    let name = format!("{module}::{test}");
+    if std::env::var(STDOUT_CHILD).as_deref() == Ok(name.as_str()) {
+        print();
+        return None;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name.as_str(), "--exact", "--nocapture", "--test-threads=1"])
+        .env(STDOUT_CHILD, &name)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "the child running {name} failed or did not find it:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(stdout)
+}

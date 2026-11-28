@@ -259,3 +259,100 @@ pub fn read_arg<T: ToOwned<Owned = T> + Any + Clone + Send + Sync + 'static>(
 ) -> Option<T> {
     matches.get_one::<T>(arg.name()).map(ToOwned::to_owned)
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::Command;
+
+    use super::*;
+    use crate::cmd::MainCmd;
+
+    #[test]
+    fn enum_arg_shows_its_variants_and_help() {
+        let arg: clap::Arg = CommandArg::new("status", "The new status", NamedCLType::U8)
+            .with_enum_variants(vec![("Active".to_string(), 0), ("Paused".to_string(), 1)])
+            .into();
+        let value_names = arg.get_value_names().unwrap();
+        assert_eq!(value_names[0].as_str(), "Active|Paused");
+        assert_eq!(arg.get_help().unwrap().to_string(), "The new status");
+    }
+
+    fn main_cmd() -> MainCmd {
+        MainCmd::default().subcommand(Command::new("status"))
+    }
+
+    #[test]
+    fn global_flags_are_accepted_after_the_subcommand() {
+        let (_, args, _) = main_cmd()
+            .try_get_matches_from(
+                ["odra-cli", "status", "--state-root-hash", "ab", "--json"]
+                    .map(String::from)
+                    .to_vec()
+            )
+            .unwrap();
+        assert_eq!(
+            args.get_one::<String>(ARG_STATE_ROOT_HASH)
+                .map(String::as_str),
+            Some("ab")
+        );
+        assert!(args.get_flag(ARG_JSON));
+    }
+
+    #[test]
+    fn contracts_file_has_a_short_flag() {
+        let (_, _, path) = main_cmd()
+            .try_get_matches_from(
+                ["odra-cli", "-c", "a.toml", "status"]
+                    .map(String::from)
+                    .to_vec()
+            )
+            .unwrap();
+        assert_eq!(path, Some(std::path::PathBuf::from("a.toml")));
+    }
+
+    #[test]
+    fn number_of_events_is_between_1_and_49() {
+        let parse = |n: &str| {
+            Command::new("events")
+                .arg(Arg::EventsNumber)
+                .try_get_matches_from(["events", "--number", n])
+        };
+        assert_eq!(
+            parse("1").unwrap().get_one::<u32>(ARG_NUMBER).copied(),
+            Some(1)
+        );
+        assert_eq!(
+            parse("49").unwrap().get_one::<u32>(ARG_NUMBER).copied(),
+            Some(49)
+        );
+        assert_eq!(
+            parse("0").unwrap_err().kind(),
+            clap::error::ErrorKind::ValueValidation
+        );
+    }
+
+    #[test]
+    fn print_events_is_a_short_flag() {
+        let cmd = || Command::new("call").arg(Arg::PrintEvents);
+        assert!(cmd()
+            .try_get_matches_from(["call", "-p"])
+            .unwrap()
+            .get_flag(ARG_PRINT_EVENTS));
+        assert!(!cmd()
+            .try_get_matches_from(["call"])
+            .unwrap()
+            .get_flag(ARG_PRINT_EVENTS));
+    }
+
+    #[test]
+    fn deploy_mode_defaults_to_default() {
+        let matches = Command::new("deploy")
+            .arg(Arg::DeployMode)
+            .try_get_matches_from(["deploy"])
+            .unwrap();
+        assert_eq!(
+            read_arg::<String>(&matches, Arg::DeployMode).as_deref(),
+            Some("default")
+        );
+    }
+}

@@ -1,0 +1,358 @@
+[mewtwo]
+build-command = "cargo build -p odra-cli --lib"
+test-all-command = "cargo test -p odra-cli --lib --test offline_commands"
+test-one-command = "cargo test -p odra-cli --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "parser_cl_other_error_generic"
+file = "src/parser.rs"
+pattern = "Error::raw(ErrorKind::InvalidValue, msg).with_cmd(cmd)"
+change = "make_parse_error(cmd, arg, value, &self.ty)"
+
+[[mutations]]
+name = "parser_cl_type_any"
+file = "src/parser.rs"
+pattern = "let cl_type = odra_schema::codec::named_cl_type_to_cl_type(&self.ty);"
+change = "let cl_type = CLType::Any;"
+
+[[mutations]]
+name = "parser_gas_min_inclusive"
+file = "src/parser.rs"
+pattern = "if parsed_value < U512::from(2_500_000_000u64) {"
+change = "if parsed_value <= U512::from(2_500_000_000u64) {"
+
+[[mutations]]
+name = "parser_gas_min_lowered"
+file = "src/parser.rs"
+pattern = "if parsed_value < U512::from(2_500_000_000u64) {"
+change = "if parsed_value < U512::from(2_000_000_000u64) {"
+
+[[mutations]]
+name = "parser_gas_error_kind"
+file = "src/parser.rs"
+pattern = """
+            Err(Error::raw(
+                ErrorKind::ValueValidation,"""
+change = """
+            Err(Error::raw(
+                ErrorKind::InvalidValue,"""
+
+[[mutations]]
+name = "parser_cspr_motes_shortcut_dropped"
+file = "src/parser.rs"
+pattern = """
+    if let Ok(motes) = value.parse::<u64>() {
+        return Ok(U512::from(motes));
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "parser_cspr_no_trim"
+file = "src/parser.rs"
+pattern = "let value = value.trim().to_lowercase();"
+change = "let value = value.to_lowercase();"
+
+[[mutations]]
+name = "parser_cspr_no_lowercase"
+file = "src/parser.rs"
+pattern = "let value = value.trim().to_lowercase();"
+change = "let value = value.trim().to_string();"
+
+[[mutations]]
+name = "parser_cspr_suffix_inner_trim"
+file = "src/parser.rs"
+pattern = 'let value = value.strip_suffix("cspr").unwrap_or(&value).trim();'
+change = 'let value = value.strip_suffix("cspr").unwrap_or(&value);'
+
+[[mutations]]
+name = "parser_cspr_parts_limit"
+file = "src/parser.rs"
+pattern = "if parts.len() > 2 {"
+change = "if parts.len() > 3 {"
+
+[[mutations]]
+name = "parser_cspr_integer_scale"
+file = "src/parser.rs"
+pattern = ".map(|v| v * 1_000_000_000)"
+change = ".map(|v| v * 100_000_000)"
+
+[[mutations]]
+name = "parser_cspr_frac_len_inclusive"
+file = "src/parser.rs"
+pattern = "if fractional_part_str.len() > 9 {"
+change = "if fractional_part_str.len() >= 9 {"
+
+[[mutations]]
+name = "parser_cspr_frac_scale"
+file = "src/parser.rs"
+pattern = "U512::from(10).pow(U512::from(9 - fractional_part_str.len()))"
+change = "U512::from(10).pow(U512::from(fractional_part_str.len()))"
+
+[[mutations]]
+name = "parser_cspr_frac_dropped"
+file = "src/parser.rs"
+pattern = "Ok(integer_part + fractional_part)"
+change = "Ok(integer_part)"
+
+[[mutations]]
+name = "parser_enum_discriminant_zero"
+file = "src/parser.rs"
+pattern = ".map(|(_, d)| *d)"
+change = ".map(|(_, _d)| 0u16)"
+
+[[mutations]]
+name = "parser_enum_cltype"
+file = "src/parser.rs"
+pattern = """
+            CLType::U8,
+            vec![discriminant as u8]"""
+change = """
+            CLType::U32,
+            vec![discriminant as u8]"""
+
+[[mutations]]
+name = "parser_enum_err_no_variants"
+file = "src/parser.rs"
+pattern = "types::format_variant_list(&self.variants)"
+change = "String::new()"
+
+[[mutations]]
+name = "parser_enum_err_kind"
+file = "src/parser.rs"
+pattern = """
+                Error::raw(
+                    ErrorKind::InvalidValue,
+                    format!(
+                        "Unknown variant"""
+change = """
+                Error::raw(
+                    ErrorKind::ValueValidation,
+                    format!(
+                        "Unknown variant"""
+
+[[mutations]]
+name = "parser_arg_long_fallback"
+file = "src/parser.rs"
+pattern = 'unwrap_or("unknown")'
+change = 'unwrap_or("")'
+
+[[mutations]]
+name = "parser_parse_error_no_hint"
+file = "src/parser.rs"
+pattern = """
+        odra_schema::codec::format_type_hint(ty),
+"""
+change = """
+        "",
+"""
+
+[[mutations]]
+name = "parser_parse_error_no_value"
+file = "src/parser.rs"
+pattern = """
+        get_arg_long(arg),
+        value,
+        odra_schema"""
+change = """
+        get_arg_long(arg),
+        "",
+        odra_schema"""
+
+[[mutations]]
+name = "motes_fraction_unpadded"
+file = "src/parser.rs"
+pattern = 'format!("{fractional_part:09}")'
+change = 'format!("{fractional_part}")'
+
+[[mutations]]
+name = "motes_zero_fraction_check"
+file = "src/parser.rs"
+pattern = "if fractional_part == 0 {"
+change = "if false {"
+
+[[mutations]]
+name = "args_required_ignored"
+file = "src/cmd/args.rs"
+pattern = ".required(required)"
+change = ".required(false)"
+
+[[mutations]]
+name = "args_enum_parser_dropped"
+file = "src/cmd/args.rs"
+pattern = "base.value_parser(EnumCLParser::new(variants))"
+change = "base.value_parser(CLTypedParser::new(NamedCLType::U8))"
+
+[[mutations]]
+name = "args_enum_hint_dropped"
+file = "src/cmd/args.rs"
+pattern = """
+        let value_hint = if let Some(ref variants) = enum_variants {
+            types::format_variant_list(variants)"""
+change = """
+        let value_hint = if let Some(ref _variants) = enum_variants {
+            odra_schema::codec::format_type_hint(&ty)"""
+
+[[mutations]]
+name = "args_help_dropped"
+file = "src/cmd/args.rs"
+pattern = """
+            .required(required)
+            .help(description);"""
+change = """
+            .required(required)
+            .help("");"""
+
+[[mutations]]
+name = "args_list_not_append"
+file = "src/cmd/args.rs"
+pattern = "true => base.action(ArgAction::Append)"
+change = "true => base.action(ArgAction::Set)"
+
+[[mutations]]
+name = "args_split_name_separator"
+file = "src/cmd/args.rs"
+pattern = ".split('.')"
+change = ".split(',')"
+
+[[mutations]]
+name = "args_gas_name"
+file = "src/cmd/args.rs"
+pattern = "Arg::Gas => ARG_GAS,"
+change = "Arg::Gas => ARG_ATTACHED_VALUE,"
+
+[[mutations]]
+name = "args_gas_not_required"
+file = "src/cmd/args.rs"
+pattern = """
+        .long(ARG_GAS)
+        .required(true)"""
+change = """
+        .long(ARG_GAS)
+        .required(false)"""
+
+[[mutations]]
+name = "args_state_root_not_global"
+file = "src/cmd/args.rs"
+pattern = """
+        .global(true)
+        .value_name("HEX")"""
+change = """
+        .global(false)
+        .value_name("HEX")"""
+
+[[mutations]]
+name = "args_contracts_short"
+file = "src/cmd/args.rs"
+pattern = ".short('c')"
+change = ".short('C')"
+
+[[mutations]]
+name = "args_number_default"
+file = "src/cmd/args.rs"
+pattern = '.default_value("10")'
+change = '.default_value("5")'
+
+[[mutations]]
+name = "args_number_lower_bound"
+file = "src/cmd/args.rs"
+pattern = "range(1..50)"
+change = "range(0..50)"
+
+[[mutations]]
+name = "args_print_events_short"
+file = "src/cmd/args.rs"
+pattern = ".short('p')"
+change = ".short('P')"
+
+[[mutations]]
+name = "args_print_events_flag"
+file = "src/cmd/args.rs"
+pattern = """
+        .help("Print events emitted by the contract")
+        .action(ArgAction::SetTrue)"""
+change = """
+        .help("Print events emitted by the contract")
+        .action(ArgAction::SetFalse)"""
+
+[[mutations]]
+name = "args_deploy_mode_default"
+file = "src/cmd/args.rs"
+pattern = '.default_value("default")'
+change = '.default_value("override")'
+
+[[mutations]]
+name = "args_deploy_mode_long"
+file = "src/cmd/args.rs"
+pattern = ".long(ARG_DEPLOY_MODE_LONG)"
+change = ".long(ARG_DEPLOY_MODE)"
+
+[[mutations]]
+name = "args_json_not_global"
+file = "src/cmd/args.rs"
+pattern = """
+        .global(true)
+        .action(ArgAction::SetTrue)"""
+change = """
+        .global(false)
+        .action(ArgAction::SetTrue)"""
+
+[[mutations]]
+name = "output_json_default_true"
+file = "src/output.rs"
+pattern = ".unwrap_or(false);"
+change = ".unwrap_or(true);"
+
+[[mutations]]
+name = "output_json_compact"
+file = "src/output.rs"
+pattern = "serde_json::to_string_pretty(value)?"
+change = "serde_json::to_string(value)?"
+
+[[mutations]]
+name = "output_json_prints_human"
+file = "src/cmd/mod.rs"
+pattern = "OutputFormat::Json => print_json(self),"
+change = "OutputFormat::Json => { self.pretty_print(); Ok(()) }"
+
+[[mutations]]
+name = "output_human_prints_json"
+file = "src/cmd/mod.rs"
+pattern = """
+            OutputFormat::Human => {
+                self.pretty_print();"""
+change = """
+            OutputFormat::Human => {
+                print_json(self)?;"""
+
+[[mutations]]
+name = "output_run_does_not_print"
+file = "src/cmd/mod.rs"
+pattern = """
+        result.print(OutputFormat::from_args(args))?;
+"""
+change = ""
+
+[[mutations]]
+name = "custom_types_schema_types_dropped"
+file = "src/custom_types.rs"
+pattern = """
+        self.set.extend(T::schema_types().into_iter().flatten());
+"""
+change = ""
+
+[[mutations]]
+name = "custom_types_event_types_dropped"
+file = "src/custom_types.rs"
+pattern = """
+        self.set
+            .extend(<T as SchemaEvents>::custom_types().into_iter().flatten());
+"""
+change = ""
+skip = "equivalent for every macro-generated module: odra-macros ast/schema/custom_types.rs chains SchemaEvents::custom_types() into schema_types(), so the second extend adds nothing. It differs only for a hand-written SchemaCustomTypes impl that leaves the event types out"
+
+[[mutations]]
+name = "types_variant_list_separator"
+file = "src/types/mod.rs"
+pattern = '.join("|")'
+change = '.join(",")'
