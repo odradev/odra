@@ -1,0 +1,594 @@
+[mewtwo]
+build-command = "cargo build -p odra-build --lib"
+test-all-command = "cargo test -p odra-build --lib"
+test-one-command = "cargo test -p odra-build --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "sel_protocol_no_trim"
+file = "src/lib.rs"
+pattern = ".and_then(|protocol| protocol.trim().parse::<u32>().ok())"
+change = ".and_then(|protocol| protocol.parse::<u32>().ok())"
+
+[[mutations]]
+name = "sel_protocol_ge_to_gt"
+file = "src/lib.rs"
+pattern = ".is_some_and(|protocol| protocol >= PER_CRATE_PROTOCOL);"
+change = ".is_some_and(|protocol| protocol > PER_CRATE_PROTOCOL);"
+
+[[mutations]]
+name = "sel_plain_watch_dropped"
+file = "src/lib.rs"
+pattern = """
+        if !per_crate {
+            watched.push("ODRA_MODULE".to_string());
+"""
+change = """
+        if !per_crate {
+"""
+
+[[mutations]]
+name = "sel_plain_own_false"
+file = "src/lib.rs"
+pattern = """
+                cfg: env("ODRA_MODULE").unwrap_or_default(),
+                watched,
+                own: true
+"""
+change = """
+                cfg: env("ODRA_MODULE").unwrap_or_default(),
+                watched,
+                own: false
+"""
+
+[[mutations]]
+name = "sel_crate_name_package_first"
+file = "src/lib.rs"
+pattern = """let crate_name = lib.unwrap_or(package).replace('-', "_");"""
+change = """let crate_name = package.replace('-', "_");"""
+
+[[mutations]]
+name = "sel_crate_name_no_dash_replace"
+file = "src/lib.rs"
+pattern = """let crate_name = lib.unwrap_or(package).replace('-', "_");"""
+change = "let crate_name = lib.unwrap_or(package).to_string();"
+
+[[mutations]]
+name = "sel_package_variable_always_pushed"
+file = "src/lib.rs"
+pattern = "if !variables.contains(&package_variable) {"
+change = "if true {"
+
+[[mutations]]
+name = "sel_package_variable_never_pushed"
+file = "src/lib.rs"
+pattern = "if !variables.contains(&package_variable) {"
+change = "if false {"
+
+[[mutations]]
+name = "sel_empty_module_accepted"
+file = "src/lib.rs"
+pattern = ".find(|module| !module.is_empty());"
+change = ".next();"
+
+[[mutations]]
+name = "sel_watched_not_extended"
+file = "src/lib.rs"
+pattern = """
+        watched.extend(variables);
+"""
+change = """
+        let _ = variables;
+"""
+
+[[mutations]]
+name = "sel_cfg_not_file_name"
+file = "src/lib.rs"
+pattern = 'cfg: format!("{}::{}", crate_name, module_file_name(&module)),'
+change = 'cfg: format!("{}::{}", crate_name, module),'
+
+[[mutations]]
+name = "sel_other_own_true"
+file = "src/lib.rs"
+pattern = """
+                cfg: OTHER_CRATE_MODULE.to_string(),
+                watched,
+                own: false
+"""
+change = """
+                cfg: OTHER_CRATE_MODULE.to_string(),
+                watched,
+                own: true
+"""
+
+[[mutations]]
+name = "own_module_ignores_empty"
+file = "src/lib.rs"
+pattern = "(self.own && !self.cfg.is_empty()).then_some(self.cfg.as_str())"
+change = "self.own.then_some(self.cfg.as_str())"
+
+[[mutations]]
+name = "crate_module_env_no_replace"
+file = "src/lib.rs"
+pattern = """format!("ODRA_MODULE__{}", crate_name.replace('-', "_"))"""
+change = 'format!("ODRA_MODULE__{}", crate_name)'
+
+[[mutations]]
+name = "lib_name_no_take_while"
+file = "src/lib.rs"
+pattern = """
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.strip_prefix("name"))"""
+change = '        .filter_map(|line| line.strip_prefix("name"))'
+
+[[mutations]]
+name = "lib_name_no_comment_strip"
+file = "src/lib.rs"
+pattern = "let name = name.split('#').next().unwrap_or(name).trim();"
+change = "let name = name.trim();"
+
+[[mutations]]
+name = "lib_name_single_quote_kept"
+file = "src/lib.rs"
+pattern = '''name.trim_matches(|c| c == '"' || c == '\'').to_string()'''
+change = """name.trim_matches(|c| c == '"').to_string()"""
+
+[[mutations]]
+name = "lib_name_empty_accepted"
+file = "src/lib.rs"
+pattern = """
+        .find(|name| !name.is_empty())
+}"""
+change = """
+        .next()
+}"""
+
+[[mutations]]
+name = "snake_no_first_check"
+file = "src/lib.rs"
+pattern = """
+            if !is_first {
+                if let Some(next) = chars.peek() {"""
+change = """
+            if true {
+                if let Some(next) = chars.peek() {"""
+
+[[mutations]]
+name = "snake_underscore_before_any"
+file = "src/lib.rs"
+pattern = "                    if next.is_lowercase() {"
+change = "                    if true {"
+
+[[mutations]]
+name = "snake_no_lowercase"
+file = "src/lib.rs"
+pattern = "result.push(c.to_lowercase().next().unwrap());"
+change = "result.push(c);"
+
+[[mutations]]
+name = "minify_escape_ignored"
+file = "src/lib.rs"
+pattern = '''
+                '\\' => escaped = true,
+'''
+change = ""
+
+[[mutations]]
+name = "minify_escaped_not_reset"
+file = "src/lib.rs"
+pattern = """
+                _ if escaped => escaped = false,
+"""
+change = ""
+
+[[mutations]]
+name = "minify_drops_string_ws"
+file = "src/lib.rs"
+pattern = """
+        if in_string {
+            out.push(c);"""
+change = """
+        if in_string {
+            if !c.is_whitespace() { out.push(c); }"""
+
+[[mutations]]
+name = "fqns_no_trim_start"
+file = "src/lib.rs"
+pattern = """
+.filter_map(|rest| rest.trim_start().strip_prefix('='))
+        .map(|fqn|"""
+change = """
+.filter_map(|rest| rest.strip_prefix('='))
+        .map(|fqn|"""
+
+[[mutations]]
+name = "fqns_quotes_kept"
+file = "src/lib.rs"
+pattern = """.map(|fqn| fqn.trim().trim_matches('"'))"""
+change = ".map(|fqn| fqn.trim())"
+
+[[mutations]]
+name = "crates_no_dash_replace"
+file = "src/lib.rs"
+pattern = """.map(|first| first.replace('-', "_"))"""
+change = ".map(|first| first.to_string())"
+
+[[mutations]]
+name = "crates_no_filter"
+file = "src/lib.rs"
+pattern = """
+        .filter(|first| dependencies.contains(first))
+"""
+change = ""
+
+[[mutations]]
+name = "crates_no_dedup"
+file = "src/lib.rs"
+pattern = """
+    crates.dedup();
+"""
+change = ""
+
+[[mutations]]
+name = "crates_no_sort"
+file = "src/lib.rs"
+pattern = """
+    crates.sort();
+"""
+change = ""
+
+[[mutations]]
+name = "deps_no_comment_strip"
+file = "src/lib.rs"
+pattern = "let line = line.split('#').next().unwrap_or(line).trim();"
+change = "let line = line.trim();"
+
+[[mutations]]
+name = "deps_table_dep_not_pushed"
+file = "src/lib.rs"
+pattern = """
+                names.push(crate_name_of_key(name));
+"""
+change = ""
+
+[[mutations]]
+name = "deps_inline_optional_ignored"
+file = "src/lib.rs"
+pattern = """let optional = value.replace(' ', "").contains("optional=true")"""
+change = "let optional = false"
+
+[[mutations]]
+name = "deps_dotted_optional_ignored"
+file = "src/lib.rs"
+pattern = '|| (key.ends_with(".optional") && value == "true");'
+change = ";"
+
+[[mutations]]
+name = "deps_optional_not_retained"
+file = "src/lib.rs"
+pattern = """
+                    names.retain(|known| *known != name);
+"""
+change = ""
+
+[[mutations]]
+name = "deps_duplicate_pushed"
+file = "src/lib.rs"
+pattern = "} else if !names.contains(&name) {"
+change = "} else if true {"
+
+[[mutations]]
+name = "deps_table_optional_ignored"
+file = "src/lib.rs"
+pattern = 'Section::Dependency if key == "optional" && value == "true" => {'
+change = "Section::Dependency if false => {"
+
+[[mutations]]
+name = "deps_key_quotes_kept"
+file = "src/lib.rs"
+pattern = '''
+        .trim_matches(|c| c == '"' || c == '\'')
+        .replace('-', "_")'''
+change = """        .replace('-', "_")"""
+
+[[mutations]]
+name = "flags_backend_watch_dropped"
+file = "src/lib.rs"
+pattern = """
+    flags.push("cargo:rerun-if-env-changed=ODRA_BACKEND".to_string());
+"""
+change = ""
+
+[[mutations]]
+name = "build_check_cfg_module_dropped"
+file = "src/lib.rs"
+pattern = """
+    println!("cargo::rustc-check-cfg=cfg(odra_module, values(any()))");
+"""
+change = ""
+
+[[mutations]]
+name = "build_check_cfg_schema_dropped"
+file = "src/lib.rs"
+pattern = """
+    println!("cargo::rustc-check-cfg=cfg(odra_contract_schema)");
+"""
+change = ""
+
+[[mutations]]
+name = "build_check_cfg_backend_dropped"
+file = "src/lib.rs"
+pattern = """
+    println!("cargo::rustc-check-cfg=cfg(odra_backend, values(any()))");
+"""
+change = ""
+
+[[mutations]]
+name = "build_backend_env_ignored"
+file = "src/lib.rs"
+pattern = 'flags(&selection, std::env::var("ODRA_BACKEND").ok())'
+change = "flags(&selection, None)"
+
+[[mutations]]
+name = "build_schema_flags_dropped"
+file = "src/lib.rs"
+pattern = """
+    contract_schema_flags(selection.own_module())
+        .iter()
+        .for_each(|flag| println!("{}", flag));
+"""
+change = ""
+
+[[mutations]]
+name = "build_crates_flags_dropped"
+file = "src/lib.rs"
+pattern = """
+    contract_crates_flags()
+        .iter()
+        .for_each(|flag| println!("{}", flag));
+"""
+change = ""
+
+[[mutations]]
+name = "from_env_lib_ignored"
+file = "src/lib.rs"
+pattern = "Self::new(&package, lib.as_deref(), |name| std::env::var(name).ok())"
+change = "Self::new(&package, None, |name| std::env::var(name).ok())"
+
+[[mutations]]
+name = "from_env_wrong_manifest_file"
+file = "src/lib.rs"
+pattern = 'let lib = lib_name(Path::new(&manifest_dir).join("Cargo.toml").as_path());'
+change = "let lib = lib_name(Path::new(&manifest_dir));"
+
+[[mutations]]
+name = "contract_schema_wrong_dir"
+file = "src/lib.rs"
+pattern = "    write_schema_file(CONTRACT_SCHEMAS_DIR, &module, schema);"
+change = '    write_schema_file("resources", &module, schema);'
+
+[[mutations]]
+name = "legacy_schema_noop"
+file = "src/lib.rs"
+pattern = """
+    contract_schema(schema);
+}"""
+change = """
+    let _ = schema;
+}"""
+
+[[mutations]]
+name = "write_schema_not_pretty"
+file = "src/lib.rs"
+pattern = "let json = serde_json::to_string_pretty(&schema)"
+change = "let json = serde_json::to_string(&schema)"
+
+[[mutations]]
+name = "write_schema_no_create_dir"
+file = "src/lib.rs"
+pattern = """
+        std::fs::create_dir_all(path).expect("Failed to create resources directory");
+"""
+change = ""
+
+[[mutations]]
+name = "write_schema_raw_module_name"
+file = "src/lib.rs"
+pattern = "let filename = Path::new(path).join(schema_file_name(module));"
+change = 'let filename = Path::new(path).join(format!("{}_schema.json", module));'
+
+[[mutations]]
+name = "file_name_first_segment"
+file = "src/lib.rs"
+pattern = 'module.rsplit("::").next().unwrap_or(module)'
+change = 'module.split("::").next().unwrap_or(module)'
+
+[[mutations]]
+name = "find_schema_only_manifest_dir"
+file = "src/lib.rs"
+pattern = """
+    manifest_dir
+        .ancestors()
+        .map(|dir| dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))"""
+change = """
+    std::iter::once(manifest_dir)
+        .map(|dir| dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))"""
+
+[[mutations]]
+name = "find_schema_accepts_dir"
+file = "src/lib.rs"
+pattern = """
+        .map(|dir| dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))
+        .find(|path| path.is_file())"""
+change = """
+        .map(|dir| dir.join(CONTRACT_SCHEMAS_DIR).join(&file_name))
+        .find(|path| path.exists())"""
+
+[[mutations]]
+name = "schema_flags_any_arch"
+file = "src/lib.rs"
+pattern = 'if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {'
+change = "if false {"
+
+[[mutations]]
+name = "schema_flags_never"
+file = "src/lib.rs"
+pattern = 'if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {'
+change = "if true {"
+
+[[mutations]]
+name = "schema_found_rerun_dropped"
+file = "src/lib.rs"
+pattern = """
+        Ok(path) => {
+            flags.push(format!("cargo:rerun-if-changed={}", path.display()));
+"""
+change = """
+        Ok(path) => {
+"""
+
+[[mutations]]
+name = "schema_found_cfg_dropped"
+file = "src/lib.rs"
+pattern = """
+            flags.push("cargo:rustc-cfg=odra_contract_schema".to_string());
+"""
+change = ""
+
+[[mutations]]
+name = "schema_embed_original"
+file = "src/lib.rs"
+pattern = "                Ok(minified) => minified,"
+change = "                Ok(_) => path,"
+
+[[mutations]]
+name = "schema_minify_warning_dropped"
+file = "src/lib.rs"
+pattern = """
+                Err(err) => {
+                    flags.push(format!(
+                        "cargo:warning=Contract schema {} could not be minified ({}); embedding it as is.",
+                        path.display(),
+                        err
+                    ));
+                    path"""
+change = """
+                Err(_) => {
+                    path"""
+
+[[mutations]]
+name = "schema_env_dropped"
+file = "src/lib.rs"
+pattern = """
+            flags.push(format!(
+                "cargo:rustc-env=ODRA_CONTRACT_SCHEMA_PATH={}",
+                embedded.display()
+            ));
+"""
+change = """
+            let _ = embedded;
+"""
+
+[[mutations]]
+name = "schema_missing_rerun_dropped"
+file = "src/lib.rs"
+pattern = """
+            // Rerun once the schema gets generated.
+            flags.push(format!("cargo:rerun-if-changed={}", path.display()));
+"""
+change = ""
+
+[[mutations]]
+name = "schema_missing_warn_always"
+file = "src/lib.rs"
+pattern = "            if !odra_toml_lists_contract(Path::new(&manifest_dir), contract) {"
+change = "            if false {"
+
+[[mutations]]
+name = "schema_missing_warn_never"
+file = "src/lib.rs"
+pattern = "            if !odra_toml_lists_contract(Path::new(&manifest_dir), contract) {"
+change = "            if true {"
+
+[[mutations]]
+name = "schema_missing_warn_qualified_lookup"
+file = "src/lib.rs"
+pattern = """
+            let contract = module_file_name(module);
+"""
+change = """
+            let contract = module;
+"""
+
+[[mutations]]
+name = "minified_copy_no_validation"
+file = "src/lib.rs"
+pattern = """
+    serde_json::from_str::<serde_json::Value>(&content).map_err(|e| e.to_string())?;
+"""
+change = ""
+
+[[mutations]]
+name = "minified_copy_not_minified"
+file = "src/lib.rs"
+pattern = "std::fs::write(&copy, minify_json(&content))"
+change = "std::fs::write(&copy, &content)"
+
+[[mutations]]
+name = "odra_toml_only_dir"
+file = "src/lib.rs"
+pattern = """
+    dir.ancestors()
+        .map(|dir| dir.join("Odra.toml"))"""
+change = """
+    std::iter::once(dir)
+        .map(|dir| dir.join("Odra.toml"))"""
+
+[[mutations]]
+name = "crates_flags_rerun_dropped"
+file = "src/lib.rs"
+pattern = """
+        flags.push(format!("cargo:rerun-if-changed={}", path.display()));
+    }
+
+    let source"""
+change = """
+    }
+
+    let source"""
+
+[[mutations]]
+name = "crates_flags_always_written"
+file = "src/lib.rs"
+pattern = "if std::fs::read_to_string(&file).ok().as_deref() != Some(source.as_str()) {"
+change = "if true {"
+
+[[mutations]]
+name = "crates_flags_never_written"
+file = "src/lib.rs"
+pattern = "if std::fs::read_to_string(&file).ok().as_deref() != Some(source.as_str()) {"
+change = "if false {"
+
+[[mutations]]
+name = "crates_flags_write_warning_dropped"
+file = "src/lib.rs"
+pattern = """
+        if let Err(err) = std::fs::write(&file, source) {
+            flags.push(format!(
+                "cargo:warning={} could not be written: {}",
+                file.display(),
+                err
+            ));
+        }"""
+change = "        let _ = std::fs::write(&file, source);"
+
+[[mutations]]
+name = "crates_flags_no_manifest"
+file = "src/lib.rs"
+pattern = 'let manifest = std::fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap_or_default();'
+change = "let manifest = String::new();"
+
+[[mutations]]
+name = "flags_module_cfg_unquoted"
+file = "src/lib.rs"
+pattern = 'flags.push(format!("cargo:rustc-cfg=odra_module=\"{}\"", selection.cfg));'
+change = 'flags.push(format!("cargo:rustc-cfg=odra_module={}", selection.cfg));'

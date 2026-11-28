@@ -763,6 +763,362 @@ fqn = "Bare"
         assert_eq!(super::contract_crates_source(&[]).lines().count(), 1);
     }
 
+    /// The protocol value is read with surrounding whitespace trimmed.
+    #[test]
+    fn test_module_selection_protocol_trimmed() {
+        let env = [
+            ("ODRA_BUILD_PROTOCOL", " 2 "),
+            ("ODRA_MODULE", "other::Other"),
+            ("ODRA_MODULE__my_token", "Token")
+        ];
+        assert_eq!(selection("my-token", None, &env).cfg, "my_token::Token");
+    }
+
+    #[test]
+    fn test_lib_name_in_empty() {
+        assert_eq!(super::lib_name_in("[lib]\nname = \"\"\n"), None);
+    }
+
+    #[test]
+    fn test_to_snake_case() {
+        let snake = super::to_snake_case;
+        assert_eq!(snake("Erc20"), "erc20");
+        assert_eq!(snake("PartyContract"), "party_contract");
+        // A run of capitals is one word, split only before the last one when a lowercase follows.
+        assert_eq!(snake("ABCToken"), "abc_token");
+        assert_eq!(snake("NFT"), "nft");
+    }
+
+    #[test]
+    fn test_contract_crates_sorted_and_dashed() {
+        let manifest = "[dependencies]\nzeta = \"1\"\nodra-modules = \"2\"\nalpha = \"1\"\n";
+        let odra_toml =
+            "fqn = \"zeta::Z\"\nfqn = \"odra-modules::erc20::Erc20\"\nfqn = \"alpha::A\"\n";
+        assert_eq!(
+            super::contract_crates(odra_toml, manifest),
+            ["alpha", "odra_modules", "zeta"]
+        );
+    }
+
+    #[test]
+    fn test_dependency_names_comments_and_dotted_keys() {
+        let manifest = "[dependencies] # the runtime ones\nodra = \"2\"\nodra.features = [\"x\"]\n# other = \"1\"\n";
+        assert_eq!(super::dependency_names(manifest), ["odra"]);
+    }
+
+    /// The variable that makes [`child_entry`] run the code under test.
+    const CHILD_ENV: &str = "ODRA_BUILD_TEST_CHILD";
+
+    /// Runs in a child process started by [`run_child`]: the build script functions read the
+    /// process environment and the current directory, which tests running in parallel threads
+    /// must not share. Does nothing in a normal test run.
+    #[test]
+    fn child_entry() {
+        let Ok(what) = std::env::var(CHILD_ENV) else {
+            return;
+        };
+        match what.as_str() {
+            "build" => super::build(),
+            "contract_schema" => super::contract_schema(serde_json::json!({ "name": "Erc20" })),
+            "legacy_schema" => super::schema((), serde_json::json!({ "name": "Erc20" })),
+            other => panic!("unknown child task {other}")
+        }
+    }
+
+    /// Runs [`child_entry`] in a copy of this test binary with only `env` set, in `cwd`, and
+    /// returns the lines it printed that are meant for cargo.
+    fn run_child(what: &str, env: &[(&str, &str)], cwd: &std::path::Path) -> Vec<String> {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "test::child_entry", "--nocapture", "-q"])
+            .args(["--test-threads", "1"])
+            .env_clear()
+            .env(CHILD_ENV, what)
+            .envs(env.iter().copied())
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            output.status.success(),
+            "child failed: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("cargo"))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// A fresh, empty directory for one test.
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("odra-build-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const CHECK_CFG: [&str; 3] = [
+        "cargo::rustc-check-cfg=cfg(odra_module, values(any()))",
+        "cargo::rustc-check-cfg=cfg(odra_contract_schema)",
+        "cargo::rustc-check-cfg=cfg(odra_backend, values(any()))"
+    ];
+
+    /// A native build: no schema flags, and the contract crates file written, empty.
+    #[test]
+    fn test_build_native() {
+        let root = temp_dir("native");
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"my-token\"\n").unwrap();
+        let dir = root.to_str().unwrap();
+        let out_dir = out.to_str().unwrap();
+        let lines = run_child(
+            "build",
+            &[
+                ("CARGO_MANIFEST_DIR", dir),
+                ("CARGO_PKG_NAME", "my-token"),
+                ("OUT_DIR", out_dir),
+                ("ODRA_MODULE", "Erc20"),
+                ("ODRA_BACKEND", "casper")
+            ],
+            &root
+        );
+        let mut expected = CHECK_CFG.to_vec();
+        expected.extend([
+            "cargo:rerun-if-env-changed=ODRA_BUILD_PROTOCOL",
+            "cargo:rerun-if-env-changed=ODRA_MODULE",
+            "cargo:rustc-cfg=odra_module=\"Erc20\"",
+            "cargo:rerun-if-env-changed=ODRA_BACKEND",
+            "cargo:rustc-cfg=odra_backend=\"casper\""
+        ]);
+        assert_eq!(lines, expected);
+        assert_eq!(
+            std::fs::read_to_string(out.join(super::CONTRACT_CRATES_FILE)).unwrap(),
+            super::contract_crates_source(&[])
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A wasm build of a crate with a `[lib]` name and a schema: the schema is embedded
+    /// minified, and the dependency the `Odra.toml` lists a contract of is linked.
+    #[test]
+    fn test_build_wasm_with_schema() {
+        let root = temp_dir("wasm-schema");
+        let out = root.join("out");
+        let schemas = root.join(super::CONTRACT_SCHEMAS_DIR);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir_all(&schemas).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"my-token\"\n[lib]\nname = \"token_lib\"\n[dependencies]\nodra-modules = \"2\"\n"
+        )
+        .unwrap();
+        let odra_toml = root.join("Odra.toml");
+        std::fs::write(
+            &odra_toml,
+            "[[contracts]]\nfqn = \"token_lib::Token\"\n[[contracts]]\nfqn = \"odra_modules::erc20::Erc20\"\n"
+        )
+        .unwrap();
+        let schema = schemas.join("token_schema.json");
+        std::fs::write(&schema, "{\n  \"name\": \"Token\"\n}\n").unwrap();
+        let lines = run_child(
+            "build",
+            &[
+                ("CARGO_MANIFEST_DIR", root.to_str().unwrap()),
+                ("CARGO_PKG_NAME", "my-token"),
+                ("OUT_DIR", out.to_str().unwrap()),
+                ("CARGO_CFG_TARGET_ARCH", "wasm32"),
+                ("ODRA_BUILD_PROTOCOL", "2"),
+                ("ODRA_MODULE__token_lib", "Token")
+            ],
+            &root
+        );
+        let embedded = out.join("token_schema.json");
+        let mut expected: Vec<String> = CHECK_CFG.iter().map(|s| s.to_string()).collect();
+        expected.extend([
+            "cargo:rerun-if-env-changed=ODRA_BUILD_PROTOCOL".to_string(),
+            "cargo:rerun-if-env-changed=ODRA_MODULE__token_lib".to_string(),
+            "cargo:rerun-if-env-changed=ODRA_MODULE__my_token".to_string(),
+            "cargo:rustc-cfg=odra_module=\"token_lib::Token\"".to_string(),
+            "cargo:rerun-if-env-changed=ODRA_BACKEND".to_string(),
+            "cargo:rustc-cfg=odra_backend=\"\"".to_string(),
+            format!("cargo:rerun-if-changed={}", schema.display()),
+            "cargo:rustc-cfg=odra_contract_schema".to_string(),
+            format!(
+                "cargo:rustc-env=ODRA_CONTRACT_SCHEMA_PATH={}",
+                embedded.display()
+            ),
+            format!("cargo:rerun-if-changed={}", odra_toml.display())
+        ]);
+        assert_eq!(lines, expected);
+        assert_eq!(
+            std::fs::read_to_string(&embedded).unwrap(),
+            "{\"name\":\"Token\"}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(out.join(super::CONTRACT_CRATES_FILE))
+                .unwrap()
+                .lines()
+                .skip(1)
+                .collect::<Vec<_>>(),
+            ["extern crate odra_modules as _;"]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A schema that is not JSON is embedded as is, with a warning.
+    #[test]
+    fn test_build_wasm_invalid_schema() {
+        let root = temp_dir("wasm-invalid");
+        let out = root.join("out");
+        let schemas = root.join(super::CONTRACT_SCHEMAS_DIR);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir_all(&schemas).unwrap();
+        let schema = schemas.join("erc20_schema.json");
+        std::fs::write(&schema, "not json").unwrap();
+        let lines = run_child(
+            "build",
+            &[
+                ("CARGO_MANIFEST_DIR", root.to_str().unwrap()),
+                ("OUT_DIR", out.to_str().unwrap()),
+                ("CARGO_CFG_TARGET_ARCH", "wasm32"),
+                ("ODRA_MODULE", "Erc20")
+            ],
+            &root
+        );
+        let schema_lines = &lines[CHECK_CFG.len() + 5..];
+        assert_eq!(schema_lines.len(), 4, "{lines:?}");
+        assert_eq!(
+            schema_lines[0],
+            format!("cargo:rerun-if-changed={}", schema.display())
+        );
+        assert_eq!(schema_lines[1], "cargo:rustc-cfg=odra_contract_schema");
+        assert!(schema_lines[2].starts_with(&format!(
+            "cargo:warning=Contract schema {} could not be minified (",
+            schema.display()
+        )));
+        assert_eq!(
+            schema_lines[3],
+            format!(
+                "cargo:rustc-env=ODRA_CONTRACT_SCHEMA_PATH={}",
+                schema.display()
+            )
+        );
+        assert!(!out.join("erc20_schema.json").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A missing schema: rerun once it is written, and warn only in the crate whose
+    /// `Odra.toml` lists the contract.
+    #[test]
+    fn test_build_wasm_missing_schema() {
+        let root = temp_dir("wasm-missing");
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let env = |module| {
+            [
+                ("CARGO_MANIFEST_DIR", root.to_str().unwrap().to_string()),
+                ("OUT_DIR", out.to_str().unwrap().to_string()),
+                ("CARGO_CFG_TARGET_ARCH", "wasm32".to_string()),
+                ("ODRA_MODULE", module)
+            ]
+        };
+        let run = |module: &str| {
+            let env = env(module.to_string());
+            let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            run_child("build", &env, &root)[CHECK_CFG.len() + 5..].to_vec()
+        };
+        let path = root
+            .join(super::CONTRACT_SCHEMAS_DIR)
+            .join("erc20_schema.json");
+        let rerun = format!("cargo:rerun-if-changed={}", path.display());
+
+        // No Odra.toml lists it: a dependency built with the same `ODRA_MODULE`.
+        assert_eq!(run("odra_modules::Erc20"), std::slice::from_ref(&rerun));
+
+        let odra_toml = root.join("Odra.toml");
+        std::fs::write(
+            &odra_toml,
+            "[[contracts]]\nfqn = \"odra_modules::erc20::Erc20\"\n"
+        )
+        .unwrap();
+        let odra_rerun = format!("cargo:rerun-if-changed={}", odra_toml.display());
+        assert_eq!(
+            run("odra_modules::Erc20"),
+            [
+                rerun,
+                format!(
+                    "cargo:warning=Contract schema for odra_modules::Erc20 not found at {}. The contract will be built without an embedded schema. Run `cargo odra schema -c erc20` to generate it.",
+                    path.display()
+                ),
+                odra_rerun
+            ]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The contract crates file is left alone when it already says the same, and a write
+    /// error is a warning.
+    #[test]
+    fn test_build_contract_crates_file() {
+        let root = temp_dir("crates-file");
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let file = out.join(super::CONTRACT_CRATES_FILE);
+        std::fs::write(&file, super::contract_crates_source(&[])).unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let env = |out_dir: &std::path::Path| {
+            run_child(
+                "build",
+                &[
+                    ("CARGO_MANIFEST_DIR", root.to_str().unwrap()),
+                    ("OUT_DIR", out_dir.to_str().unwrap())
+                ],
+                &root
+            )
+        };
+        env(&out);
+        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), old);
+
+        let missing = root.join("missing");
+        let lines = env(&missing);
+        let warning = lines.last().unwrap();
+        assert!(
+            warning.starts_with(&format!(
+                "cargo:warning={} could not be written: ",
+                missing.join(super::CONTRACT_CRATES_FILE).display()
+            )),
+            "{lines:?}"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// `contract_schema` (and the legacy `schema`) writes the pretty JSON under the snake
+    /// case struct name, creating the directory.
+    #[test]
+    fn test_contract_schema_writes_file() {
+        for task in ["contract_schema", "legacy_schema"] {
+            let root = temp_dir(task);
+            run_child(task, &[("ODRA_MODULE", "odra_modules::Erc20")], &root);
+            let file = root
+                .join(super::CONTRACT_SCHEMAS_DIR)
+                .join("erc20_schema.json");
+            assert_eq!(
+                std::fs::read_to_string(file).unwrap(),
+                "{\n  \"name\": \"Erc20\"\n}",
+                "{task}"
+            );
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
     #[test]
     fn test_schema_file_name() {
         let name = super::schema_file_name;
@@ -801,6 +1157,8 @@ fqn = "Bare"
             super::find_contract_schema(&member, "odra_modules::Erc20"),
             Ok(erc20)
         );
+        // A directory with the file name is not a schema.
+        std::fs::create_dir_all(schemas.join("cep18_schema.json")).unwrap();
         // Missing: the path the schema would be written to, in the crate being built.
         assert_eq!(
             super::find_contract_schema(&member, "odra_modules::Cep18"),
