@@ -156,6 +156,7 @@ mod tests {
     use crate::erc721_receiver::Erc721Receiver;
     use crate::erc721_receiver::Erc721ReceiverContractRef;
     use crate::erc721_token::errors::Error::TokenAlreadyExists;
+    use crate::test_utils::last_event_is;
     use odra::host::{Deployer, HostEnv, NoArgs};
     use odra::prelude::*;
     use odra::{
@@ -688,14 +689,15 @@ mod tests {
         assert_eq!(e.token.balance_of(&e.alice), U256::zero());
         assert_eq!(e.token.balance_of(&e.carol), U256::one());
         assert_eq!(e.token.get_approved(&id), None);
-        assert_eq!(
-            e.env.get_event(&e.token, -1),
-            Ok(Transfer {
+        assert!(last_event_is(
+            &e.env,
+            &e.token,
+            Transfer {
                 from: Some(e.alice),
                 to: Some(e.carol),
                 token_id: id
-            })
-        );
+            }
+        ));
 
         // The approval given by the previous owner is gone.
         e.env.set_caller(e.bob);
@@ -736,14 +738,15 @@ mod tests {
         e.env.set_caller(e.alice);
 
         e.token.approve(&Some(e.bob), &id);
-        assert_eq!(
-            e.env.get_event(&e.token, -1),
-            Ok(Approval {
+        assert!(last_event_is(
+            &e.env,
+            &e.token,
+            Approval {
                 owner: e.alice,
                 approved: Some(e.bob),
                 token_id: id
-            })
-        );
+            }
+        ));
 
         assert_eq!(
             e.token.try_approve(&Some(e.alice), &id),
@@ -763,14 +766,15 @@ mod tests {
         e.token.approve(&Some(e.carol), &id);
 
         assert_eq!(e.token.get_approved(&id), Some(e.carol));
-        assert_eq!(
-            e.env.get_event(&e.token, -1),
-            Ok(Approval {
+        assert!(last_event_is(
+            &e.env,
+            &e.token,
+            Approval {
                 owner: e.alice,
                 approved: Some(e.carol),
                 token_id: id
-            })
-        );
+            }
+        ));
     }
 
     #[test]
@@ -779,14 +783,15 @@ mod tests {
         e.env.set_caller(e.alice);
 
         e.token.set_approval_for_all(&e.bob, true);
-        assert_eq!(
-            e.env.get_event(&e.token, -1),
-            Ok(ApprovalForAll {
+        assert!(last_event_is(
+            &e.env,
+            &e.token,
+            ApprovalForAll {
                 owner: e.alice,
                 operator: e.bob,
                 approved: true
-            })
-        );
+            }
+        ));
 
         assert_eq!(
             e.token.try_set_approval_for_all(&e.alice, true),
@@ -820,14 +825,15 @@ mod tests {
 
         assert_eq!(e.token.balance_of(&e.alice), U256::one());
         assert_ne!(e.token.try_get_approved(&id), Ok(Some(e.bob)));
-        assert_eq!(
-            e.env.get_event(&e.token, -1),
-            Ok(Transfer {
+        assert!(last_event_is(
+            &e.env,
+            &e.token,
+            Transfer {
                 from: Some(e.alice),
                 to: None,
                 token_id: id
-            })
-        );
+            }
+        ));
     }
 
     #[test]
@@ -855,15 +861,16 @@ mod tests {
         e.token
             .safe_transfer_from(&e.alice, &receiver.address(), &id);
 
-        assert_eq!(
-            e.env.get_event(&receiver, -1),
-            Ok(Received {
+        assert!(last_event_is(
+            &e.env,
+            &receiver,
+            Received {
                 operator: Some(e.bob),
                 from: Some(e.alice),
                 token_id: id,
                 data: None
-            })
-        );
+            }
+        ));
     }
 
     /// A receiver that refuses every token.

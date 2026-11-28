@@ -217,6 +217,7 @@ mod tests {
         events::{Approval, Transfer},
         Erc20, Erc20HostRef, Erc20InitArgs
     };
+    use crate::test_utils::last_event_is;
     use odra::{
         casper_types::U256,
         host::{Deployer, HostEnv, NoArgs},
@@ -499,14 +500,15 @@ mod tests {
         erc20.burn(&alice, &100.into());
         assert_eq!(erc20.total_supply(), 50.into());
         assert_eq!(erc20.balance_of(&alice), U256::zero());
-        assert_eq!(
-            env.get_event(&erc20, -1),
-            Ok(Transfer {
+        assert!(last_event_is(
+            &env,
+            &erc20,
+            Transfer {
                 from: Some(alice),
                 to: None,
                 amount: 100.into()
-            })
-        );
+            }
+        ));
 
         assert_eq!(
             erc20.try_burn(&bob, &51.into()),

@@ -69,6 +69,7 @@ impl Pauseable {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::last_event_is;
     use odra::host::{Deployer, HostEnv, NoArgs};
 
     #[odra::module]
@@ -125,7 +126,7 @@ mod tests {
 
         contract.pause();
         assert!(contract.is_paused());
-        assert_eq!(env.get_event(&contract, -1), Ok(Paused { account }));
+        assert!(last_event_is(&env, &contract, Paused { account }));
         assert_eq!(contract.try_require_paused(), Ok(()));
         assert_eq!(
             contract.try_require_not_paused(),
@@ -135,7 +136,7 @@ mod tests {
 
         contract.unpause();
         assert!(!contract.is_paused());
-        assert_eq!(env.get_event(&contract, -1), Ok(Unpaused { account }));
+        assert!(last_event_is(&env, &contract, Unpaused { account }));
         assert_eq!(contract.try_unpause(), Err(Error::PausedRequired.into()));
         assert_eq!(env.events_count(&contract), 2);
     }

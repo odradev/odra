@@ -187,6 +187,7 @@ mod tests {
     use crate::erc1155_receiver::events::{BatchReceived, SingleReceived};
     use crate::erc1155_receiver::Erc1155Receiver;
     use crate::erc1155_token::Erc1155TokenHostRef;
+    use crate::test_utils::last_event_is;
     use crate::wrapped_native::WrappedNativeToken;
     use odra::host::{Deployer, HostEnv, NoArgs};
     use odra::prelude::*;
@@ -1150,26 +1151,28 @@ mod tests {
 
         env.token
             .safe_transfer_from(&env.alice, &receiver.address(), &one, &10.into(), &None);
-        assert_eq!(
-            env.env.get_event(&env.token, -1),
-            Ok(TransferSingle {
+        assert!(last_event_is(
+            &env.env,
+            &env.token,
+            TransferSingle {
                 operator: Some(env.bob),
                 from: Some(env.alice),
                 to: Some(receiver.address()),
                 id: one,
                 value: 10.into()
-            })
-        );
-        assert_eq!(
-            env.env.get_event(&receiver, -1),
-            Ok(SingleReceived {
+            }
+        ));
+        assert!(last_event_is(
+            &env.env,
+            &receiver,
+            SingleReceived {
                 operator: Some(env.bob),
                 from: Some(env.alice),
                 token_id: one,
                 amount: 10.into(),
                 data: None
-            })
-        );
+            }
+        ));
 
         env.token.safe_batch_transfer_from(
             &env.alice,
@@ -1178,16 +1181,17 @@ mod tests {
             vec![20.into()],
             &None
         );
-        assert_eq!(
-            env.env.get_event(&receiver, -1),
-            Ok(BatchReceived {
+        assert!(last_event_is(
+            &env.env,
+            &receiver,
+            BatchReceived {
                 operator: Some(env.bob),
                 from: Some(env.alice),
                 token_ids: vec![two],
                 amounts: vec![20.into()],
                 data: None
-            })
-        );
+            }
+        ));
     }
 
     /// A receiver that refuses every token.

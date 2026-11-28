@@ -1835,3 +1835,209 @@ name = "cep96_project_reads_icon"
 file = "src/cep96/storage.rs"
 pattern = "        self.env().get_named_value(KEY_CONTRACT_PROJECT_URI)"
 change = "        self.env().get_named_value(KEY_CONTRACT_ICON_URI)"
+
+[[mutations]]
+name = "wcspr_deposit_no_mint"
+file = "src/wrapped_native.rs"
+pattern = """
+        self.token.raw_mint(&caller, &amount);
+"""
+change = ""
+
+[[mutations]]
+name = "wcspr_deposit_no_event"
+file = "src/wrapped_native.rs"
+pattern = """
+        self.env().emit_event(Deposit {
+            account: caller,
+            value: amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "wcspr_withdraw_no_burn"
+file = "src/wrapped_native.rs"
+pattern = """
+        let caller = self.env().caller();
+
+        self.token.raw_burn(&caller, amount);
+        if caller.is_contract() {"""
+change = """
+        let caller = self.env().caller();
+
+        if caller.is_contract() {"""
+
+[[mutations]]
+name = "wcspr_withdraw_contract_as_account"
+file = "src/wrapped_native.rs"
+pattern = "        if caller.is_contract() {"
+change = "        if false {"
+
+[[mutations]]
+name = "wcspr_withdraw_account_as_contract"
+file = "src/wrapped_native.rs"
+pattern = "        if caller.is_contract() {"
+change = "        if true {"
+
+[[mutations]]
+name = "wcspr_withdraw_no_event"
+file = "src/wrapped_native.rs"
+pattern = """
+        } else {
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: caller,
+            value: *amount
+        });"""
+change = """
+        } else {
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }"""
+
+[[mutations]]
+name = "wcspr_withdraw_to_no_burn"
+file = "src/wrapped_native.rs"
+pattern = """
+        // Burn tokens from caller
+        self.token.raw_burn(&caller, amount);
+"""
+change = ""
+
+[[mutations]]
+name = "wcspr_withdraw_to_burns_recipient"
+file = "src/wrapped_native.rs"
+pattern = """
+        // Burn tokens from caller
+        self.token.raw_burn(&caller, amount);
+"""
+change = """
+        // Burn tokens from caller
+        self.token.raw_burn(recipient, amount);
+"""
+
+[[mutations]]
+name = "wcspr_withdraw_to_sends_to_caller"
+file = "src/wrapped_native.rs"
+pattern = "            self.env().transfer_tokens(recipient, &amount.to_u512());"
+change = "            self.env().transfer_tokens(&caller, &amount.to_u512());"
+
+[[mutations]]
+name = "wcspr_withdraw_to_contract_as_account"
+file = "src/wrapped_native.rs"
+pattern = "        if recipient.is_contract() {"
+change = "        if false {"
+
+[[mutations]]
+name = "wcspr_withdraw_to_contract_gets_caller"
+file = "src/wrapped_native.rs"
+pattern = "            CsprDepositContractRef::new(self.env(), *recipient)"
+change = "            CsprDepositContractRef::new(self.env(), caller)"
+
+[[mutations]]
+name = "wcspr_withdraw_to_no_event"
+file = "src/wrapped_native.rs"
+pattern = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: caller,
+            value: *amount
+        });"""
+change = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }"""
+
+[[mutations]]
+name = "wcspr_withdraw_to_event_account_recipient"
+file = "src/wrapped_native.rs"
+pattern = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: caller,"""
+change = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: *recipient,"""
+
+[[mutations]]
+name = "wcspr_approve_noop"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.approve(spender, amount)"
+change = "        let _ = (spender, amount);"
+
+[[mutations]]
+name = "wcspr_transfer_from_noop"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.transfer_from(owner, recipient, amount)"
+change = "        let _ = (owner, recipient, amount);"
+
+[[mutations]]
+name = "wcspr_transfer_noop"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.transfer(recipient, amount)"
+change = "        let _ = (recipient, amount);"
+
+[[mutations]]
+name = "wcspr_allowance_swapped"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.allowance(owner, spender)"
+change = "        self.token.allowance(spender, owner)"
+
+[[mutations]]
+name = "wcspr_cspr_deposit_event_value_zero"
+file = "src/wrapped_native.rs"
+pattern = "            value: self.env().attached_value()"
+change = "            value: U512::zero()"
+
+[[mutations]]
+name = "ac_revoke_emits_granted"
+file = "src/access/access_control.rs"
+pattern = """
+            self.roles.set(&(*role, *address), false);
+            self.env().emit_event(RoleRevoked {"""
+change = """
+            self.roles.set(&(*role, *address), false);
+            self.env().emit_event(RoleGranted {"""
+
+[[mutations]]
+name = "pause_unpause_emits_paused"
+file = "src/security/pauseable.rs"
+pattern = """
+        self.env().emit_event(Unpaused {
+            account: self.env().caller()"""
+change = """
+        self.env().emit_event(Paused {
+            account: self.env().caller()"""
+
+[[mutations]]
+name = "wcspr_withdraw_emits_deposit"
+file = "src/wrapped_native.rs"
+pattern = """
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {"""
+change = """
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }
+
+        self.env().emit_event(Deposit {"""
+
+[[mutations]]
+name = "erc721_transfer_event_from_to_swapped"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            from: Some(*from),
+            to: Some(*to),
+            token_id: *token_id"""
+change = """
+            from: Some(*to),
+            to: Some(*from),
+            token_id: *token_id"""

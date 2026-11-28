@@ -25,3 +25,24 @@ pub mod erc721_receiver;
 pub mod erc721_token;
 pub mod security;
 pub mod wrapped_native;
+
+#[cfg(test)]
+pub(crate) mod test_utils {
+    use odra::casper_types::bytesrepr::ToBytes;
+    use odra::host::HostEnv;
+    use odra::prelude::Addressable;
+
+    /// Whether the last event of `contract` is `event`. It compares the bytes, so unlike
+    /// `HostEnv::get_event` it also tells apart two events of the same shape, such as `Burn`
+    /// and `Withdrawal`: `get_event` does not check the event name.
+    pub fn last_event_is<T: ToBytes, R: Addressable>(
+        env: &HostEnv,
+        contract: &R,
+        event: T
+    ) -> bool {
+        let count = env.events_count(contract);
+        count > 0
+            && env.get_event_bytes(contract, count - 1).ok()
+                == Some(event.to_bytes().expect("event serializes").into())
+    }
+}

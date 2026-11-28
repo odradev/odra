@@ -153,6 +153,7 @@ impl AccessControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::last_event_is;
     use odra::host::{Deployer, HostEnv, NoArgs};
 
     const ROLE: Role = [1u8; 32];
@@ -225,25 +226,27 @@ mod tests {
 
         contract.grant_role(&ROLE, &user1);
         assert!(contract.has_role(&ROLE, &user1));
-        assert_eq!(
-            env.get_event(&contract, -1),
-            Ok(RoleGranted {
+        assert!(last_event_is(
+            &env,
+            &contract,
+            RoleGranted {
                 role: ROLE,
                 address: user1,
                 sender: admin
-            })
-        );
+            }
+        ));
 
         contract.revoke_role(&ROLE, &user1);
         assert!(!contract.has_role(&ROLE, &user1));
-        assert_eq!(
-            env.get_event(&contract, -1),
-            Ok(RoleRevoked {
+        assert!(last_event_is(
+            &env,
+            &contract,
+            RoleRevoked {
                 role: ROLE,
                 address: user1,
                 sender: admin
-            })
-        );
+            }
+        ));
     }
 
     #[test]
@@ -314,14 +317,15 @@ mod tests {
 
         contract.renounce_role(&ROLE, &user1);
         assert!(!contract.has_role(&ROLE, &user1));
-        assert_eq!(
-            env.get_event(&contract, -1),
-            Ok(RoleRevoked {
+        assert!(last_event_is(
+            &env,
+            &contract,
+            RoleRevoked {
                 role: ROLE,
                 address: user1,
                 sender: user1
-            })
-        );
+            }
+        ));
     }
 
     #[test]
@@ -330,14 +334,15 @@ mod tests {
 
         contract.set_admin_role(&ROLE, &OTHER_ADMIN_ROLE);
         assert_eq!(contract.get_role_admin(&ROLE), OTHER_ADMIN_ROLE);
-        assert_eq!(
-            env.get_event(&contract, -1),
-            Ok(RoleAdminChanged {
+        assert!(last_event_is(
+            &env,
+            &contract,
+            RoleAdminChanged {
                 role: ROLE,
                 previous_admin_role: DEFAULT_ADMIN_ROLE,
                 new_admin_role: OTHER_ADMIN_ROLE
-            })
-        );
+            }
+        ));
 
         // The default admin no longer controls the role, a holder of the new admin role does.
         assert_eq!(
@@ -352,13 +357,14 @@ mod tests {
         // The previous admin role is reported on the next change.
         env.set_caller(admin);
         contract.set_admin_role(&ROLE, &DEFAULT_ADMIN_ROLE);
-        assert_eq!(
-            env.get_event(&contract, -1),
-            Ok(RoleAdminChanged {
+        assert!(last_event_is(
+            &env,
+            &contract,
+            RoleAdminChanged {
                 role: ROLE,
                 previous_admin_role: OTHER_ADMIN_ROLE,
                 new_admin_role: DEFAULT_ADMIN_ROLE
-            })
-        );
+            }
+        ));
     }
 }
