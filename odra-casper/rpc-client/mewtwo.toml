@@ -1,0 +1,289 @@
+[mewtwo]
+build-command = "cargo build -p odra-casper-rpc-client --lib"
+test-all-command = "cargo test -p odra-casper-rpc-client --lib"
+test-one-command = "cargo test -p odra-casper-rpc-client --lib -- --exact TEST_NAME"
+timeout-seconds = 60
+
+[[mutations]]
+name = "utils_retry_one_attempt_more"
+file = "src/utils.rs"
+pattern = "for attempt in 1..RATE_LIMIT_ATTEMPTS {"
+change = "for attempt in 1..=RATE_LIMIT_ATTEMPTS {"
+
+[[mutations]]
+name = "utils_retry_delay_not_doubled"
+file = "src/utils.rs"
+pattern = "delay *= 2;"
+change = "delay *= 1;"
+
+[[mutations]]
+name = "utils_retry_no_sleep"
+file = "src/utils.rs"
+pattern = """
+tokio::time::sleep(delay).await;
+                delay"""
+change = "delay"
+
+[[mutations]]
+name = "utils_retry_base_delay"
+file = "src/utils.rs"
+pattern = "Duration::from_millis(200);"
+change = "Duration::from_millis(100);"
+
+[[mutations]]
+name = "utils_retry_attempts_constant"
+file = "src/utils.rs"
+pattern = "const RATE_LIMIT_ATTEMPTS: u32 = 5;"
+change = "const RATE_LIMIT_ATTEMPTS: u32 = 4;"
+
+[[mutations]]
+name = "utils_rate_limited_rpc_error_ignored"
+file = "src/utils.rs"
+pattern = '.is_some_and(|data| data.to_string().contains("throttled")),'
+change = '.is_some_and(|data| data.to_string().contains("throttled")) && false,'
+
+[[mutations]]
+name = "utils_rate_limited_any_rpc_error"
+file = "src/utils.rs"
+pattern = '.is_some_and(|data| data.to_string().contains("throttled")),'
+change = '.is_none_or(|data| data.to_string().contains("throttled")),'
+
+[[mutations]]
+name = "utils_rate_limited_other_true"
+file = "src/utils.rs"
+pattern = """
+            _ => false
+"""
+change = """
+            _ => true
+"""
+
+[[mutations]]
+name = "utils_cli_error_not_rate_limited"
+file = "src/utils.rs"
+pattern = "matches!(self, casper_client::cli::CliError::Core(e) if e.is_rate_limited())"
+change = "matches!(self, casper_client::cli::CliError::Core(e) if !e.is_rate_limited())"
+
+[[mutations]]
+name = "utils_env_variable_error_name"
+file = "src/utils.rs"
+pattern = "LivenetError::EnvVariableNotSet(name.to_string())"
+change = "LivenetError::EnvVariableNotSet(String::new())"
+
+[[mutations]]
+name = "utils_wasm_parent_dirs_not_searched"
+file = "src/utils.rs"
+pattern = "while current_dir != project_root {"
+change = "while false && current_dir != project_root {"
+
+[[mutations]]
+name = "utils_wasm_root_not_checked"
+file = "src/utils.rs"
+pattern = """
+    checked_paths.push(path.clone());
+    if path.exists() {"""
+change = """
+    checked_paths.push(path.clone());
+    if false {"""
+
+[[mutations]]
+name = "utils_wasm_extension_dropped"
+file = "src/utils.rs"
+pattern = """
+        .join(wasm_file_name)
+        .with_extension("wasm");"""
+change = "        .join(wasm_file_name);"
+
+[[mutations]]
+name = "utils_wasm_dir_dropped"
+file = "src/utils.rs"
+pattern = 'let contract_path = PathBuf::from("wasm")'
+change = 'let contract_path = PathBuf::from("")'
+
+[[mutations]]
+name = "log_from_str_warn_as_info"
+file = "src/log.rs"
+pattern = '"warn" => LogLevel::Warn,'
+change = '"warn" => LogLevel::Info,'
+
+[[mutations]]
+name = "log_from_str_not_lowercased"
+file = "src/log.rs"
+pattern = "match s.to_lowercase().as_str() {"
+change = "match s {"
+
+[[mutations]]
+name = "log_from_str_default_debug"
+file = "src/log.rs"
+pattern = "_ => LogLevel::Info // Default to info"
+change = "_ => LogLevel::Debug // Default to info"
+
+[[mutations]]
+name = "log_should_log_strict"
+file = "src/log.rs"
+pattern = "get_log_level() >= level"
+change = "get_log_level() > level"
+
+[[mutations]]
+name = "log_none_level_logs_errors"
+file = "src/log.rs"
+pattern = '"none" => LogLevel::None,'
+change = '"none" => LogLevel::Error,'
+
+[[mutations]]
+name = "error_message_execution_prefixed"
+file = "src/error.rs"
+pattern = "LivenetError::ExecutionError(error_message) => error_message.to_string(),"
+change = ""
+
+[[mutations]]
+name = "error_message_rpc_failure_changed"
+file = "src/error.rs"
+pattern = 'LivenetError::RpcCommunicationFailure => "Livenet communication error".to_string(),'
+change = "LivenetError::RpcCommunicationFailure => String::new(),"
+
+[[mutations]]
+name = "error_env_variable_message"
+file = "src/error.rs"
+pattern = '#[error("Environment variable {0} must be set. Have you setup your .env file?")]'
+change = '#[error("Environment variable must be set. Have you setup your .env file?")]'
+
+[[mutations]]
+name = "config_default_ttl"
+file = "src/casper_client/configuration.rs"
+pattern = "const DEFAULT_TTL: u32 = 5 * 60;"
+change = "const DEFAULT_TTL: u32 = 5 * 6;"
+
+[[mutations]]
+name = "config_default_gas_tolerance"
+file = "src/casper_client/configuration.rs"
+pattern = "const DEFAULT_GAS_TOLERANCE: u8 = 1;"
+change = "const DEFAULT_GAS_TOLERANCE: u8 = 2;"
+
+[[mutations]]
+name = "config_ttl_env_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = """
+        let ttl = get_optional_env_variable(ENV_TTL)
+            .and_then(|ttl| ttl.parse::<u32>().ok())
+            .unwrap_or(DEFAULT_TTL);"""
+change = "        let ttl = DEFAULT_TTL;"
+
+[[mutations]]
+name = "config_gas_tolerance_env_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = """
+        let gas_price_tolerance = get_optional_env_variable(ENV_GAS_PRICE_TOLERANCE)
+            .and_then(|ttl| ttl.parse::<u8>().ok())
+            .unwrap_or(DEFAULT_GAS_TOLERANCE);"""
+change = "        let gas_price_tolerance = DEFAULT_GAS_TOLERANCE;"
+
+[[mutations]]
+name = "config_chain_name_from_events_var"
+file = "src/casper_client/configuration.rs"
+pattern = "let chain_name = get_env_variable(ENV_CHAIN_NAME)?;"
+change = "let chain_name = get_env_variable(ENV_EVENTS_ADDRESS)?;"
+
+[[mutations]]
+name = "config_events_url_optional"
+file = "src/casper_client/configuration.rs"
+pattern = "let events_url = get_env_variable(ENV_EVENTS_ADDRESS)?;"
+change = "let events_url = get_optional_env_variable(ENV_EVENTS_ADDRESS).unwrap_or_default();"
+
+[[mutations]]
+name = "config_state_root_hash_not_trimmed"
+file = "src/casper_client/configuration.rs"
+pattern = "Digest::from_hex(hex.trim())"
+change = "Digest::from_hex(hex)"
+
+[[mutations]]
+name = "config_state_root_hash_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = "let state_root_hash = match get_optional_env_variable(ENV_STATE_ROOT_HASH) {"
+change = "let state_root_hash = match None::<String> {"
+
+[[mutations]]
+name = "config_state_root_hash_invalid_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = """
+                    "{ENV_STATE_ROOT_HASH} is not a valid state root hash: {e}"
+                ))
+            })?)"""
+change = """
+                    "{ENV_STATE_ROOT_HASH} is not a valid state root hash: {e}"
+                ))
+            }).ok()).flatten()"""
+
+[[mutations]]
+name = "config_cspr_cloud_token_dropped"
+file = "src/casper_client/configuration.rs"
+pattern = "cspr_cloud_auth_token: get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN),"
+change = "cspr_cloud_auth_token: None,"
+
+[[mutations]]
+name = "config_extra_keys_start_at_two"
+file = "src/casper_client/configuration.rs"
+pattern = "let mut i = 1;"
+change = "let mut i = 2;"
+
+[[mutations]]
+name = "config_extra_key_path_not_recorded"
+file = "src/casper_client/configuration.rs"
+pattern = "secret_key_paths.push(key_filename);"
+change = "drop(key_filename);"
+
+[[mutations]]
+name = "config_main_key_path_not_recorded"
+file = "src/casper_client/configuration.rs"
+pattern = "secret_key_paths.push(file_name);"
+change = "drop(file_name);"
+
+[[mutations]]
+name = "config_env_file_extension_dropped"
+file = "src/casper_client/configuration.rs"
+pattern = 'PathBuf::from(additional_env_file).with_extension("env");'
+change = "PathBuf::from(additional_env_file);"
+
+[[mutations]]
+name = "config_env_file_not_loaded"
+file = "src/casper_client/configuration.rs"
+pattern = "dotenvy::from_filename(filename).ok();"
+change = "drop(filename);"
+
+[[mutations]]
+name = "config_rpc_address_suffix"
+file = "src/casper_client/configuration.rs"
+pattern = 'format!("{}/rpc", self.node_address())'
+change = 'format!("{}rpc", self.node_address())'
+
+[[mutations]]
+name = "config_ttl_in_millis"
+file = "src/casper_client/configuration.rs"
+pattern = "TimeDiff::from_seconds(self.ttl)"
+change = "TimeDiff::from_millis(self.ttl as u64)"
+
+[[mutations]]
+name = "config_testnet_url_dropped"
+file = "src/casper_client/configuration.rs"
+pattern = '"casper-test" => Some('
+change = '"casper-testnet" => Some('
+
+[[mutations]]
+name = "config_mainnet_url_to_testnet"
+file = "src/casper_client/configuration.rs"
+pattern = '"casper" => Some(format!("https://cspr.live/transaction/{}", transaction_id)),'
+change = '"casper" => Some(format!("https://testnet.cspr.live/transaction/{}", transaction_id)),'
+
+[[mutations]]
+name = "config_unknown_chain_has_url"
+file = "src/casper_client/configuration.rs"
+pattern = """
+            _ => None
+        }
+    }
+}"""
+change = """
+            _ => Some(transaction_id.to_string())
+        }
+    }
+}"""

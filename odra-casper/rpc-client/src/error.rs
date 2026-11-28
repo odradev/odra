@@ -38,3 +38,28 @@ impl LivenetError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn execution_error_message_is_the_bare_node_message() {
+        let error = LivenetError::ExecutionError("User error: 1".to_string());
+        assert_eq!(error.error_message(), "User error: 1");
+        assert_eq!(error.to_string(), "Livenet execution error User error: 1");
+    }
+
+    #[test]
+    fn other_error_messages_are_their_display() {
+        assert_eq!(
+            LivenetError::RpcCommunicationFailure.error_message(),
+            "Livenet communication error"
+        );
+        assert_eq!(LivenetError::GasNotSet.error_message(), "Gas not set");
+        assert_eq!(
+            LivenetError::EnvVariableNotSet("ODRA_X".to_string()).error_message(),
+            "Environment variable ODRA_X must be set. Have you setup your .env file?"
+        );
+    }
+}
