@@ -373,3 +373,257 @@ fn every_readable_field_locates() {
         }
     }
 }
+
+/// The error of each part of the schema file that is missing or malformed.
+#[test]
+fn reports_an_invalid_schema_file() {
+    let message = |schema: &Value| StorageReader::from_json(schema).unwrap_err().to_string();
+    let schema = fixture("erc20_schema");
+
+    let mut version_text = schema.clone();
+    version_text["casper_contract_schema_version"] = json!("1");
+    assert_eq!(
+        message(&version_text),
+        "Invalid schema file: `casper_contract_schema_version` is not a number"
+    );
+
+    for (field, expected) in [
+        (
+            "contract_name",
+            "Invalid schema file: missing `contract_name`"
+        ),
+        ("storage", "Invalid schema file: missing `storage`"),
+        ("types", "Invalid schema file: missing `types`")
+    ] {
+        let mut missing = schema.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert_eq!(message(&missing), expected);
+    }
+
+    for field in ["storage", "types"] {
+        let mut malformed = schema.clone();
+        malformed[field] = json!(5);
+        let err = StorageReader::from_json(&malformed).unwrap_err();
+        assert!(matches!(err, Error::InvalidSchema(_)), "{field}: {err}");
+        assert!(
+            err.to_string().starts_with("Invalid schema file: "),
+            "{field}: {err}"
+        );
+    }
+}
+
+/// Records the current behaviour, not a requirement: bytes left over after the value are
+/// ignored (reported as a bug candidate in the Discord post of this PR).
+#[test]
+fn decode_ignores_trailing_bytes() {
+    let reader = reader("cep18_schema");
+    let location = reader.locate("decimals", &[]).unwrap();
+    let value = json!({ "cl_type": "U8", "bytes": "0203" });
+    assert_eq!(reader.decode(&value, &location).unwrap(), "2");
+}
+
+#[test]
+fn rejects_a_cl_value_with_bad_bytes() {
+    let reader = reader("erc20_schema");
+    let location = reader.locate("balances", &keys(&[ACCOUNT])).unwrap();
+
+    let err = reader
+        .decode(&json!({ "cl_type": "U8", "bytes": "zz" }), &location)
+        .unwrap_err();
+    assert!(matches!(err, Error::InvalidClValue(_)), "{err}");
+    assert!(err.to_string().starts_with("Invalid CLValue: "), "{err}");
+
+    // A `List<U8>` whose length says more bytes than there are.
+    let short = json!({ "cl_type": { "List": "U8" }, "bytes": "05000000" });
+    let err = reader.decode_raw(&short, &location).unwrap_err();
+    assert!(matches!(err, Error::InvalidClValue(_)), "{err}");
+}
+
+/// Only dictionary items are unwrapped from `Bytes`: a named key holding a `List<U8>` keeps
+/// its length prefix.
+#[test]
+fn a_named_key_list_of_bytes_is_not_unwrapped() {
+    let reader = reader("cep18_schema");
+    let location = Location::NamedKey {
+        name: "blob".to_string(),
+        ty: Type(NamedCLType::List(Box::new(NamedCLType::U8)))
+    };
+    let value = json!({ "cl_type": { "List": "U8" }, "bytes": "020000000102" });
+    assert_eq!(
+        reader.decode_raw(&value, &location).unwrap(),
+        "020000000102"
+    );
+}
+
+#[test]
+fn rejects_a_package_without_a_current_version() {
+    let message = |value: &Value| current_contract_hash(value).unwrap_err().to_string();
+    assert_eq!(
+        message(&json!(5)),
+        "Invalid contract package: expected a stored value"
+    );
+    assert_eq!(
+        message(&json!({})),
+        "Invalid contract package: expected a stored value"
+    );
+
+    let package = Package::new(
+        EntityVersions::default(),
+        BTreeSet::new(),
+        Groups::default(),
+        PackageStatus::Unlocked
+    );
+    let stored_value = serde_json::to_value(StoredValue::SmartContract(package)).unwrap();
+    assert_eq!(
+        message(&stored_value),
+        "Invalid contract package: the package has no current entity"
+    );
+
+    let mut legacy = fixture("erc20_package");
+    legacy["stored_value"]["ContractPackage"]["versions"] = json!([]);
+    assert_eq!(
+        message(&legacy),
+        "Invalid contract package: the package has no current contract"
+    );
+}
+
+#[test]
+fn error_messages() {
+    assert_eq!(
+        Error::InvalidLocation("missing field `kind`".to_string()).to_string(),
+        "Invalid location: missing field `kind`"
+    );
+}
+
+#[test]
+fn schema_version_must_match_exactly() {
+    let mut schema = fixture("erc20_schema");
+    schema["casper_contract_schema_version"] = json!(0);
+    assert!(matches!(
+        StorageReader::from_json(&schema),
+        Err(Error::UnsupportedVersion(0))
+    ));
+
+    schema
+        .as_object_mut()
+        .unwrap()
+        .remove("casper_contract_schema_version");
+    assert_eq!(
+        StorageReader::from_json(&schema).unwrap_err().to_string(),
+        "The schema file has no `casper_contract_schema_version`, rebuild the contract to get an up to date schema file"
+    );
+}
+
+#[test]
+fn reports_every_unused_key() {
+    let reader = reader("erc20_schema");
+    assert_eq!(
+        reader
+            .locate("total_supply", &keys(&[ACCOUNT, ACCOUNT]))
+            .unwrap_err()
+            .to_string(),
+        "Cannot resolve `total_supply`: 2 key(s) were given but not used"
+    );
+}
+
+/// The variant is the first key of the stored value.
+#[test]
+fn checks_the_first_variant_of_the_stored_value() {
+    let mut stored_value = fixture("cep18_decimals")["stored_value"].clone();
+    stored_value["ContractPackage"] =
+        fixture("erc20_package")["stored_value"]["ContractPackage"].clone();
+    assert_eq!(
+        current_contract_hash(&stored_value)
+            .unwrap_err()
+            .to_string(),
+        "Invalid contract package: expected a contract package, found CLValue"
+    );
+}
+
+/// The current version of a legacy package is the newest enabled one, not the first.
+#[test]
+fn resolves_the_newest_version_of_a_legacy_package() {
+    let mut package = fixture("erc20_package");
+    let versions = package["stored_value"]["ContractPackage"]["versions"]
+        .as_array_mut()
+        .unwrap();
+    versions.push(json!({
+        "protocol_version_major": 2,
+        "contract_version": 2,
+        "contract_hash": format!("contract-{}", "02".repeat(32))
+    }));
+    assert_eq!(
+        current_contract_hash(&package).unwrap(),
+        format!("hash-{}", "02".repeat(32))
+    );
+}
+
+#[test]
+fn reports_bytes_that_do_not_decode() {
+    let reader = reader("erc20_schema");
+    let location = reader.locate("total_supply", &[]).unwrap();
+    // `Bytes` holding a U256 that says 250 bytes follow.
+    let value = json!({ "cl_type": { "List": "U8" }, "bytes": "01000000fa" });
+    let err = reader.decode(&value, &location).unwrap_err();
+    // The codec's own message, whatever it says (see odra-schema).
+    let codec_error = odra_schema::codec::decode(
+        &[0xfa],
+        &Type(NamedCLType::U256),
+        &odra_schema::codec::CustomTypeSet::default()
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        format!("Cannot decode the stored value: {codec_error} (raw: 0xfa)")
+    );
+}
+
+#[test]
+fn contract_name_must_be_a_string() {
+    let mut schema = fixture("erc20_schema");
+    schema["contract_name"] = json!(5);
+    assert_eq!(
+        StorageReader::from_json(&schema).unwrap_err().to_string(),
+        "Invalid schema file: missing `contract_name`"
+    );
+}
+
+#[test]
+fn schema_version_must_be_an_integer() {
+    let mut schema = fixture("erc20_schema");
+    schema["casper_contract_schema_version"] = json!(1.5);
+    assert!(matches!(
+        StorageReader::from_json(&schema),
+        Err(Error::InvalidSchema(_))
+    ));
+}
+
+#[test]
+fn raw_bytes_are_lowercase_hex() {
+    let reader = reader("cep18_schema");
+    let location = reader.locate("decimals", &[]).unwrap();
+    let value = json!({ "cl_type": "U8", "bytes": "AB" });
+    assert_eq!(reader.decode_raw(&value, &location).unwrap(), "ab");
+}
+
+/// The named key is the one the layout gives, as is.
+#[test]
+fn named_key_keeps_its_name() {
+    let schema = json!({
+        "casper_contract_schema_version": 1,
+        "contract_name": "Vault",
+        "storage": {
+            "kind": "module",
+            "fields": [{ "name": "owner", "index": 1, "kind": "named_key", "named_key": "Vault_Owner", "ty": "Key" }]
+        },
+        "types": []
+    });
+    let reader = StorageReader::from_json(&schema).unwrap();
+    assert_eq!(
+        reader.locate("owner", &[]).unwrap(),
+        Location::NamedKey {
+            name: "Vault_Owner".to_string(),
+            ty: Type(NamedCLType::Key)
+        }
+    );
+}
