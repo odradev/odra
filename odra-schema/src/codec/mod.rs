@@ -448,6 +448,13 @@ mod tests {
             ),
             "{err}"
         );
+        // The reason of the parser follows.
+        assert!(
+            err.to_string().ends_with(
+                ": Formatting error:\nexpected formats\nexpected tuple with 2 elements, found 1"
+            ),
+            "{err}"
+        );
 
         let err =
             resolve_storage_from_text(&layout(), "total_supply", &keys(&[ACCOUNT])).unwrap_err();

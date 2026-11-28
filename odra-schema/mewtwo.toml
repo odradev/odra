@@ -1784,3 +1784,107 @@ name = "dc_list_single_item"
 file = "src/codec/decoder.rs"
 pattern = "    for _ in 0..len {"
 change = "    for _ in 0..len.min(1) {"
+
+[[mutations]]
+name = "ct_event_vec_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaEvents for Vec<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaEvents for Vec<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_map_value_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaEvents for BTreeMap<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaEvents for BTreeMap<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_event_tuple1_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes> SchemaEvents for (T1,) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T1::schema_types()"""
+change = """
+impl<T1: SchemaCustomTypes> SchemaEvents for (T1,) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_tuple2_second_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaEvents for (T1, T2) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+change = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaEvents for (T1, T2) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+"""
+
+[[mutations]]
+name = "lib_entry_point_description_dropped"
+file = "src/lib.rs"
+pattern = """
+        description: Some(description.to_string()),
+        is_mutable,"""
+change = """
+        description: None,
+        is_mutable,"""
+
+[[mutations]]
+name = "sl_child_path_no_dot"
+file = "src/storage_layout.rs"
+pattern = '        format!("{parent}.{name}")'
+change = '        format!("{parent}{name}")'
+
+[[mutations]]
+name = "sl_max_path_len_nine"
+file = "src/storage_layout.rs"
+pattern = "const MAX_PATH_LEN: usize = 8;"
+change = "const MAX_PATH_LEN: usize = 9;"
+
+[[mutations]]
+name = "cx_byte_array_count_off"
+file = "src/codec/mod.rs"
+pattern = "                    let count = n / pattern_len;"
+change = "                    let count = n - pattern_len;"
+
+[[mutations]]
+name = "cx_text_key_error_reason_dropped"
+file = "src/codec/mod.rs"
+pattern = '.map_err(|e| format!("cannot parse `{key}` as {}: {e}", format_type_hint(&ty.0)))'
+change = '.map_err(|_| format!("cannot parse `{key}` as {}", format_type_hint(&ty.0)))'
+
+[[mutations]]
+name = "dc_struct_json_not_pretty"
+file = "src/codec/decoder.rs"
+pattern = "serde_json::to_string_pretty(json).map_err(|e| DecodeError::Decoding(e.to_string()))"
+change = "serde_json::to_string(json).map_err(|e| DecodeError::Decoding(e.to_string()))"
+
+[[mutations]]
+name = "dc_byte_array_decimal_separator"
+file = "src/codec/decoder.rs"
+pattern = 'dec.push_str(&format!("{}, ", val));'
+change = 'dec.push_str(&format!("{},", val));'

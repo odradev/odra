@@ -321,6 +321,19 @@ mod tests {
     #[test]
     fn event_payloads_pass_on_the_custom_types_of_their_items() {
         assert_eq!(
+            <Vec<Custom> as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(<(Custom,) as SchemaEvents>::custom_types(), vec![custom()]);
+        assert_eq!(
+            <BTreeMap<u32, Custom> as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <(u32, Custom) as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
             <Option<Custom> as SchemaEvents>::custom_types(),
             vec![custom()]
         );
