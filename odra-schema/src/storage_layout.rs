@@ -870,4 +870,404 @@ mod tests {
         let layout: StorageKind = serde_json::from_str(&json).unwrap();
         assert_eq!(layout, loans());
     }
+
+    /// A stored type that brings its own custom type, like a `#[odra::odra_type]` struct.
+    struct Custom;
+
+    fn custom() -> Option<CustomType> {
+        Some(crate::custom_struct("Custom", vec![]))
+    }
+
+    impl NamedCLTyped for Custom {
+        fn ty() -> NamedCLType {
+            NamedCLType::Custom("Custom".into())
+        }
+    }
+
+    impl SchemaCustomTypes for Custom {
+        fn schema_types() -> Vec<Option<CustomType>> {
+            vec![custom()]
+        }
+    }
+
+    /// A counter type of its own with a custom type, so a `Sequence` of it has one.
+    #[derive(Clone, Copy, PartialEq, Default)]
+    struct Counter(u32);
+
+    macro_rules! counter_op {
+        ($trait:ident, $fn:ident, $op:tt) => {
+            impl std::ops::$trait for Counter {
+                type Output = Counter;
+                fn $fn(self, rhs: Counter) -> Counter {
+                    Counter(self.0 $op rhs.0)
+                }
+            }
+        };
+    }
+    counter_op!(Add, add, +);
+    counter_op!(Sub, sub, -);
+    counter_op!(Mul, mul, *);
+    counter_op!(Div, div, /);
+    counter_op!(Rem, rem, %);
+
+    impl num_traits::Zero for Counter {
+        fn zero() -> Self {
+            Counter(0)
+        }
+        fn is_zero(&self) -> bool {
+            self.0 == 0
+        }
+    }
+
+    impl One for Counter {
+        fn one() -> Self {
+            Counter(1)
+        }
+    }
+
+    impl Num for Counter {
+        type FromStrRadixErr = std::num::ParseIntError;
+        fn from_str_radix(s: &str, radix: u32) -> Result<Self, Self::FromStrRadixErr> {
+            u32::from_str_radix(s, radix).map(Counter)
+        }
+    }
+
+    impl ToBytes for Counter {
+        fn to_bytes(&self) -> Result<Vec<u8>, casper_types::bytesrepr::Error> {
+            self.0.to_bytes()
+        }
+        fn serialized_length(&self) -> usize {
+            self.0.serialized_length()
+        }
+    }
+
+    impl FromBytes for Counter {
+        fn from_bytes(bytes: &[u8]) -> Result<(Self, &[u8]), casper_types::bytesrepr::Error> {
+            u32::from_bytes(bytes).map(|(v, rem)| (Counter(v), rem))
+        }
+    }
+
+    impl CLTyped for Counter {
+        fn cl_type() -> casper_types::CLType {
+            u32::cl_type()
+        }
+    }
+
+    impl NamedCLTyped for Counter {
+        fn ty() -> NamedCLType {
+            NamedCLType::Custom("Counter".into())
+        }
+    }
+
+    impl SchemaCustomTypes for Counter {
+        fn schema_types() -> Vec<Option<CustomType>> {
+            vec![Some(crate::custom_struct("Counter", vec![]))]
+        }
+    }
+
+    struct Key2;
+
+    impl NamedCLTyped for Key2 {
+        fn ty() -> NamedCLType {
+            NamedCLType::Custom("Key2".into())
+        }
+    }
+
+    impl SchemaCustomTypes for Key2 {
+        fn schema_types() -> Vec<Option<CustomType>> {
+            vec![Some(crate::custom_struct("Key2", vec![]))]
+        }
+    }
+
+    impl ToBytes for Key2 {
+        fn to_bytes(&self) -> Result<Vec<u8>, casper_types::bytesrepr::Error> {
+            Ok(vec![])
+        }
+        fn serialized_length(&self) -> usize {
+            0
+        }
+    }
+
+    #[test]
+    fn primitives_pass_on_the_custom_types_they_store() {
+        assert_eq!(
+            <Custom as SchemaStorageLayout>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <Var<Custom> as SchemaStorageLayout>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <List<Custom> as SchemaStorageLayout>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <Sequence<Counter> as SchemaStorageLayout>::custom_types(),
+            Counter::schema_types()
+        );
+        // The key type first, then the value type.
+        assert_eq!(
+            <Mapping<Key2, Custom> as SchemaStorageLayout>::custom_types(),
+            [Key2::schema_types(), vec![custom()]].concat()
+        );
+    }
+
+    struct Child;
+
+    impl SchemaStorageLayout for Child {
+        fn storage_kind() -> StorageKind {
+            StorageKind::module(vec![StorageField::new(
+                "value",
+                1,
+                StorageKind::value(Custom::ty())
+            )])
+        }
+
+        fn custom_types() -> Vec<Option<CustomType>> {
+            vec![custom()]
+        }
+    }
+
+    #[test]
+    fn a_submodule_has_the_layout_of_its_module() {
+        assert_eq!(
+            <SubModule<Child> as SchemaStorageLayout>::storage_kind(),
+            Child::storage_kind()
+        );
+        assert_eq!(
+            <SubModule<Child> as SchemaStorageLayout>::custom_types(),
+            vec![custom()]
+        );
+    }
+
+    struct TokenRef;
+
+    impl ContractRef for TokenRef {
+        fn new(_env: Rc<odra_core::ContractEnv>, _address: Address) -> Self {
+            unimplemented!("never called")
+        }
+        fn address(&self) -> &Address {
+            unimplemented!("never called")
+        }
+        fn with_tokens(&self, _tokens: casper_types::U512) -> Self {
+            unimplemented!("never called")
+        }
+    }
+
+    #[test]
+    fn an_external_contract_is_stored_as_its_address() {
+        assert_eq!(
+            <External<TokenRef> as SchemaStorageLayout>::storage_kind(),
+            StorageKind::value(NamedCLType::Key)
+        );
+        assert_eq!(
+            <External<TokenRef> as SchemaStorageLayout>::custom_types(),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn the_root_is_a_module() {
+        // An empty path, and empty segments, are skipped.
+        assert_eq!(
+            resolve_storage(&loans(), "", &[]),
+            Err(StorageLayoutError::NotAValue {
+                path: String::new(),
+                available: vec![
+                    "lenders".to_string(),
+                    "borrowers".to_string(),
+                    "decimals".to_string(),
+                    "allowances".to_string()
+                ]
+            })
+        );
+        assert_eq!(
+            resolve_storage(&loans(), "lenders..name", &[]),
+            resolve_storage(&loans(), "lenders.name", &[])
+        );
+    }
+
+    #[test]
+    fn errors_name_the_path_and_the_choices() {
+        assert_eq!(
+            resolve_storage(&loans(), "lenders.missing", &[]),
+            Err(StorageLayoutError::UnknownField {
+                name: "missing".to_string(),
+                available: vec![
+                    "name".to_string(),
+                    "balances".to_string(),
+                    "holders".to_string(),
+                    "ids".to_string()
+                ]
+            })
+        );
+        assert_eq!(
+            resolve_storage(&loans(), "lenders.balances", &[]),
+            Err(StorageLayoutError::MissingKey {
+                path: "lenders.balances".to_string(),
+                ty: Type(NamedCLType::Key)
+            })
+        );
+        assert_eq!(
+            resolve_storage(&loans(), "lenders.holders.len.x", &[]),
+            Err(StorageLayoutError::NotAModule {
+                path: "lenders.holders.len".to_string()
+            })
+        );
+        // A UTF-8 dictionary key must be a serialized string.
+        assert_eq!(
+            resolve_storage(&loans(), "allowances", &[vec![0xff]]),
+            Err(StorageLayoutError::InvalidKey {
+                path: "allowances".to_string(),
+                reason: "expected a string".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn asks_for_keys_of_the_expected_types() {
+        let mut asked = vec![];
+        resolve_storage_with(&loans(), "lenders.holders", |ty| {
+            asked.push(ty.clone());
+            Ok(Some(vec![0, 0, 0, 0]))
+        })
+        .unwrap();
+        resolve_storage_with(&loans(), "lenders.balances", |ty| {
+            asked.push(ty.clone());
+            Ok(Some(vec![0]))
+        })
+        .unwrap();
+        assert_eq!(asked, vec![Type(NamedCLType::U32), Type(NamedCLType::Key)]);
+    }
+
+    /// `depth` modules nested in each other, the innermost holds `value` and a `List`.
+    fn deep(depth: usize) -> StorageKind {
+        let mut kind = StorageKind::module(vec![
+            StorageField::new("value", 1, StorageKind::value(NamedCLType::U8)),
+            StorageField::new("list", 2, <List<u8> as SchemaStorageLayout>::storage_kind()),
+        ]);
+        for _ in 0..depth {
+            kind = StorageKind::module(vec![StorageField::new("m", 1, kind)]);
+        }
+        kind
+    }
+
+    #[test]
+    fn a_path_has_at_most_eight_indices() {
+        assert_eq!(
+            resolve_storage(&deep(7), "m.m.m.m.m.m.m.value", &[])
+                .unwrap()
+                .location,
+            state(&[1; 8], &[])
+        );
+        assert_eq!(
+            resolve_storage(&deep(8), "m.m.m.m.m.m.m.m.value", &[]),
+            Err(StorageLayoutError::PathTooDeep)
+        );
+        // The items of a list take one more index.
+        assert_eq!(
+            resolve_storage(&deep(6), "m.m.m.m.m.m.list", &[vec![0, 0, 0, 0]])
+                .unwrap()
+                .location,
+            state(&[1, 1, 1, 1, 1, 1, 2, 0], &[0, 0, 0, 0])
+        );
+        assert_eq!(
+            resolve_storage(&deep(7), "m.m.m.m.m.m.m.list", &[vec![0, 0, 0, 0]]),
+            Err(StorageLayoutError::PathTooDeep)
+        );
+    }
+
+    #[test]
+    fn encodes_dictionary_keys() {
+        let layout = StorageKind::module(vec![
+            StorageField::new(
+                "b64",
+                1,
+                dictionary::<Vec<u8>, u8>("b64", KeyEncoding::Base64)
+            ),
+            StorageField::new(
+                "hashed",
+                2,
+                dictionary::<Vec<u8>, u8>("hashed", KeyEncoding::HexHash)
+            ),
+        ]);
+        let key = || vec![vec![1, 2, 3]];
+        assert_eq!(
+            resolve_storage(&layout, "b64", &key()).unwrap().location,
+            StorageLocation::Dictionary {
+                name: "b64".to_string(),
+                key: "AQID".to_string()
+            }
+        );
+        // blake2b-256 of [1, 2, 3], computed outside Odra (Python's hashlib).
+        assert_eq!(
+            resolve_storage(&layout, "hashed", &key()).unwrap().location,
+            StorageLocation::Dictionary {
+                name: "hashed".to_string(),
+                key: "11c0e79b71c3976ccd0c02d1310e2516c08edc9d8b6f57ccd680d63a4d8e72da".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn state_key_is_the_blake2b_of_the_preimage() {
+        // blake2b-256 of [0, 0, 0, 0x12, 9], computed outside Odra (Python's hashlib).
+        assert_eq!(
+            state_key(&[1, 2], &[9]),
+            "213aaec0b46a8755ae0ba4d208e06ef03166d998a6e31c1d45bc6788b7a98925"
+        );
+    }
+
+    #[test]
+    fn displays_errors() {
+        let fields = || vec!["a".to_string(), "b".to_string()];
+        let cases = [
+            (
+                StorageLayoutError::UnknownField {
+                    name: "x".to_string(),
+                    available: fields()
+                },
+                "Unknown field `x`. Available fields: a, b"
+            ),
+            (
+                StorageLayoutError::MissingKey {
+                    path: "m".to_string(),
+                    ty: Type(NamedCLType::Key)
+                },
+                "`m` requires a key of type Key"
+            ),
+            (
+                StorageLayoutError::UnusedKeys { count: 2 },
+                "2 key(s) were given but not used"
+            ),
+            (
+                StorageLayoutError::NotAModule {
+                    path: "v".to_string()
+                },
+                "`v` is a value, it has no fields"
+            ),
+            (
+                StorageLayoutError::NotAValue {
+                    path: "m".to_string(),
+                    available: fields()
+                },
+                "`m` is a module, choose one of its fields: a, b"
+            ),
+            (
+                StorageLayoutError::InvalidKey {
+                    path: "d".to_string(),
+                    reason: "bad".to_string()
+                },
+                "Invalid key for `d`: bad"
+            ),
+            (
+                StorageLayoutError::PathTooDeep,
+                "The path is deeper than the storage supports"
+            )
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+        }
+    }
 }

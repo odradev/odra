@@ -243,3 +243,627 @@ pattern = """
         .without_boundaries(&[Boundary::UpperDigit, Boundary::LowerDigit])
 """
 change = ""
+
+[[mutations]]
+name = "ty_contract_hash_as_key"
+file = "src/ty.rs"
+pattern = """
+        NamedCLType::ByteArray(32)
+    }
+}
+
+impl NamedCLTyped for Address"""
+change = """
+        NamedCLType::Key
+    }
+}
+
+impl NamedCLTyped for Address"""
+
+[[mutations]]
+name = "ty_address_as_byte_array"
+file = "src/ty.rs"
+pattern = """
+impl NamedCLTyped for Address {
+    fn ty() -> NamedCLType {
+        NamedCLType::Key"""
+change = """
+impl NamedCLTyped for Address {
+    fn ty() -> NamedCLType {
+        NamedCLType::ByteArray(32)"""
+
+[[mutations]]
+name = "ty_maybe_as_option"
+file = "src/ty.rs"
+pattern = """
+impl<T: NamedCLTyped> NamedCLTyped for Maybe<T> {
+    fn ty() -> NamedCLType {
+        T::ty()"""
+change = """
+impl<T: NamedCLTyped> NamedCLTyped for Maybe<T> {
+    fn ty() -> NamedCLType {
+        NamedCLType::Option(Box::new(T::ty()))"""
+
+[[mutations]]
+name = "ct_option_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Option<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Option<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_vec_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Vec<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Vec<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_result_err_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaCustomTypes for Result<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaCustomTypes for Result<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_map_value_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaCustomTypes for BTreeMap<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaCustomTypes for BTreeMap<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_tuple1_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes> SchemaCustomTypes for (T1,) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T1::schema_types()"""
+change = """
+impl<T1: SchemaCustomTypes> SchemaCustomTypes for (T1,) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_tuple2_second_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaCustomTypes for (T1, T2) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+change = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaCustomTypes for (T1, T2) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+"""
+
+[[mutations]]
+name = "ct_tuple3_third_dropped"
+file = "src/custom_type.rs"
+pattern = """
+    for (T1, T2, T3)
+{
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+        types.extend(T3::schema_types());
+"""
+change = """
+    for (T1, T2, T3)
+{
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+
+[[mutations]]
+name = "ct_maybe_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Maybe<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Maybe<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_submodule_errors_dropped"
+file = "src/custom_type.rs"
+pattern = "        M::schema_errors()"
+change = "        vec![]"
+
+[[mutations]]
+name = "ct_submodule_events_dropped"
+file = "src/custom_type.rs"
+pattern = "        M::schema_events()"
+change = "        vec![]"
+
+[[mutations]]
+name = "ct_submodule_event_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+    fn custom_types() -> Vec<Option<CustomType>> {
+        M::custom_types()"""
+change = """
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_option_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaEvents for Option<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaEvents for Option<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_result_err_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaEvents for Result<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaEvents for Result<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_event_tuple3_third_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaEvents
+    for (T1, T2, T3)
+{
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+        types.extend(T3::schema_types());
+"""
+change = """
+SchemaEvents
+    for (T1, T2, T3)
+{
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+
+[[mutations]]
+name = "sl_child_path_root_prefixed"
+file = "src/storage_layout.rs"
+pattern = """
+    if parent.is_empty() {
+        name.to_string()"""
+change = """
+    if false {
+        name.to_string()"""
+
+[[mutations]]
+name = "sl_readable_mapping_list_gets_len"
+file = "src/storage_layout.rs"
+pattern = "collect_readable_fields(value, path, &with_key(key), false, out)"
+change = "collect_readable_fields(value, path, &with_key(key), true, out)"
+
+[[mutations]]
+name = "sl_readable_module_drops_keys"
+file = "src/storage_layout.rs"
+pattern = """
+                    &child_path(path, &field.name),
+                    keys,"""
+change = """
+                    &child_path(path, &field.name),
+                    &[],"""
+
+[[mutations]]
+name = "sl_readable_module_inherits_direct"
+file = "src/storage_layout.rs"
+pattern = """
+                    keys,
+                    true,
+                    out"""
+change = """
+                    keys,
+                    direct,
+                    out"""
+
+[[mutations]]
+name = "sl_readable_list_len_takes_index"
+file = "src/storage_layout.rs"
+pattern = """
+                    child_path(path, LIST_LENGTH_FIELD),
+                    keys.to_vec(),"""
+change = """
+                    child_path(path, LIST_LENGTH_FIELD),
+                    with_key(&index),"""
+
+[[mutations]]
+name = "sl_readable_dictionary_key_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            with_key(key),
+            value,
+            FieldStorage::Dictionary"""
+change = """
+            keys.to_vec(),
+            value,
+            FieldStorage::Dictionary"""
+
+[[mutations]]
+name = "sl_blanket_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+impl<T: NamedCLTyped + SchemaCustomTypes> SchemaStorageLayout for T {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: NamedCLTyped + SchemaCustomTypes> SchemaStorageLayout for T {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_var_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_mapping_key_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+        K::schema_types()
+            .into_iter()"""
+change = """
+        Vec::<Option<CustomType>>::new()
+            .into_iter()"""
+
+[[mutations]]
+name = "sl_mapping_value_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            .chain(V::custom_types())
+"""
+change = ""
+
+[[mutations]]
+name = "sl_list_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            item: Type(T::ty())
+        }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+            item: Type(T::ty())
+        }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_sequence_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+        StorageKind::Sequence { ty: Type(T::ty()) }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+        StorageKind::Sequence { ty: Type(T::ty()) }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_external_not_key"
+file = "src/storage_layout.rs"
+pattern = """
+        StorageKind::value(Address::ty())
+    }
+
+    fn custom_types"""
+change = """
+        StorageKind::value(NamedCLType::ByteArray(32))
+    }
+
+    fn custom_types"""
+
+[[mutations]]
+name = "sl_submodule_layout_empty"
+file = "src/storage_layout.rs"
+pattern = """
+        M::storage_kind()
+"""
+change = """
+        StorageKind::module(vec![])
+"""
+
+[[mutations]]
+name = "sl_submodule_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+        M::custom_types()
+"""
+change = """
+        Vec::new()
+"""
+
+[[mutations]]
+name = "sl_dictionary_key_value_swapped"
+file = "src/storage_layout.rs"
+pattern = "StorageKind::dictionary(name, K::ty(), key_encoding, V::ty())"
+change = "StorageKind::dictionary(name, V::ty(), key_encoding, K::ty())"
+
+[[mutations]]
+name = "sl_unused_keys_one_allowed"
+file = "src/storage_layout.rs"
+pattern = "    if unused > 0 {"
+change = "    if unused > 1 {"
+
+[[mutations]]
+name = "sl_empty_segments_kept"
+file = "src/storage_layout.rs"
+pattern = "path.split('.').filter(|s| !s.is_empty())"
+change = "path.split('.')"
+
+[[mutations]]
+name = "sl_path_too_deep_off_by_one"
+file = "src/storage_layout.rs"
+pattern = "if self.path.len() >= MAX_PATH_LEN {"
+change = "if self.path.len() > MAX_PATH_LEN {"
+
+[[mutations]]
+name = "sl_invalid_key_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+        let key = (self.next_key)(ty).map_err(|reason| StorageLayoutError::InvalidKey {
+            path: self.location(),"""
+change = """
+        let key = (self.next_key)(ty).map_err(|reason| StorageLayoutError::InvalidKey {
+            path: String::new(),"""
+
+[[mutations]]
+name = "sl_missing_key_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+        key.ok_or_else(|| StorageLayoutError::MissingKey {
+            path: self.location(),"""
+change = """
+        key.ok_or_else(|| StorageLayoutError::MissingKey {
+            path: String::new(),"""
+
+[[mutations]]
+name = "sl_mapping_key_not_added"
+file = "src/storage_layout.rs"
+pattern = """
+                self.mapping_data.extend_from_slice(&key_bytes);
+                self.unwrap(*value)"""
+change = """
+                let _ = key_bytes;
+                self.unwrap(*value)"""
+
+[[mutations]]
+name = "sl_list_key_type_u64"
+file = "src/storage_layout.rs"
+pattern = "let key_bytes = self.next_key(&Type(NamedCLType::U32))?;"
+change = "let key_bytes = self.next_key(&Type(NamedCLType::U64))?;"
+
+[[mutations]]
+name = "sl_list_items_index_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+                self.push_index(LIST_ITEMS_INDEX)?;
+"""
+change = ""
+
+[[mutations]]
+name = "sl_list_index_not_added"
+file = "src/storage_layout.rs"
+pattern = """
+                self.mapping_data.extend_from_slice(&key_bytes);
+                Ok(StorageKind::Value { ty: item })"""
+change = """
+                let _ = key_bytes;
+                Ok(StorageKind::Value { ty: item })"""
+
+[[mutations]]
+name = "sl_sequence_index_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+                self.push_index(SEQUENCE_VALUE_INDEX)?;
+"""
+change = ""
+
+[[mutations]]
+name = "sl_list_len_items_index"
+file = "src/storage_layout.rs"
+pattern = "self.push_index(LIST_LENGTH_INDEX)?;"
+change = "self.push_index(LIST_ITEMS_INDEX)?;"
+
+[[mutations]]
+name = "sl_list_len_not_visited"
+file = "src/storage_layout.rs"
+pattern = """
+                self.push_index(LIST_LENGTH_INDEX)?;
+                self.visited.push(segment.to_string());
+"""
+change = """
+                self.push_index(LIST_LENGTH_INDEX)?;
+"""
+
+[[mutations]]
+name = "sl_field_not_visited"
+file = "src/storage_layout.rs"
+pattern = """
+        self.push_index(field.index)?;
+        self.visited.push(segment.to_string());
+"""
+change = """
+        self.push_index(field.index)?;
+"""
+
+[[mutations]]
+name = "sl_unknown_field_no_available"
+file = "src/storage_layout.rs"
+pattern = """
+                name: segment.to_string(),
+                available: fields.iter().map(|f| f.name.clone()).collect()"""
+change = """
+                name: segment.to_string(),
+                available: Vec::new()"""
+
+[[mutations]]
+name = "sl_not_a_value_no_available"
+file = "src/storage_layout.rs"
+pattern = """
+            StorageKind::Module { fields } => Err(StorageLayoutError::NotAValue {
+                path: self.location(),
+                available: fields.iter().map(|f| f.name.clone()).collect()"""
+change = """
+            StorageKind::Module { fields } => Err(StorageLayoutError::NotAValue {
+                path: self.location(),
+                available: { let _ = fields; Vec::new() }"""
+
+[[mutations]]
+name = "sl_dictionary_invalid_key_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+                let key = encode_dictionary_key(&key_bytes, key_encoding).map_err(|reason| {
+                    StorageLayoutError::InvalidKey {
+                        path: self.location(),"""
+change = """
+                let key = encode_dictionary_key(&key_bytes, key_encoding).map_err(|reason| {
+                    StorageLayoutError::InvalidKey {
+                        path: String::new(),"""
+
+[[mutations]]
+name = "sl_base64_as_hex"
+file = "src/storage_layout.rs"
+pattern = "KeyEncoding::Base64 => Ok(BASE64_STANDARD.encode(key)),"
+change = "KeyEncoding::Base64 => Ok(hex::encode(key)),"
+
+[[mutations]]
+name = "sl_hex_hash_unhashed"
+file = "src/storage_layout.rs"
+pattern = "KeyEncoding::HexHash => Ok(hex::encode(blake2b(key)))"
+change = "KeyEncoding::HexHash => Ok(hex::encode(key))"
+
+[[mutations]]
+name = "sl_state_key_args_swapped"
+file = "src/storage_layout.rs"
+pattern = "utils::storage_key_preimage(path, mapping_data);"
+change = "utils::storage_key_preimage(mapping_data, path);"
+
+[[mutations]]
+name = "sl_blake2b_input_ignored"
+file = "src/storage_layout.rs"
+pattern = "let _ = hasher.write(bytes);"
+change = "let _ = hasher.write(&[]);"
+
+[[mutations]]
+name = "sl_display_unknown_field_list"
+file = "src/storage_layout.rs"
+pattern = """
+                "Unknown field `{name}`. Available fields: {}",
+                available.join(", ")"""
+change = """
+                "Unknown field `{name}`. Available fields: {}",
+                available.join("")"""
+
+[[mutations]]
+name = "sl_display_missing_key_no_type"
+file = "src/storage_layout.rs"
+pattern = 'write!(f, "`{path}` requires a key of type {:?}", ty.0)'
+change = 'write!(f, "`{path}` requires a key of type {:?}", ty)'
+
+[[mutations]]
+name = "sl_display_not_a_value_list"
+file = "src/storage_layout.rs"
+pattern = """
+                "`{path}` is a module, choose one of its fields: {}",
+                available.join(", ")"""
+change = """
+                "`{path}` is a module, choose one of its fields: {}",
+                available.join("")"""
+
+[[mutations]]
+name = "sl_display_unused_keys_count"
+file = "src/storage_layout.rs"
+pattern = 'write!(f, "{count} key(s) were given but not used")'
+change = 'write!(f, "key(s) were given but not used")'
