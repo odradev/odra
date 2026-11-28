@@ -266,4 +266,28 @@ package_hash = "hash-01010101010101010101010101010101010101010101010101010101010
         );
         assert!(TestContract::load_from_file(&env, path).is_err());
     }
+
+    #[test]
+    fn deploy_sets_the_gas_and_then_resets_it() {
+        use crate::test_utils::{mock_contracts_container, RecordingHost, TestContract};
+        use odra::host::NoArgs;
+
+        let (host, env) = RecordingHost::env();
+        let mut container = mock_contracts_container();
+        TestContract::load_or_deploy(&env, NoArgs, &mut container, 7).unwrap();
+        assert_eq!(*host.gas.borrow(), vec![7, 0]);
+        TestContract::load_or_deploy_with_cfg(
+            &env,
+            Some("Second".to_string()),
+            NoArgs,
+            InstallConfig::upgradable::<TestContract>(),
+            &mut container,
+            9
+        )
+        .unwrap();
+        assert_eq!(*host.gas.borrow(), vec![7, 0, 9, 0]);
+        // Nothing is deployed, so the gas is not touched.
+        TestContract::load_or_deploy(&env, NoArgs, &mut container, 5).unwrap();
+        assert_eq!(host.gas.borrow().len(), 4);
+    }
 }

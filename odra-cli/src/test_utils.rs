@@ -136,6 +136,18 @@ impl NameMintInfo {
 }
 
 #[odra::odra_type]
+pub struct PairItem {
+    pub x: u8
+}
+
+/// A struct with two list fields next to each other.
+#[odra::odra_type]
+pub struct Pair {
+    pub left: Vec<PairItem>,
+    pub right: Vec<PairItem>
+}
+
+#[odra::odra_type]
 pub enum Status {
     Active,
     Paused,
@@ -200,6 +212,37 @@ impl TestCounter {
 
     pub fn upgrade(&mut self, new_value: u32) {
         self.value.set(new_value);
+    }
+}
+
+/// Emitted by [`TestEmitter::note`].
+#[odra::event]
+pub struct Noted {
+    pub value: u32
+}
+
+#[odra::odra_error]
+pub enum EmitterError {
+    Refused = 7
+}
+
+/// A contract with events and an error, for the tests of calls.
+#[odra::module(events = [Noted], errors = EmitterError)]
+pub struct TestEmitter;
+
+#[odra::module]
+impl TestEmitter {
+    pub fn note(&mut self, value: u32) -> u32 {
+        self.env().emit_event(Noted { value });
+        value * 2
+    }
+
+    pub fn total(&self, values: Vec<u64>) -> u64 {
+        values.iter().sum()
+    }
+
+    pub fn refuse(&mut self) {
+        self.env().revert(EmitterError::Refused)
     }
 }
 
@@ -417,6 +460,11 @@ pub fn mock_contracts_container() -> DeployedContractsContainer {
     DeployedContractsContainer::instance(MockContractStorage)
 }
 
+/// A memory-backed container with `data`.
+pub fn container_with_data(data: ContractsData) -> DeployedContractsContainer {
+    DeployedContractsContainer::with_data(data, MockContractStorage)
+}
+
 /// A memory-backed container with the contract `T` deployed at `address`, under `package_name`
 /// or its ident.
 pub fn contracts_container_with<T: HasIdent>(
@@ -463,4 +511,207 @@ pub fn stdout_of(module: &str, test: &str, print: impl FnOnce()) -> Option<Strin
         String::from_utf8_lossy(&output.stderr)
     );
     Some(stdout)
+}
+
+/// An OdraVM host that records the gas set and the `use_proxy` flag of every call, which OdraVM
+/// itself ignores.
+pub struct RecordingHost {
+    inner: Rc<odra_vm::OdraVmHost>,
+    /// Every `set_gas` value, in order.
+    pub gas: RefCell<Vec<u64>>,
+    /// The entry point and `use_proxy` of every contract call, in order.
+    pub calls: RefCell<Vec<(String, bool)>>,
+    /// The args of every contract call, in order.
+    pub call_args: RefCell<Vec<RuntimeArgs>>
+}
+
+impl RecordingHost {
+    /// A fresh OdraVM host and the [`HostEnv`] on top of it.
+    pub fn env() -> (Rc<RecordingHost>, HostEnv) {
+        let host = Rc::new(RecordingHost {
+            inner: odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()),
+            gas: RefCell::new(Vec::new()),
+            calls: RefCell::new(Vec::new()),
+            call_args: RefCell::new(Vec::new())
+        });
+        let env = HostEnv::new(host.clone());
+        (host, env)
+    }
+}
+
+impl HostContext for RecordingHost {
+    fn set_caller(&self, caller: Address) {
+        self.inner.set_caller(caller)
+    }
+
+    fn set_gas(&self, gas: u64) {
+        self.gas.borrow_mut().push(gas);
+        self.inner.set_gas(gas)
+    }
+
+    fn caller(&self) -> Address {
+        self.inner.caller()
+    }
+
+    fn get_account(&self, index: usize) -> Address {
+        self.inner.get_account(index)
+    }
+
+    fn get_validator(&self, index: usize) -> PublicKey {
+        self.inner.get_validator(index)
+    }
+
+    fn remove_validator(&self, index: usize) {
+        self.inner.remove_validator(index)
+    }
+
+    fn balance_of(&self, address: &Address) -> U512 {
+        self.inner.balance_of(address)
+    }
+
+    fn advance_block_time(&self, time_diff: u64) {
+        self.inner.advance_block_time(time_diff)
+    }
+
+    fn advance_with_auctions(&self, time_diff: u64) {
+        self.inner.advance_with_auctions(time_diff)
+    }
+
+    fn auction_delay(&self) -> u64 {
+        self.inner.auction_delay()
+    }
+
+    fn unbonding_delay(&self) -> u64 {
+        self.inner.unbonding_delay()
+    }
+
+    fn delegated_amount(&self, delegator: Address, validator: PublicKey) -> U512 {
+        self.inner.delegated_amount(delegator, validator)
+    }
+
+    fn block_time(&self) -> u64 {
+        self.inner.block_time()
+    }
+
+    fn take_snapshot(&self) {
+        self.inner.take_snapshot()
+    }
+
+    fn restore_snapshot(&self) {
+        self.inner.restore_snapshot()
+    }
+
+    fn get_event(&self, contract_address: &Address, index: u32) -> Result<Bytes, EventError> {
+        self.inner.get_event(contract_address, index)
+    }
+
+    fn get_native_event(
+        &self,
+        contract_address: &Address,
+        index: u32
+    ) -> Result<Bytes, EventError> {
+        self.inner.get_native_event(contract_address, index)
+    }
+
+    fn get_events_count(&self, contract_address: &Address) -> Result<u32, EventError> {
+        self.inner.get_events_count(contract_address)
+    }
+
+    fn get_native_events_count(&self, contract_address: &Address) -> Result<u32, EventError> {
+        self.inner.get_native_events_count(contract_address)
+    }
+
+    fn call_contract(
+        &self,
+        address: &Address,
+        call_def: CallDef,
+        use_proxy: bool
+    ) -> OdraResult<Bytes> {
+        self.calls
+            .borrow_mut()
+            .push((call_def.entry_point().to_string(), use_proxy));
+        self.call_args.borrow_mut().push(call_def.args().clone());
+        self.inner.call_contract(address, call_def, use_proxy)
+    }
+
+    fn new_contract(
+        &self,
+        name: &str,
+        init_args: RuntimeArgs,
+        entry_points_caller: EntryPointsCaller
+    ) -> OdraResult<Address> {
+        self.inner
+            .new_contract(name, init_args, entry_points_caller)
+    }
+
+    fn upgrade_contract(
+        &self,
+        name: &str,
+        contract_to_upgrade: Address,
+        upgrade_args: RuntimeArgs,
+        entry_points_caller: EntryPointsCaller
+    ) -> OdraResult<Address> {
+        self.inner
+            .upgrade_contract(name, contract_to_upgrade, upgrade_args, entry_points_caller)
+    }
+
+    fn register_contract(
+        &self,
+        address: Address,
+        contract_name: String,
+        entry_points_caller: EntryPointsCaller
+    ) {
+        self.inner
+            .register_contract(address, contract_name, entry_points_caller)
+    }
+
+    fn has_contract(&self, address: &Address) -> bool {
+        self.inner.has_contract(address)
+    }
+
+    fn take_child_contracts(&self) -> Vec<Address> {
+        self.inner.take_child_contracts()
+    }
+
+    fn contract_env(&self) -> ContractEnv {
+        self.inner.contract_env()
+    }
+
+    fn gas_report(&self) -> GasReport {
+        self.inner.gas_report()
+    }
+
+    fn last_call_gas_cost(&self) -> u64 {
+        self.inner.last_call_gas_cost()
+    }
+
+    fn sign_message(&self, message: &Bytes, address: &Address) -> Bytes {
+        self.inner.sign_message(message, address)
+    }
+
+    fn public_key(&self, address: &Address) -> PublicKey {
+        self.inner.public_key(address)
+    }
+
+    fn transfer(&self, to: Address, amount: U512) -> OdraResult<()> {
+        self.inner.transfer(to, amount)
+    }
+
+    fn get_storage_value(&self, address: &Address, key: &[u8]) -> Option<Bytes> {
+        self.inner.get_storage_value(address, key)
+    }
+
+    fn get_named_value(&self, address: &Address, name: &str) -> Option<Bytes> {
+        self.inner.get_named_value(address, name)
+    }
+
+    fn get_dictionary_value(
+        &self,
+        address: &Address,
+        dictionary_name: &str,
+        key: &[u8]
+    ) -> Option<Bytes> {
+        self.inner
+            .get_dictionary_value(address, dictionary_name, key)
+    }
 }

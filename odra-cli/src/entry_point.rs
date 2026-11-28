@@ -152,3 +152,223 @@ fn collect_events<T: ContractProvider>(
     }
     Ok(grouped)
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::Command;
+    use odra::host::{Deployer, NoArgs};
+    use odra::prelude::Addressable;
+    use odra::schema::{SchemaCustomTypes, SchemaEntrypoints};
+
+    use super::*;
+    use crate::container::ContractsData;
+    use crate::test_utils::{
+        RecordingHost, TestContract, TestCounterFactory, TestEmitter, TestEmitterHostRef
+    };
+    use crate::DeployedContractsContainer;
+
+    fn types<T: SchemaCustomTypes>() -> CustomTypeSet {
+        T::schema_types().into_iter().flatten().collect()
+    }
+
+    /// Calls `entry_point` of the contract `T` registered as `contract_name` with `argv`, parsed
+    /// like the `contract` command parses them.
+    fn call_with<T: SchemaEntrypoints + SchemaCustomTypes>(
+        env: &HostEnv,
+        container: &DeployedContractsContainer,
+        contract_name: &str,
+        argv: &[&str]
+    ) -> Result<CallOutcome, CallError> {
+        let entry_point = T::schema_entrypoints()
+            .into_iter()
+            .find(|ep| ep.name == argv[0])
+            .unwrap();
+        let types = types::<T>();
+        let mut cmd = Command::new(argv[0].to_string())
+            .args(cmd_args::entry_point_args(&entry_point, &types))
+            .arg(Arg::AttachedValue);
+        if entry_point.is_mutable {
+            cmd = cmd.arg(Arg::Gas).arg(Arg::PrintEvents);
+        }
+        let args = cmd.try_get_matches_from(argv).unwrap();
+        let is_factory = factory::is_factory(&T::schema_entrypoints());
+        call(
+            env,
+            contract_name,
+            &entry_point,
+            is_factory,
+            &args,
+            &types,
+            container
+        )
+    }
+
+    /// A container with a `TestContract` and a `TestEmitter` registered as `Emitter`.
+    fn deployed(env: &HostEnv) -> (DeployedContractsContainer, TestEmitterHostRef) {
+        let contract = TestContract::deploy(env, NoArgs);
+        let emitter = TestEmitter::deploy(env, NoArgs);
+        let mut data = ContractsData::default();
+        data.add_contract::<TestContract>(contract.address(), None)
+            .unwrap();
+        data.add_contract::<TestEmitter>(emitter.address(), Some("Emitter".to_string()))
+            .unwrap();
+        (crate::test_utils::container_with_data(data), emitter)
+    }
+
+    #[test]
+    fn view_call_returns_the_decoded_value_through_the_proxy() {
+        let (host, env) = RecordingHost::env();
+        let (container, _) = deployed(&env);
+        let outcome = call_with::<TestContract>(
+            &env,
+            &container,
+            "TestContract",
+            &["add", "--x", "5", "--y", "10"]
+        )
+        .unwrap();
+        assert_eq!(outcome.result, "15");
+        assert!(outcome.events.is_empty());
+        assert_eq!(*host.calls.borrow(), vec![("add".to_string(), true)]);
+        assert!(host.gas.borrow().is_empty());
+    }
+
+    #[test]
+    fn mutable_call_without_value_sets_the_gas_and_skips_the_proxy() {
+        let (host, env) = RecordingHost::env();
+        let (container, _) = deployed(&env);
+        let outcome = call_with::<TestContract>(
+            &env,
+            &container,
+            "TestContract",
+            &["mutable", "--gas", "3 cspr"]
+        )
+        .unwrap();
+        assert_eq!(outcome.result, "");
+        assert_eq!(*host.calls.borrow(), vec![("mutable".to_string(), false)]);
+        assert_eq!(*host.gas.borrow(), vec![3_000_000_000]);
+    }
+
+    #[test]
+    fn attached_value_is_sent_through_the_proxy() {
+        let (host, env) = RecordingHost::env();
+        let (container, _) = deployed(&env);
+        let address = container.address_by_name("TestContract").unwrap();
+        call_with::<TestContract>(
+            &env,
+            &container,
+            "TestContract",
+            &["deposit", "--gas", "3 cspr", "--attached_value", "1000"]
+        )
+        .unwrap();
+        assert_eq!(*host.calls.borrow(), vec![("deposit".to_string(), true)]);
+        assert_eq!(env.balance_of(&address), U512::from(1000));
+    }
+
+    #[test]
+    fn mutable_call_needs_the_gas() {
+        let (_, env) = RecordingHost::env();
+        let (container, _) = deployed(&env);
+        let entry_point = TestContract::schema_entrypoints()
+            .into_iter()
+            .find(|ep| ep.name == "mutable")
+            .unwrap();
+        // Parsed without the `--gas` the command requires.
+        let args = Command::new("mutable")
+            .arg(Arg::AttachedValue)
+            .arg(Arg::Gas)
+            .mut_arg(crate::cmd::args::ARG_GAS, |gas| gas.required(false))
+            .arg(Arg::PrintEvents)
+            .get_matches_from(["mutable"]);
+        let err = call(
+            &env,
+            "TestContract",
+            &entry_point,
+            false,
+            &args,
+            &CustomTypeSet::new(),
+            &container
+        )
+        .err()
+        .unwrap();
+        assert!(matches!(err, CallError::InvalidGasValue(_)), "{err:?}");
+    }
+
+    #[test]
+    fn events_are_printed_only_when_asked_for() {
+        let (_, env) = RecordingHost::env();
+        let (container, _) = deployed(&env);
+        let outcome = call_with::<TestEmitter>(
+            &env,
+            &container,
+            "Emitter",
+            &["note", "--value", "7", "--gas", "3 cspr", "--print-events"]
+        )
+        .unwrap();
+        assert_eq!(outcome.result, "14");
+        assert_eq!(outcome.events.len(), 1);
+        assert_eq!(outcome.events[0].contract, "Emitter");
+        assert_eq!(outcome.events[0].events.len(), 1);
+        assert_eq!(outcome.events[0].events, vec!["'Noted':\n  'value': 7\n"]);
+
+        let outcome = call_with::<TestEmitter>(
+            &env,
+            &container,
+            "Emitter",
+            &["note", "--value", "7", "--gas", "3 cspr"]
+        )
+        .unwrap();
+        assert!(outcome.events.is_empty());
+    }
+
+    #[test]
+    fn failed_call_names_the_contract_the_method_and_the_error() {
+        let (_, env) = RecordingHost::env();
+        let (container, _) = deployed(&env);
+        let err =
+            call_with::<TestEmitter>(&env, &container, "Emitter", &["refuse", "--gas", "3 cspr"])
+                .err()
+                .unwrap();
+        let CallError::ExecutionError {
+            package_name,
+            method,
+            message
+        } = err
+        else {
+            panic!("expected an execution error, got {err:?}")
+        };
+        assert_eq!(package_name, "Emitter");
+        assert_eq!(method, "refuse");
+        assert!(message.contains("7"), "{message}");
+    }
+
+    #[test]
+    fn factory_call_carries_the_cfg_args() {
+        let (host, env) = RecordingHost::env();
+        let factory = TestCounterFactory::deploy(&env, NoArgs);
+        let container = crate::test_utils::contracts_container_with::<TestCounterFactory>(
+            factory.address(),
+            None
+        );
+        let outcome = call_with::<TestCounterFactory>(
+            &env,
+            &container,
+            "TestCounterFactory",
+            &[
+                "new_contract",
+                "--contract_name",
+                "FromTen",
+                "--value",
+                "10",
+                "--gas",
+                "3 cspr"
+            ]
+        );
+        assert!(outcome.is_ok(), "{:?}", outcome.err());
+        assert_eq!(host.calls.borrow()[0].0, "new_contract");
+        let args = &host.call_args.borrow()[0];
+        assert_eq!(
+            args.get(odra::consts::PACKAGE_HASH_KEY_NAME_ARG).cloned(),
+            Some(odra::casper_types::CLValue::from_t("FromTen".to_string()).unwrap())
+        );
+    }
+}

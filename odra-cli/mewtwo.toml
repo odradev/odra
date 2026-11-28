@@ -646,3 +646,306 @@ pattern = """
 change = """
     let data = storage.read().unwrap_or_default();
 """
+
+[[mutations]]
+name = "ep_attached_value_ignored"
+file = "src/entry_point.rs"
+pattern = "let amount = read_arg::<U512>(args, Arg::AttachedValue).unwrap_or_default();"
+change = "let amount = U512::zero();"
+
+[[mutations]]
+name = "ep_factory_cfg_skipped"
+file = "src/entry_point.rs"
+pattern = """
+    if is_factory {
+"""
+change = """
+    if false {
+"""
+
+[[mutations]]
+name = "ep_use_proxy_ignores_return"
+file = "src/entry_point.rs"
+pattern = "let use_proxy = ty.0 != NamedCLType::Unit || !call_def.amount().is_zero();"
+change = "let use_proxy = !call_def.amount().is_zero();"
+
+[[mutations]]
+name = "ep_use_proxy_ignores_amount"
+file = "src/entry_point.rs"
+pattern = "let use_proxy = ty.0 != NamedCLType::Unit || !call_def.amount().is_zero();"
+change = "let use_proxy = ty.0 != NamedCLType::Unit;"
+
+[[mutations]]
+name = "ep_gas_not_set"
+file = "src/entry_point.rs"
+pattern = """
+        env.set_gas(gas);
+"""
+change = """
+        let _: u64 = gas;
+"""
+
+[[mutations]]
+name = "ep_gas_not_required"
+file = "src/entry_point.rs"
+pattern = """
+    if is_mut {
+"""
+change = """
+    if false {
+"""
+
+[[mutations]]
+name = "ep_print_events_flag_ignored"
+file = "src/entry_point.rs"
+pattern = "let print_events = is_mut && args.get_flag(ARG_PRINT_EVENTS);"
+change = "let print_events = is_mut;"
+
+[[mutations]]
+name = "ep_captures_events_off"
+file = "src/entry_point.rs"
+pattern = "env.set_captures_events(print_events);"
+change = "env.set_captures_events(false);"
+
+[[mutations]]
+name = "ep_error_message_dropped"
+file = "src/entry_point.rs"
+pattern = '                _ => format!("{:?}", e)'
+change = "                _ => String::new()"
+
+[[mutations]]
+name = "ep_error_method_name"
+file = "src/entry_point.rs"
+pattern = "            method: method.to_string(),"
+change = "            method: contract_name.to_string(),"
+
+[[mutations]]
+name = "ep_events_not_collected"
+file = "src/entry_point.rs"
+pattern = "    let events = if print_events {"
+change = "    let events = if false {"
+
+[[mutations]]
+name = "ep_result_dropped"
+file = "src/entry_point.rs"
+pattern = "        result: result.0,"
+change = "        result: String::new(),"
+
+[[mutations]]
+name = "ep_events_empty_groups_kept"
+file = "src/entry_point.rs"
+pattern = """
+        if events.is_empty() {
+            continue;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "ep_events_group_by_type_name"
+file = "src/entry_point.rs"
+pattern = "            contract: deployed_contract.key_name(),"
+change = "            contract: deployed_contract.name(),"
+
+[[mutations]]
+name = "ep_events_of_called_contract_only"
+file = "src/entry_point.rs"
+pattern = "call_result.contract_events(&deployed_contract.address())"
+change = "call_result.contract_events(&contract_address)"
+
+[[mutations]]
+name = "rtargs_purse_not_skipped"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        if arg.name == "__cargo_purse" {
+            continue;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_list_lengths_unchecked"
+file = "src/entry_point/runtime_args.rs"
+pattern = ".all(|len| len == size);"
+change = ".all(|_len| true);"
+
+[[mutations]]
+name = "rtargs_list_length_prefix_dropped"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        buffer.extend(odra_schema::codec::to_bytes_or_err(size as u32)?);
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_list_column_major"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        for i in 0..size {
+            for values in &self.values {
+                buffer.extend_from_slice(values[i].inner_bytes());
+            }
+        }"""
+change = """
+        for values in &self.values {
+            for value in values.iter() {
+                buffer.extend_from_slice(value.inner_bytes());
+            }
+        }"""
+
+[[mutations]]
+name = "rtargs_group_not_cleared"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        self.values.clear();
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_group_parent_top_level"
+file = "src/entry_point/runtime_args.rs"
+pattern = "let parent = parts[parts.len() - 2].clone();"
+change = "let parent = parts[0].clone();"
+
+[[mutations]]
+name = "rtargs_missing_optional_empty"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+            vec![0u8]
+"""
+change = """
+            vec![]
+"""
+
+[[mutations]]
+name = "rtargs_bytes_as_list"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        NamedCLType::List(box NamedCLType::U8) => input[0].to_owned(),
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_list_length_off"
+file = "src/entry_point/runtime_args.rs"
+pattern = "to_bytes_or_err(input.len() as u32)?"
+change = "to_bytes_or_err(input.len() as u32 + 1)?"
+
+[[mutations]]
+name = "rtargs_list_cltype_any"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+            let cl_type = CLType::List(Box::new(odra_schema::codec::named_cl_type_to_cl_type(
+                inner
+            )));"""
+change = "            let cl_type = CLType::Any;"
+
+[[mutations]]
+name = "cmdargs_purse_listed"
+file = "src/entry_point/cmd_args.rs"
+pattern = '.filter(|arg| arg.name != "__cargo_purse")'
+change = ".filter(|_arg| true)"
+
+[[mutations]]
+name = "flatten_field_separator"
+file = "src/entry_point/utils.rs"
+pattern = 'name: format!("{}.{}", arg.name, field.name),'
+change = 'name: format!("{}_{}", arg.name, field.name),'
+
+[[mutations]]
+name = "flatten_enum_not_required"
+file = "src/entry_point/utils.rs"
+pattern = """
+                    .with_enum_variants(variant_info);
+                    if !arg.optional {
+                        ca = ca.required();
+                    }"""
+change = "                    .with_enum_variants(variant_info);"
+
+[[mutations]]
+name = "flatten_enum_not_list"
+file = "src/entry_point/utils.rs"
+pattern = """
+                    if is_list_element {
+                        ca = ca.list();
+                    }
+                    Ok(vec![ca])
+                }
+            }"""
+change = """
+                    Ok(vec![ca])
+                }
+            }"""
+
+[[mutations]]
+name = "flatten_enum_discriminant_zero"
+file = "src/entry_point/utils.rs"
+pattern = ".map(|v| (v.name.clone(), v.discriminant))"
+change = ".map(|v| (v.name.clone(), 0))"
+
+[[mutations]]
+name = "flatten_bytes_not_list"
+file = "src/entry_point/utils.rs"
+pattern = """
+                NamedCLType::List(Box::new(NamedCLType::U8))
+            )
+            .list();"""
+change = """
+                NamedCLType::List(Box::new(NamedCLType::U8))
+            );"""
+
+[[mutations]]
+name = "flatten_list_inner_not_list"
+file = "src/entry_point/utils.rs"
+pattern = "flatten_schema_arg(&arg, types, true)"
+change = "flatten_schema_arg(&arg, types, is_list_element)"
+
+[[mutations]]
+name = "factory_is_factory_all"
+file = "src/entry_point/factory.rs"
+pattern = "        .any(|entry_point| entry_point.name == BATCH_UPGRADE_CHILD_CONTRACT)"
+change = "        .all(|entry_point| entry_point.name == BATCH_UPGRADE_CHILD_CONTRACT)"
+
+[[mutations]]
+name = "factory_new_contract_missing_name"
+file = "src/entry_point/factory.rs"
+pattern = """
+                .transpose()?
+                .unwrap_or_default();"""
+change = """
+                .transpose()?
+                .unwrap_or_else(|| "child".to_string());"""
+
+[[mutations]]
+name = "utils_deploy_gas_not_set"
+file = "src/utils.rs"
+pattern = """
+            env.set_gas(gas);
+            let contract = Self::Contract::try_deploy(env, args)?;"""
+change = "            let contract = Self::Contract::try_deploy(env, args)?;"
+
+[[mutations]]
+name = "utils_deploy_gas_not_reset"
+file = "src/utils.rs"
+pattern = """
+            let contract = Self::Contract::try_deploy(env, args)?;
+            // Set back to 0 to avoid unintedend sending huge amount of gas in consequtive calls
+            env.set_gas(0);"""
+change = "            let contract = Self::Contract::try_deploy(env, args)?;"
+
+[[mutations]]
+name = "utils_deploy_cfg_gas_not_set"
+file = "src/utils.rs"
+pattern = """
+            env.set_gas(gas);
+            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"""
+change = "            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"
+
+[[mutations]]
+name = "utils_deploy_cfg_gas_not_reset"
+file = "src/utils.rs"
+pattern = """
+            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;
+            // Set back to 0 to avoid unintedend sending huge amount of gas in consequtive calls
+            env.set_gas(0);"""
+change = "            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"

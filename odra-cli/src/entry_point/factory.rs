@@ -74,6 +74,17 @@ mod tests {
         assert_eq!(args.get("value").cloned(), arg(10u32));
     }
 
+    /// Records the current fallback: the generated ref always passes `contract_name`.
+    #[test]
+    fn new_contract_without_a_name_stores_the_child_under_an_empty_key() {
+        let mut args = RuntimeArgs::new();
+        insert_cfg_args(NEW_CONTRACT, &mut args).unwrap();
+        assert_eq!(
+            args.get("odra_cfg_package_hash_key_name").cloned(),
+            arg(String::new())
+        );
+    }
+
     #[test]
     fn child_upgrades_are_factory_upgrades() {
         for entry_point in [UPGRADE_CHILD_CONTRACT, BATCH_UPGRADE_CHILD_CONTRACT] {
