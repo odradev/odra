@@ -459,13 +459,18 @@ fn put_transaction_error(e: casper_client::Error) -> LivenetError {
 
 #[cfg(test)]
 mod tests {
-    use super::{GasEntry, ProcessedTransaction};
+    use super::{put_transaction_error, GasEntry, ProcessedTransaction};
     use crate::casper_client::configuration::CasperClientConfiguration;
     use crate::casper_client::CasperClient;
     use crate::error::LivenetError;
-    use casper_types::execution::{Effects, ExecutionResult, ExecutionResultV2};
+    use casper_types::bytesrepr::Bytes;
+    use casper_types::contract_messages::{Message, MessagePayload, TopicNameHash};
+    use casper_types::execution::execution_result_v1::ExecutionEffect;
+    use casper_types::execution::{Effects, ExecutionResult, ExecutionResultV1, ExecutionResultV2};
     use casper_types::{account::AccountHash, Gas, InitiatorAddr, TransactionHash, U512};
     use casper_types::{contracts::ContractPackageHash, RuntimeArgs};
+    use casper_types::{runtime_args, EntityAddr, PublicKey, SecretKey, Timestamp, Transaction};
+    use odra_core::consts::PACKAGE_HASH_KEY_NAME_ARG;
     use odra_core::prelude::*;
     use odra_core::{CallDef, DeployReport};
 
@@ -575,5 +580,407 @@ mod tests {
             .unwrap();
         assert_eq!(client.last_transaction_gas(), U512::from(100));
         assert_eq!(client.gas_report().iter().count(), 1);
+    }
+
+    fn configuration(state_root_hash: Option<casper_types::Digest>) -> CasperClientConfiguration {
+        CasperClientConfiguration {
+            node_address: "http://localhost:1".to_string(),
+            events_url: "http://localhost:1/events".to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![key(1), key(2)],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 3,
+            ttl: 120,
+            state_root_hash
+        }
+    }
+
+    /// A test key generated from a fixed seed.
+    fn key(seed: u8) -> SecretKey {
+        SecretKey::ed25519_from_bytes([seed; 32]).unwrap()
+    }
+
+    /// A client with two test accounts and the gas set; nothing it is used for here reaches the
+    /// node.
+    fn signing_client() -> CasperClient {
+        let mut client = CasperClient::new(configuration(None));
+        client.set_gas(5);
+        client
+    }
+
+    /// A client whose reads are pinned to a past state root hash: every transaction is refused
+    /// before anything is sent.
+    fn pinned_client(gas: u64) -> CasperClient {
+        let mut client =
+            CasperClient::new(configuration(Some(casper_types::Digest::hash(b"past"))));
+        client.set_gas(gas);
+        client
+    }
+
+    fn assert_refused_as_pinned<T: core::fmt::Debug>(result: Result<T, LivenetError>) {
+        match result {
+            Err(LivenetError::ClientError(message)) => assert!(
+                message.starts_with("Transactions are disabled while reads are pinned"),
+                "{message}"
+            ),
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    const ACCOUNT: Address = Address::Account(AccountHash::new([9; 32]));
+
+    fn timestamp() -> Timestamp {
+        Timestamp::from(1_000)
+    }
+
+    /// The payload of a V1 transaction, as the node receives it in JSON.
+    fn payload(transaction: &Transaction) -> serde_json::Value {
+        let Transaction::V1(v1) = transaction else {
+            panic!("not a V1 transaction: {transaction:?}")
+        };
+        v1.verify().expect("signed by the initiator");
+        serde_json::to_value(transaction).unwrap()["Version1"]["payload"].clone()
+    }
+
+    fn assert_signed_by(transaction: &Transaction, key: &SecretKey) {
+        let json = serde_json::to_value(transaction).unwrap();
+        let public_key = PublicKey::from(key).to_hex_string();
+        assert_eq!(
+            json["Version1"]["payload"]["initiator_addr"]["PublicKey"],
+            public_key.as_str()
+        );
+        assert_eq!(
+            json["Version1"]["approvals"][0]["signer"],
+            public_key.as_str()
+        );
+        assert_eq!(json["Version1"]["approvals"].as_array().unwrap().len(), 1);
+    }
+
+    fn assert_common_fields(payload: &serde_json::Value) {
+        assert_eq!(payload["chain_name"], "casper-net-1");
+        assert_eq!(payload["ttl"], "2m");
+        assert_eq!(payload["timestamp"], "1970-01-01T00:00:01.000Z");
+        assert_eq!(payload["fields"]["scheduling"], "Standard");
+    }
+
+    #[test]
+    fn wasm_deploy_is_an_install_session_paid_with_the_gas_set() {
+        let client = signing_client();
+        let args = runtime_args! { "a" => 1u32 };
+        let transaction = client
+            .new_wasm_deploy_transaction(Bytes::from(vec![1u8, 2]), args, timestamp())
+            .unwrap();
+        let payload = payload(&transaction);
+        assert_common_fields(&payload);
+        assert_signed_by(&transaction, &key(1));
+        assert_eq!(
+            payload["pricing_mode"],
+            serde_json::json!({ "PaymentLimited": {
+                "payment_amount": 5, "gas_price_tolerance": 3, "standard_payment": true
+            }})
+        );
+        assert_eq!(
+            payload["fields"]["target"],
+            serde_json::json!({ "Session": {
+                "is_install_upgrade": true, "module_bytes": "0102", "runtime": "VmCasperV1"
+            }})
+        );
+        assert_eq!(payload["fields"]["entry_point"], "Call");
+        assert_eq!(payload["fields"]["args"]["Named"][0][0], "a");
+        assert_eq!(payload["fields"]["args"]["Named"][0][1]["parsed"], 1);
+    }
+
+    #[test]
+    fn transfer_is_native_with_a_fixed_payment() {
+        let client = signing_client();
+        let transaction = client
+            .new_transfer_transaction(ACCOUNT, U512::from(7), timestamp())
+            .unwrap();
+        let payload = payload(&transaction);
+        assert_common_fields(&payload);
+        assert_signed_by(&transaction, &key(1));
+        assert_eq!(
+            payload["pricing_mode"],
+            serde_json::json!({ "PaymentLimited": {
+                "payment_amount": 100_000_000u64, "gas_price_tolerance": 3, "standard_payment": true
+            }})
+        );
+        assert_eq!(payload["fields"]["target"], "Native");
+        assert_eq!(payload["fields"]["entry_point"], "Transfer");
+        let args = &payload["fields"]["args"]["Named"];
+        assert_eq!(args[0][0], "target");
+        assert_eq!(args[0][1]["parsed"], "09".repeat(32));
+        assert_eq!(args[1][0], "amount");
+        assert_eq!(args[1][1]["parsed"], "7");
+    }
+
+    #[test]
+    fn call_targets_the_package_and_pays_the_gas_plus_the_attached_value() {
+        let client = signing_client();
+        let call_def =
+            CallDef::new("inc", true, runtime_args! { "b" => 2u8 }).with_amount(U512::from(10));
+        let transaction = client
+            .new_call_transaction(CONTRACT, call_def, timestamp())
+            .unwrap();
+        let payload = payload(&transaction);
+        assert_common_fields(&payload);
+        assert_signed_by(&transaction, &key(1));
+        // Records the current behaviour: the attached value is added to the payment limit of a
+        // direct call. HostEnv sends calls with a value through the proxy instead.
+        assert_eq!(
+            payload["pricing_mode"],
+            serde_json::json!({ "PaymentLimited": {
+                "payment_amount": 15, "gas_price_tolerance": 3, "standard_payment": true
+            }})
+        );
+        assert_eq!(
+            payload["fields"]["target"],
+            serde_json::json!({ "Stored": {
+                "id": { "ByPackageHash": { "addr": "01".repeat(32), "version": null } },
+                "runtime": "VmCasperV1"
+            }})
+        );
+        assert_eq!(
+            payload["fields"]["entry_point"],
+            serde_json::json!({ "Custom": "inc" })
+        );
+        assert_eq!(payload["fields"]["args"]["Named"][0][0], "b");
+        assert_eq!(payload["fields"]["args"]["Named"][0][1]["parsed"], 2);
+    }
+
+    #[test]
+    fn transactions_are_signed_by_the_selected_caller() {
+        let mut client = signing_client();
+        let second = client.get_account(1);
+        client.set_caller(second);
+        let transaction = client
+            .new_transfer_transaction(ACCOUNT, U512::one(), timestamp())
+            .unwrap();
+        assert_signed_by(&transaction, &key(2));
+    }
+
+    #[test]
+    fn transfer_to_a_contract_is_refused() {
+        let client = signing_client();
+        assert!(matches!(
+            client.new_transfer_transaction(CONTRACT, U512::one(), timestamp()),
+            Err(LivenetError::InvalidTransferTarget(CONTRACT))
+        ));
+    }
+
+    #[test]
+    fn call_of_an_account_is_refused() {
+        let client = signing_client();
+        // Records the current behaviour: the error says "transfer" for a contract call.
+        assert!(matches!(
+            client.new_call_transaction(ACCOUNT, call(), timestamp()),
+            Err(LivenetError::InvalidTransferTarget(ACCOUNT))
+        ));
+    }
+
+    fn deploy_args() -> RuntimeArgs {
+        runtime_args! { PACKAGE_HASH_KEY_NAME_ARG => "counter_package_hash".to_string() }
+    }
+
+    #[test]
+    fn deploy_needs_the_package_hash_key_name() {
+        let client = pinned_client(5);
+        let missing = client.deploy_wasm("Counter", RuntimeArgs::new(), timestamp(), vec![]);
+        match missing {
+            Err(LivenetError::ExecutionError(message)) => assert_eq!(
+                message,
+                "Missing required argument: odra_cfg_package_hash_key_name"
+            ),
+            other => panic!("unexpected {other:?}")
+        }
+        let not_a_string = runtime_args! { PACKAGE_HASH_KEY_NAME_ARG => 1u8 };
+        match client.deploy_wasm("Counter", not_a_string, timestamp(), vec![]) {
+            Err(LivenetError::ExecutionError(message)) => assert!(
+                message.starts_with("Failed to parse odra_cfg_package_hash_key_name argument"),
+                "{message}"
+            ),
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn deploy_needs_the_gas() {
+        let client = pinned_client(0);
+        assert!(matches!(
+            client.deploy_wasm("Counter", deploy_args(), timestamp(), vec![]),
+            Err(LivenetError::GasNotSet)
+        ));
+    }
+
+    #[test]
+    fn transactions_are_refused_while_reads_are_pinned() {
+        let client = pinned_client(5);
+        assert_refused_as_pinned(client.deploy_wasm("Counter", deploy_args(), timestamp(), vec![]));
+        assert_refused_as_pinned(client.transfer(ACCOUNT, U512::one(), timestamp()));
+        assert_refused_as_pinned(client.deploy_entrypoint_call(CONTRACT, call(), timestamp()));
+        assert_refused_as_pinned(client.deploy_entrypoint_call_with_proxy(
+            CONTRACT,
+            call(),
+            timestamp()
+        ));
+        assert_eq!(client.gas_report().iter().count(), 0);
+    }
+
+    #[test]
+    fn proxy_call_needs_a_contract() {
+        let client = pinned_client(5);
+        match client.deploy_entrypoint_call_with_proxy(ACCOUNT, call(), timestamp()) {
+            Err(LivenetError::ExecutionError(message)) => {
+                assert!(
+                    message.contains("is not a contract package hash"),
+                    "{message}"
+                )
+            }
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn processed_transaction_drops_the_cached_state_root_hash() {
+        let client = signing_client();
+        client.cache_state_root_hash(casper_types::Digest::hash(b"before"));
+        client
+            .process_transaction(processed(1, None), hash(), GasEntry::Transfer)
+            .unwrap();
+        assert_eq!(client.cached_state_root_hash(), None);
+    }
+
+    #[test]
+    fn messages_of_a_processed_transaction_are_recorded() {
+        let client = signing_client();
+        let entity = EntityAddr::SmartContract([3; 32]);
+        let payload = Bytes::from(vec![1u8, 2, 3]);
+        let mut processed = processed(1, None);
+        processed.messages = vec![Message::new(
+            entity,
+            MessagePayload::Bytes(payload.clone()),
+            "odra_events".to_string(),
+            TopicNameHash::new([0x4d; 32]),
+            0,
+            0
+        )];
+        client
+            .process_transaction(processed, hash(), GasEntry::Transfer)
+            .unwrap();
+        assert_eq!(client.recorded_native_events_count(&[entity]), 1);
+        assert_eq!(client.recorded_native_event(&[entity], 0), Some(payload));
+    }
+
+    #[test]
+    fn failed_transaction_returns_the_node_message() {
+        let client = signing_client();
+        let result = client.process_transaction(
+            processed(1, Some("User error: 1")),
+            hash(),
+            GasEntry::Transfer
+        );
+        match result {
+            Err(error @ LivenetError::ExecutionError(_)) => {
+                assert_eq!(error.error_message(), "User error: 1")
+            }
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    fn processed_v1(cost: u64, error_message: Option<&str>) -> ProcessedTransaction {
+        let effect = ExecutionEffect::default();
+        let cost = U512::from(cost);
+        let execution_result = match error_message {
+            None => ExecutionResultV1::Success {
+                effect,
+                transfers: vec![],
+                cost
+            },
+            Some(message) => ExecutionResultV1::Failure {
+                effect,
+                transfers: vec![],
+                cost,
+                error_message: message.to_string()
+            }
+        };
+        ProcessedTransaction {
+            execution_result: ExecutionResult::V1(execution_result),
+            messages: vec![]
+        }
+    }
+
+    #[test]
+    fn legacy_results_report_their_cost() {
+        let client = signing_client();
+        let entry = GasEntry::ContractCall(CONTRACT, call());
+        client
+            .process_transaction(processed_v1(700, None), hash(), entry)
+            .unwrap();
+        assert_eq!(client.last_transaction_gas(), U512::from(700));
+        let entry = GasEntry::ContractCall(CONTRACT, call());
+        let failed =
+            client.process_transaction(processed_v1(900, Some("User error: 2")), hash(), entry);
+        match failed {
+            Err(error @ LivenetError::ExecutionError(_)) => {
+                assert_eq!(error.error_message(), "User error: 2")
+            }
+            other => panic!("unexpected {other:?}")
+        }
+        assert_eq!(client.last_transaction_gas(), U512::from(900));
+        assert_eq!(client.gas_report().iter().count(), 2);
+    }
+
+    fn put_error(data: Option<serde_json::Value>) -> casper_client::Error {
+        casper_client::Error::ResponseIsRpcError {
+            rpc_id: casper_client::JsonRpcId::String("1".to_string()),
+            rpc_method: "account_put_transaction",
+            error: serde_json::from_value(serde_json::json!({
+                "code": -32008,
+                "message": "Invalid transaction",
+                "data": data
+            }))
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn rejected_transaction_keeps_the_rpc_method_and_data() {
+        match put_transaction_error(put_error(Some(serde_json::json!("invalid approval")))) {
+            LivenetError::RpcRequestError(method, data) => {
+                assert_eq!(method, "account_put_transaction");
+                assert_eq!(data, "\"invalid approval\"");
+            }
+            other => panic!("unexpected {other:?}")
+        }
+        match put_transaction_error(put_error(None)) {
+            LivenetError::RpcRequestError(_, data) => assert_eq!(data, "No data"),
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn unknown_sender_is_explained() {
+        let data = serde_json::json!("the transaction was invalid: no such addressable entity");
+        match put_transaction_error(put_error(Some(data))) {
+            LivenetError::RpcRequestError(_, data) => {
+                assert!(data.starts_with("\"the transaction was invalid"), "{data}");
+                assert!(
+                    data.contains("fund it with CSPR before deploying"),
+                    "{data}"
+                );
+            }
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn other_put_failures_are_execution_errors() {
+        let error = casper_client::Error::EmptyKeygenPath;
+        let expected = format!("Failed to put transaction: {error}");
+        match put_transaction_error(error) {
+            LivenetError::ExecutionError(message) => assert_eq!(message, expected),
+            other => panic!("unexpected {other:?}")
+        }
     }
 }

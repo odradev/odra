@@ -287,3 +287,553 @@ change = """
         }
     }
 }"""
+
+[[mutations]]
+name = "tx_deploy_gas_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        if self.gas.is_zero() {
+            return Err(LivenetError::GasNotSet);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "tx_deploy_key_name_arg_wrong"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .get(PACKAGE_HASH_KEY_NAME_ARG)
+            .ok_or_else(|| {"""
+change = """
+            .get(PACKAGE_HASH_ARG)
+            .ok_or_else(|| {"""
+
+[[mutations]]
+name = "tx_deploy_missing_arg_message"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    "Missing required argument: {}",
+                    PACKAGE_HASH_KEY_NAME_ARG"""
+change = """
+                    "Missing required argument: {}",
+                    PACKAGE_HASH_ARG"""
+
+[[mutations]]
+name = "tx_deploy_file_name_without_extension"
+file = "src/casper_client/transactions.rs"
+pattern = 'GasEntry::WasmDeploy(format!("{}.wasm", contract_name));'
+change = "GasEntry::WasmDeploy(contract_name.to_string());"
+skip = "needs a node/nctl (no-keys rule): the gas entry is recorded only after the node executed the deploy; offline the transaction stops at ensure_not_pinned before process_transaction"
+
+[[mutations]]
+name = "tx_proxy_not_pinned_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction = self.new_wasm_deploy_transaction(module_bytes, args, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());
+        self.ensure_not_pinned()?;"""
+change = """
+        let transaction = self.new_wasm_deploy_transaction(module_bytes, args, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());"""
+
+[[mutations]]
+name = "tx_call_not_pinned_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction = self.new_call_transaction(addr, call_def, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());
+        self.ensure_not_pinned()?;"""
+change = """
+        let transaction = self.new_call_transaction(addr, call_def, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());"""
+
+[[mutations]]
+name = "tx_put_not_pinned_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        log::debug("[TX] Starting event watcher before sending transaction...");
+        self.ensure_not_pinned()?;"""
+change = '        log::debug("[TX] Starting event watcher before sending transaction...");'
+
+[[mutations]]
+name = "tx_proxy_accepts_accounts"
+file = "src/casper_client/transactions.rs"
+pattern = "let hash = address.as_contract_package_hash().ok_or_else(|| {"
+change = "let hash = address.as_contract_package_hash().copied().or(Some(Default::default())).ok_or_else(|| {"
+
+[[mutations]]
+name = "tx_process_keeps_state_root_hash"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        self.invalidate_state_root_hash();
+        self.record_messages"""
+change = "        self.record_messages"
+
+[[mutations]]
+name = "tx_process_messages_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = "self.record_messages(processed.messages);"
+change = "drop(processed.messages);"
+
+[[mutations]]
+name = "tx_process_v1_failure_ok"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    Err(LivenetError::ExecutionError(error_message.to_string()))
+                }
+                Success"""
+change = """
+                    let _ = error_message;
+                    Ok(())
+                }
+                Success"""
+
+[[mutations]]
+name = "tx_process_v2_failure_ok"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    Err(LivenetError::ExecutionError(error_message.to_string()))
+                }
+            }
+        }"""
+change = """
+                    let _ = error_message;
+                    Ok(())
+                }
+            }
+        }"""
+
+[[mutations]]
+name = "tx_consumed_gas_v1_zero"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        ExecutionResult::V1(Failure { cost, .. }) | ExecutionResult::V1(Success { cost, .. }) => {
+            *cost
+        }"""
+change = """
+        ExecutionResult::V1(Failure { .. }) | ExecutionResult::V1(Success { .. }) => {
+            U512::zero()
+        }"""
+
+[[mutations]]
+name = "tx_consumed_gas_v2_cost"
+file = "src/casper_client/transactions.rs"
+pattern = "ExecutionResult::V2(r) => r.consumed.value()"
+change = "ExecutionResult::V2(r) => r.cost"
+
+[[mutations]]
+name = "tx_wasm_not_install_upgrade"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction_builder = TransactionV1Builder::new_session(
+            true,"""
+change = """
+        let transaction_builder = TransactionV1Builder::new_session(
+            false,"""
+
+[[mutations]]
+name = "tx_wasm_args_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            transaction_builder
+                .with_runtime_args(args)
+                .with_ttl(self.configuration.ttl())"""
+change = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())"""
+
+[[mutations]]
+name = "tx_wasm_ttl_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                .with_runtime_args(args)
+                .with_ttl(self.configuration.ttl())"""
+change = "                .with_runtime_args(args)"
+
+[[mutations]]
+name = "tx_wasm_timestamp_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                .with_pricing_mode(self.pricing_mode())
+                .with_secret_key(self.secret_key())
+                .with_timestamp(timestamp)"""
+change = """
+                .with_pricing_mode(self.pricing_mode())
+                .with_secret_key(self.secret_key())"""
+
+[[mutations]]
+name = "tx_pricing_mode_payment_zero"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            payment_amount: self.gas.as_u64(),
+"""
+change = """
+            payment_amount: 0,
+"""
+
+[[mutations]]
+name = "tx_pricing_mode_tolerance_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: self.configuration.gas_price_tolerance(),"""
+change = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: 1,"""
+
+[[mutations]]
+name = "tx_pricing_mode_not_standard"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: self.configuration.gas_price_tolerance(),
+            standard_payment: true"""
+change = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: self.configuration.gas_price_tolerance(),
+            standard_payment: false"""
+
+[[mutations]]
+name = "tx_transfer_gas_constant"
+file = "src/casper_client/transactions.rs"
+pattern = "const NATIVE_TRANSFER_GAS: u64 = 100_000_000u64;"
+change = "const NATIVE_TRANSFER_GAS: u64 = 10_000_000u64;"
+
+[[mutations]]
+name = "tx_transfer_tolerance_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    payment_amount: NATIVE_TRANSFER_GAS,
+                    gas_price_tolerance: self.configuration.gas_price_tolerance(),"""
+change = """
+                    payment_amount: NATIVE_TRANSFER_GAS,
+                    gas_price_tolerance: 1,"""
+
+[[mutations]]
+name = "tx_transfer_target_error_variant"
+file = "src/casper_client/transactions.rs"
+pattern = """
+.ok_or(LivenetError::InvalidTransferTarget(to))?
+        );"""
+change = """
+.ok_or(LivenetError::InvalidTransaction)?
+        );"""
+
+[[mutations]]
+name = "tx_transfer_chain_name_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name(self.configuration.chain_name())
+                .with_pricing_mode(PricingMode::PaymentLimited {
+                    payment_amount: NATIVE_TRANSFER_GAS,"""
+change = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name("casper")
+                .with_pricing_mode(PricingMode::PaymentLimited {
+                    payment_amount: NATIVE_TRANSFER_GAS,"""
+
+[[mutations]]
+name = "tx_call_payment_without_amount"
+file = "src/casper_client/transactions.rs"
+pattern = "payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),"
+change = "payment_amount: self.gas.as_u64(),"
+
+[[mutations]]
+name = "tx_call_args_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .with_runtime_args(call_def.args().clone())
+"""
+change = ""
+
+[[mutations]]
+name = "tx_call_tolerance_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),
+                gas_price_tolerance: self.configuration.gas_price_tolerance(),"""
+change = """
+                payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),
+                gas_price_tolerance: 1,"""
+
+[[mutations]]
+name = "tx_call_timestamp_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .with_timestamp(timestamp)
+            .with_runtime_args(call_def.args().clone())"""
+change = "            .with_runtime_args(call_def.args().clone())"
+
+[[mutations]]
+name = "tx_call_target_error_variant"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .ok_or(LivenetError::InvalidTransferTarget(to))?;
+        let transaction_builder = TransactionV1Builder::new_targeting_package("""
+change = """
+            .ok_or(LivenetError::InvalidTransaction)?;
+        let transaction_builder = TransactionV1Builder::new_targeting_package("""
+
+[[mutations]]
+name = "tx_put_error_hint_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = 'let data = if data.contains("no such addressable entity") {'
+change = 'let data = if data.contains("no such addressable entity") && false {'
+
+[[mutations]]
+name = "tx_put_error_no_data_text"
+file = "src/casper_client/transactions.rs"
+pattern = '.map_or_else(|| "No data".to_string(), |d| d.to_string());'
+change = ".map_or_else(String::new, |d| d.to_string());"
+
+[[mutations]]
+name = "tx_put_error_method_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = "LivenetError::RpcRequestError(rpc_method.to_string(), data)"
+change = "LivenetError::RpcRequestError(String::new(), data)"
+
+[[mutations]]
+name = "tx_put_error_other_message"
+file = "src/casper_client/transactions.rs"
+pattern = '_ => LivenetError::ExecutionError(format!("Failed to put transaction: {}", e))'
+change = "_ => LivenetError::ExecutionError(e.to_string())"
+
+[[mutations]]
+name = "client_cache_reset_never"
+file = "src/casper_client.rs"
+pattern = "if self.state_root_hash != Some(state_root_hash) {"
+change = "if self.state_root_hash.is_none() {"
+
+[[mutations]]
+name = "client_cache_reset_keeps_global_state"
+file = "src/casper_client.rs"
+pattern = """
+            self.global_state.clear();
+"""
+change = ""
+
+[[mutations]]
+name = "client_cache_reset_keeps_dictionary"
+file = "src/casper_client.rs"
+pattern = """
+            self.dictionary.clear();
+"""
+change = ""
+
+[[mutations]]
+name = "client_record_messages_string_payloads_too"
+file = "src/casper_client.rs"
+pattern = """
+            if let MessagePayload::Bytes(bytes) = message.payload() {
+                native_events
+                    .entry(*message.entity_addr())
+                    .or_default()
+                    .push(bytes.clone());
+            }"""
+change = """
+            let bytes = match message.payload() {
+                MessagePayload::Bytes(bytes) => bytes.clone(),
+                MessagePayload::String(s) => Bytes::from(s.as_bytes().to_vec())
+            };
+            native_events
+                .entry(*message.entity_addr())
+                .or_default()
+                .push(bytes);"""
+
+[[mutations]]
+name = "client_record_gas_last_not_set"
+file = "src/casper_client.rs"
+pattern = """
+        *self.last_transaction_gas.borrow_mut() = gas;
+"""
+change = """
+        let _ = gas;
+"""
+
+[[mutations]]
+name = "client_native_events_count_first_entity_only"
+file = "src/casper_client.rs"
+pattern = """
+        entity_addrs
+            .iter()
+            .map(|entity_addr| native_events.get(entity_addr).map_or(0, Vec::len))
+            .sum()"""
+change = """
+        entity_addrs
+            .iter()
+            .take(1)
+            .map(|entity_addr| native_events.get(entity_addr).map_or(0, Vec::len))
+            .sum()"""
+
+[[mutations]]
+name = "client_native_event_newest_entity_first"
+file = "src/casper_client.rs"
+pattern = """
+            .iter()
+            .flat_map(|entity_addr| native_events.get(entity_addr).into_iter().flatten())"""
+change = """
+            .iter()
+            .rev()
+            .flat_map(|entity_addr| native_events.get(entity_addr).into_iter().flatten())"""
+
+[[mutations]]
+name = "client_native_event_off_by_one"
+file = "src/casper_client.rs"
+pattern = """
+            .nth(index)
+"""
+change = """
+            .nth(index + 1)
+"""
+
+[[mutations]]
+name = "client_cached_global_state_ignores_path"
+file = "src/casper_client.rs"
+pattern = "cache.global_state.get(&(*key, path.to_vec())).cloned()"
+change = "cache.global_state.get(&(*key, vec![])).cloned()"
+
+[[mutations]]
+name = "client_cache_global_state_no_reset"
+file = "src/casper_client.rs"
+pattern = """
+        cache.reset_to(state_root_hash);
+        cache.global_state.insert((key, path), value);"""
+change = "        cache.global_state.insert((key, path), value);"
+
+[[mutations]]
+name = "client_cached_dictionary_no_reset"
+file = "src/casper_client.rs"
+pattern = """
+        cache.reset_to(state_root_hash);
+        cache.dictionary.get(item).cloned()"""
+change = "        cache.dictionary.get(item).cloned()"
+
+[[mutations]]
+name = "client_cached_state_root_ttl_ignored"
+file = "src/casper_client.rs"
+pattern = ".filter(|(_, fetched_at)| fetched_at.elapsed() < STATE_ROOT_HASH_TTL)"
+change = ".filter(|(_, fetched_at)| fetched_at.elapsed() < STATE_ROOT_HASH_TTL * 1000)"
+
+[[mutations]]
+name = "client_cached_state_root_ttl_zero"
+file = "src/casper_client.rs"
+pattern = "const STATE_ROOT_HASH_TTL: Duration = Duration::from_secs(5);"
+change = "const STATE_ROOT_HASH_TTL: Duration = Duration::from_secs(0);"
+
+[[mutations]]
+name = "client_pinned_hash_not_kept"
+file = "src/casper_client.rs"
+pattern = """
+            pinned_state_root_hash: configuration.state_root_hash,
+"""
+change = """
+            pinned_state_root_hash: None,
+"""
+
+[[mutations]]
+name = "client_pinned_accessor_none"
+file = "src/casper_client.rs"
+pattern = """
+    pub fn pinned_state_root_hash(&self) -> Option<Digest> {
+        self.pinned_state_root_hash"""
+change = """
+    pub fn pinned_state_root_hash(&self) -> Option<Digest> {
+        None"""
+
+[[mutations]]
+name = "client_pinned_error_message_without_hash"
+file = "src/casper_client.rs"
+pattern = """
+                 ({ENV_STATE_ROOT_HASH})",
+                base16::encode_lower(&digest)"""
+change = """
+                 ({ENV_STATE_ROOT_HASH})",
+                """""
+
+[[mutations]]
+name = "accounts_set_gas_ignored"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        self.gas = gas.into();
+"""
+change = """
+        let _ = gas;
+"""
+
+[[mutations]]
+name = "accounts_public_key_first_account"
+file = "src/casper_client/accounts.rs"
+pattern = "PublicKey::from(&self.configuration.secret_keys[self.active_account])"
+change = "PublicKey::from(&self.configuration.secret_keys[0])"
+
+[[mutations]]
+name = "accounts_secret_key_first_account"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        &self.configuration.secret_keys[self.active_account]
+"""
+change = """
+        &self.configuration.secret_keys[0]
+"""
+
+[[mutations]]
+name = "accounts_sign_with_active_key"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        let secret_key = self.address_secret_key(address);
+        let public_key = &PublicKey::from(secret_key);"""
+change = """
+        let secret_key = self.secret_key();
+        let public_key = &PublicKey::from(secret_key);"""
+
+[[mutations]]
+name = "accounts_get_account_bound_off_by_one"
+file = "src/casper_client/accounts.rs"
+pattern = "if index >= self.secret_keys().len() {"
+change = "if index > self.secret_keys().len() {"
+
+[[mutations]]
+name = "accounts_set_caller_unknown_ignored"
+file = "src/casper_client/accounts.rs"
+pattern = """
+            None => panic!("Key for address {:?} is not loaded", address)
+        }
+    }
+
+    fn address_secret_key"""
+change = """
+            None => {}
+        }
+    }
+
+    fn address_secret_key"""
+
+[[mutations]]
+name = "accounts_address_public_key_active"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        PublicKey::from(self.address_secret_key(address))
+"""
+change = """
+        let _ = address;
+        self.public_key()
+"""
+
+[[mutations]]
+name = "node_era_duration_millis_as_seconds"
+file = "src/casper_client/node.rs"
+pattern = """
+        Ok(time_diff.millis())
+"""
+change = """
+        Ok(time_diff.millis() / 1000)
+"""
+
+[[mutations]]
+name = "node_era_duration_not_string_ok"
+file = "src/casper_client/node.rs"
+pattern = "let era_duration_str = era_duration.as_str().ok_or_else(|| {"
+change = 'let era_duration_str = era_duration.as_str().or(Some("0s")).ok_or_else(|| {'
