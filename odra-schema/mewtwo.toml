@@ -1888,3 +1888,65 @@ name = "dc_byte_array_decimal_separator"
 file = "src/codec/decoder.rs"
 pattern = 'dec.push_str(&format!("{}, ", val));'
 change = 'dec.push_str(&format!("{},", val));'
+
+[[mutations]]
+name = "sl_finish_state_key_swapped"
+file = "src/storage_layout.rs"
+pattern = "                    key: state_key(&self.path, &self.mapping_data)"
+change = "                    key: state_key(&self.mapping_data, &self.path)"
+
+[[mutations]]
+name = "sl_unknown_field_name_lost"
+file = "src/storage_layout.rs"
+pattern = """
+                name: segment.to_string(),
+                available:"""
+change = """
+                name: String::new(),
+                available:"""
+
+[[mutations]]
+name = "lib_unique_codes_checked_for_module"
+file = "src/lib.rs"
+pattern = "    assert_error_codes_are_unique(contract_name, &errors);"
+change = "    assert_error_codes_are_unique(module_name, &errors);"
+
+[[mutations]]
+name = "lib_schema_contract_name_from_module"
+file = "src/lib.rs"
+pattern = "        contract_name: contract_name.to_string(),"
+change = "        contract_name: module_name.to_string(),"
+
+[[mutations]]
+name = "dc_event_name_error_kind"
+file = "src/codec/decoder.rs"
+pattern = 'FromBytes::from_bytes(bytes).map_err(|_| Error::InvalidEventType("Unknown".to_string()))?;'
+change = "FromBytes::from_bytes(bytes).map_err(|_| Error::Deserialization)?;"
+
+[[mutations]]
+name = "dc_enum_tag_u32"
+file = "src/codec/decoder.rs"
+pattern = "            let ty = Type(NamedCLType::U8);"
+change = "            let ty = Type(NamedCLType::U32);"
+
+[[mutations]]
+name = "cx_result_ok_tag_err"
+file = "src/codec/mod.rs"
+pattern = "                result.push(RESULT_OK_TAG);"
+change = "                result.push(RESULT_ERR_TAG);"
+
+[[mutations]]
+name = "cx_some_tag_none"
+file = "src/codec/mod.rs"
+pattern = "let mut result = vec![OPTION_SOME_TAG];"
+change = "let mut result = vec![OPTION_NONE_TAG];"
+
+[[mutations]]
+name = "lib_error_codes_collisions_separator"
+file = "src/lib.rs"
+pattern = """
+        collisions.join("; ")
+    ))"""
+change = """
+        collisions.join(", ")
+    ))"""

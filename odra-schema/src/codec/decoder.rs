@@ -504,5 +504,10 @@ mod tests {
             decode_event(&event("event_Missing"), &types()),
             Err(DecodeError::Value(Error::InvalidEventType(name))) if name == "Missing"
         ));
+        // Bytes that do not start with a name.
+        assert!(matches!(
+            decode_event(&[1], &types()),
+            Err(DecodeError::Value(Error::InvalidEventType(name))) if name == "Unknown"
+        ));
     }
 }
