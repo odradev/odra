@@ -356,3 +356,293 @@ name = "types_variant_list_separator"
 file = "src/types/mod.rs"
 pattern = '.join("|")'
 change = '.join(",")'
+
+[[mutations]]
+name = "container_source_memory_name"
+file = "src/container.rs"
+pattern = 'Self::Memory => f.write_str("Memory")'
+change = 'Self::Memory => f.write_str("memory")'
+
+[[mutations]]
+name = "container_source_file_path"
+file = "src/container.rs"
+pattern = "Self::File { path } => f.write_str(&path.to_string_lossy())"
+change = "Self::File { path } => f.write_str(&path.file_name().unwrap_or_default().to_string_lossy())"
+
+[[mutations]]
+name = "container_file_empty_path_used"
+file = "src/container.rs"
+pattern = "Some(path_str) if !path_str.to_str().unwrap_or_default().is_empty() => {"
+change = "Some(path_str) => {"
+
+[[mutations]]
+name = "container_file_default_not_pushed"
+file = "src/container.rs"
+pattern = """
+                path.push(&default_file);
+"""
+change = """
+                let _ = default_file;
+"""
+
+[[mutations]]
+name = "container_file_exists_check_flipped"
+file = "src/container.rs"
+pattern = """
+        if !path.exists() {
+"""
+change = """
+        if path.exists() {
+"""
+
+[[mutations]]
+name = "container_file_parent_not_created"
+file = "src/container.rs"
+pattern = """
+            std::fs::create_dir_all(parent_path)?;
+"""
+change = """
+            let _ = parent_path;
+"""
+
+[[mutations]]
+name = "container_file_write_skipped"
+file = "src/container.rs"
+pattern = """
+        file.write_all(content.as_bytes())
+            .map_err(ContractError::Io)?;
+"""
+change = """
+        let _ = (&mut file, content);
+"""
+
+[[mutations]]
+name = "container_backup_overwrites"
+file = "src/container.rs"
+pattern = """
+        while new_path.exists() {
+"""
+change = """
+        if new_path.exists() {
+"""
+
+[[mutations]]
+name = "container_backup_extension"
+file = "src/container.rs"
+pattern = 'let mut new_path = self.file_path.with_extension("old");'
+change = 'let mut new_path = self.file_path.with_extension("bak");'
+
+[[mutations]]
+name = "container_backup_not_copied"
+file = "src/container.rs"
+pattern = """
+        std::fs::copy(&self.file_path, new_path).map_err(ContractError::Io)?;
+"""
+change = """
+        let _ = new_path;
+"""
+
+[[mutations]]
+name = "container_instance_ignores_data"
+file = "src/container.rs"
+pattern = """
+            Ok(data) => Self {
+                data: std::cell::RefCell::new(data),"""
+change = """
+            Ok(_data) => Self {
+                data: std::cell::RefCell::new(Default::default()),"""
+
+[[mutations]]
+name = "container_override_not_cleared"
+file = "src/container.rs"
+pattern = """
+            DEPLOY_MODE_OVERRIDE => {
+                self.data.borrow_mut().contracts.clear();"""
+change = "            DEPLOY_MODE_OVERRIDE => {"
+
+[[mutations]]
+name = "container_override_not_written"
+file = "src/container.rs"
+pattern = """
+                storage.write(&data)?;
+                log("Contracts configuration has been overridden");"""
+change = """
+                let _ = (&mut storage, &data);
+                log("Contracts configuration has been overridden");"""
+
+[[mutations]]
+name = "container_archive_no_backup"
+file = "src/container.rs"
+pattern = """
+                self.storage.borrow().backup()?;
+"""
+change = ""
+
+[[mutations]]
+name = "container_archive_not_cleared"
+file = "src/container.rs"
+pattern = """
+                self.storage.borrow().backup()?;
+                self.data.borrow_mut().contracts.clear();"""
+change = "                self.storage.borrow().backup()?;"
+
+[[mutations]]
+name = "container_archive_not_written"
+file = "src/container.rs"
+pattern = """
+                storage.write(&data)?;
+                log("Starting fresh"""
+change = """
+                let _ = (&mut storage, &data);
+                log("Starting fresh"""
+
+[[mutations]]
+name = "container_default_mode_clears"
+file = "src/container.rs"
+pattern = "_ => {} // default mode does nothing"
+change = "_ => self.data.borrow_mut().contracts.clear()"
+
+[[mutations]]
+name = "container_add_not_written"
+file = "src/container.rs"
+pattern = """
+        storage.write(&data)
+    }
+"""
+change = """
+        drop((data, storage));
+        Ok(())
+    }
+"""
+
+[[mutations]]
+name = "container_last_updated_empty"
+file = "src/container.rs"
+pattern = "self.data.borrow().last_updated.clone()"
+change = "String::new()"
+
+[[mutations]]
+name = "container_ref_named_ignores_name"
+file = "src/container.rs"
+pattern = "let name = package_name.unwrap_or(T::HostRef::ident());"
+change = "let name = T::HostRef::ident();"
+
+[[mutations]]
+name = "container_ref_named_by_type_name"
+file = "src/container.rs"
+pattern = ".find(|c| c.key_name() == name)"
+change = ".find(|c| c.name() == name)"
+
+[[mutations]]
+name = "container_address_by_type_name"
+file = "src/container.rs"
+pattern = ".find(|c| c.key_name() == package_name)"
+change = ".find(|c| c.name() == package_name)"
+
+[[mutations]]
+name = "container_deployed_name_is_package"
+file = "src/container.rs"
+pattern = """
+            name: T::ident(),
+            package_name: contract_name,"""
+change = """
+            name: contract_name.clone(),
+            package_name: contract_name,"""
+
+[[mutations]]
+name = "container_key_name_flipped"
+file = "src/container.rs"
+pattern = "if self.package_name.is_empty() {"
+change = "if !self.package_name.is_empty() {"
+
+[[mutations]]
+name = "container_package_name_no_serde_default"
+file = "src/container.rs"
+pattern = """
+    #[serde(default)]
+    package_name: String,"""
+change = "    package_name: String,"
+
+[[mutations]]
+name = "container_timestamp_format"
+file = "src/container.rs"
+pattern = '.strftime("%Y-%m-%dT%H:%M:%SZ")'
+change = '.strftime("%Y-%m-%d %H:%M:%S")'
+
+[[mutations]]
+name = "container_duplicate_by_type"
+file = "src/container.rs"
+pattern = ".any(|c| c.package_name == contract.package_name)"
+change = ".any(|c| c.name == contract.name)"
+
+[[mutations]]
+name = "container_duplicate_unchecked"
+file = "src/container.rs"
+pattern = """
+        if self
+            .contracts"""
+change = """
+        if false && self
+            .contracts"""
+
+[[mutations]]
+name = "container_add_keeps_timestamp"
+file = "src/container.rs"
+pattern = """
+        self.last_updated = now_rfc3339();
+"""
+change = ""
+
+[[mutations]]
+name = "utils_chain_file_name"
+file = "src/utils.rs"
+pattern = 'format!("resources/{}-contracts.toml", network_name)'
+change = 'format!("resources/{}.toml", network_name)'
+
+[[mutations]]
+name = "utils_default_file_name"
+file = "src/utils.rs"
+pattern = 'const DEFAULT_CONTRACTS_FILE: &str = "resources/contracts.toml";'
+change = 'const DEFAULT_CONTRACTS_FILE: &str = "contracts.toml";'
+
+[[mutations]]
+name = "utils_load_or_deploy_always_deploys"
+file = "src/utils.rs"
+pattern = "        if let Ok(contract) = container.contract_ref::<Self::Contract>(env) {"
+change = "        if let Some(contract) = container.contract_ref::<Self::Contract>(env).ok().filter(|_| false) {"
+
+[[mutations]]
+name = "utils_load_or_deploy_not_recorded"
+file = "src/utils.rs"
+pattern = """
+            container.add_contract(&contract)?;
+"""
+change = ""
+
+[[mutations]]
+name = "utils_load_or_deploy_cfg_unnamed_lookup"
+file = "src/utils.rs"
+pattern = "container.contract_ref_named::<Self::Contract>(env, package_name.clone())"
+change = "container.contract_ref_named::<Self::Contract>(env, None)"
+
+[[mutations]]
+name = "utils_load_or_deploy_cfg_unnamed_record"
+file = "src/utils.rs"
+pattern = "container.add_contract_named(&contract, package_name)?;"
+change = "container.add_contract_named(&contract, None)?;"
+
+[[mutations]]
+name = "utils_load_from_file_named_unnamed"
+file = "src/utils.rs"
+pattern = "Ok(container.contract_ref_named::<Self::Contract>(env, package_name)?)"
+change = "Ok(container.contract_ref_named::<Self::Contract>(env, None)?)"
+
+[[mutations]]
+name = "utils_container_from_file_hides_errors"
+file = "src/utils.rs"
+pattern = """
+    let data = storage.read()?;
+"""
+change = """
+    let data = storage.read().unwrap_or_default();
+"""

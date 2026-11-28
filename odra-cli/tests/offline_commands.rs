@@ -65,6 +65,11 @@ fn main() {
 
 /// Runs the CLI under test with `args`, no `ODRA_*` variables, no TTY and a scratch working dir.
 fn cli(args: &[&str]) -> Output {
+    cli_with_env(args, &[])
+}
+
+/// Like [`cli`], with the `env` variables set.
+fn cli_with_env(args: &[&str], env: &[(&str, &str)]) -> Output {
     let dir = scratch_dir();
     let mut cmd = Command::new(std::env::current_exe().expect("test binary path"));
     for (key, _) in std::env::vars_os() {
@@ -72,7 +77,8 @@ fn cli(args: &[&str]) -> Output {
             cmd.env_remove(key);
         }
     }
-    cmd.env(CHILD_MARKER, "1")
+    cmd.envs(env.iter().copied())
+        .env(CHILD_MARKER, "1")
         .args(args)
         .current_dir(&dir)
         .stdin(Stdio::null())
@@ -168,6 +174,22 @@ fn config() {
     assert!(out.contains("Caller address:  <unavailable>"), "{out}");
     assert!(out.contains(MISSING_NODE_ADDRESS), "{out}");
     assert!(!out.contains(NO_TTY), "{out}");
+    assert!(
+        out.contains("Contracts file:  resources/contracts.toml"),
+        "{out}"
+    );
+
+    // The chain name selects the contracts file.
+    let output = cli_with_env(
+        &["config"],
+        &[("ODRA_CASPER_LIVENET_CHAIN_NAME", "casper-test")]
+    );
+    let out = stdout(&output);
+    assert!(out.contains("Chain name: casper-test"), "{out}");
+    assert!(
+        out.contains("Contracts file:  resources/casper-test-contracts.toml"),
+        "{out}"
+    );
 }
 
 fn config_json() {
