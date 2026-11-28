@@ -246,6 +246,23 @@ mod transfer_tests {
     }
 
     #[test]
+    fn zero_amount_transfer_from_needs_no_allowance_and_emits_nothing() {
+        // given a spender with no allowance
+        let mut cep18_token = setup();
+        let owner = cep18_token.env().get_account(0);
+        let alice = cep18_token.env().get_account(1);
+        let events = cep18_token.env().events_count(&cep18_token);
+
+        // when the spender transfers zero tokens
+        cep18_token.env().set_caller(alice);
+        cep18_token.transfer_from(&owner, &alice, &U256::zero());
+
+        // then nothing happens
+        assert_eq!(cep18_token.env().events_count(&cep18_token), events);
+        assert_eq!(cep18_token.balance_of(&alice), U256::zero());
+    }
+
+    #[test]
     fn should_transfer() {
         // given a token
         let mut cep18_token = setup();

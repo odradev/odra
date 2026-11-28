@@ -222,6 +222,29 @@ mod allowance_tests {
     }
 
     #[test]
+    fn should_not_increase_allowance_for_self() {
+        let mut cep18_token = setup();
+        let owner = cep18_token.env().get_account(0);
+
+        let result = cep18_token.try_increase_allowance(&owner, &ALLOWANCE_AMOUNT_1.into());
+
+        assert_eq!(result, Err(CannotTargetSelfUser.into()));
+        assert_eq!(cep18_token.allowance(&owner, &owner), U256::zero());
+    }
+
+    #[test]
+    fn should_saturate_allowance_at_max_when_increasing_above_it() {
+        let mut cep18_token = setup();
+        let owner = cep18_token.env().get_account(0);
+        let alice = cep18_token.env().get_account(1);
+        cep18_token.approve(&alice, &U256::MAX);
+
+        cep18_token.increase_allowance(&alice, &U256::one());
+
+        assert_eq!(cep18_token.allowance(&owner, &alice), U256::MAX);
+    }
+
+    #[test]
     fn should_saturate_allowance_at_zero_when_decreasing_below_available() {
         // given a token with an approved spender
         let mut cep18_token = setup();

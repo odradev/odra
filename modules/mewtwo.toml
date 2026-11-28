@@ -264,3 +264,408 @@ change = """
         self.ownable.renounce_ownership();
         self.pending_owner.set(None);
 """
+
+[[mutations]]
+name = "cep18_init_zero_supply_emits_mint"
+file = "src/cep18_token.rs"
+pattern = """
+        if !initial_supply.is_zero() {
+            // If the initial supply is not zero:"""
+change = """
+        if true {
+            // If the initial supply is not zero:"""
+
+[[mutations]]
+name = "cep18_init_no_mint_event"
+file = "src/cep18_token.rs"
+pattern = """
+            self.env().emit_event(Mint {
+                recipient: caller,
+                amount: initial_supply
+            });
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_init_total_supply_not_set"
+file = "src/cep18_token.rs"
+pattern = """
+        self.total_supply.set(initial_supply);
+"""
+change = """
+        self.total_supply.set(U256::zero());
+"""
+
+[[mutations]]
+name = "cep18_approve_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        let owner = self.env().caller();
+        if owner == *spender {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+        self.raw_approve(&owner, spender, amount);"""
+change = """
+        let owner = self.env().caller();
+        self.raw_approve(&owner, spender, amount);"""
+
+[[mutations]]
+name = "cep18_decrease_not_saturating"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_sub(*decr_by)"
+change = "allowance - *decr_by"
+
+[[mutations]]
+name = "cep18_decrease_adds"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_sub(*decr_by)"
+change = "allowance.saturating_add(*decr_by)"
+
+[[mutations]]
+name = "cep18_decrease_event_new_allowance"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(DecreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance,"""
+change = """
+        self.env().emit_event(DecreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance: allowance.saturating_sub(*decr_by),"""
+
+[[mutations]]
+name = "cep18_decrease_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(DecreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance,
+            decr_by: *decr_by
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_increase_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        if owner == *spender {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+        let allowance = self.allowances.get_or_default(&owner, spender);"""
+change = "        let allowance = self.allowances.get_or_default(&owner, spender);"
+
+[[mutations]]
+name = "cep18_increase_not_saturating"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_add(*inc_by)"
+change = "allowance + *inc_by"
+
+[[mutations]]
+name = "cep18_increase_replaces"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_add(*inc_by)"
+change = "*inc_by"
+
+[[mutations]]
+name = "cep18_increase_event_new_allowance"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(IncreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance,"""
+change = """
+        self.env().emit_event(IncreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance: allowance.saturating_add(*inc_by),"""
+
+[[mutations]]
+name = "cep18_transfer_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        if caller == *recipient {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            sender: caller,
+            recipient: *recipient,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_from_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        if owner == recipient {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_from_zero_not_early"
+file = "src/cep18_token.rs"
+pattern = """
+        if amount.is_zero() {
+            return;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_from_allowance_not_spent"
+file = "src/cep18_token.rs"
+pattern = """
+            allowance
+                .checked_sub(*amount)
+                .unwrap_or_revert_with(self, Error::InsufficientAllowance)
+        );"""
+change = """
+            allowance
+                .checked_sub(*amount)
+                .map(|_| allowance)
+                .unwrap_or_revert_with(self, Error::InsufficientAllowance)
+        );"""
+
+[[mutations]]
+name = "cep18_transfer_from_allowance_of_owner_owner"
+file = "src/cep18_token.rs"
+pattern = """
+        let allowance = self.allowance(owner, &spender);
+"""
+change = """
+        let allowance = self.allowance(owner, recipient);
+"""
+
+[[mutations]]
+name = "cep18_transfer_from_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(TransferFrom {
+            spender,
+            owner: *owner,
+            recipient: *recipient,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_raw_transfer_balance_check_off_by_one"
+file = "src/cep18_token.rs"
+pattern = "        if amount > &self.balance_of(sender) {"
+change = "        if amount >= &self.balance_of(sender) {"
+
+[[mutations]]
+name = "cep18_raw_mint_no_supply"
+file = "src/cep18_token.rs"
+pattern = """
+        self.total_supply.add(*amount);
+        self.balances.add(owner, *amount);
+"""
+change = """
+        self.balances.add(owner, *amount);
+"""
+
+[[mutations]]
+name = "cep18_raw_burn_no_supply"
+file = "src/cep18_token.rs"
+pattern = """
+        self.total_supply.subtract(*amount);
+        self.balances.subtract(owner, *amount);
+"""
+change = """
+        self.balances.subtract(owner, *amount);
+"""
+
+[[mutations]]
+name = "cep18_raw_burn_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(Burn {
+            owner: *owner,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_raw_burn_check_off_by_one"
+file = "src/cep18_token.rs"
+pattern = "        if &self.balance_of(owner) < amount {"
+change = "        if &self.balance_of(owner) <= amount {"
+
+[[mutations]]
+name = "cep18_set_name_noop"
+file = "src/cep18_token.rs"
+pattern = """
+    pub fn set_name(&mut self, name: String) {
+        self.name.set(name);"""
+change = """
+    pub fn set_name(&mut self, name: String) {
+        let _ = name;"""
+
+[[mutations]]
+name = "cep18_set_symbol_noop"
+file = "src/cep18_token.rs"
+pattern = """
+    pub fn set_symbol(&mut self, symbol: String) {
+        self.symbol.set(symbol);"""
+change = """
+    pub fn set_symbol(&mut self, symbol: String) {
+        let _ = symbol;"""
+
+[[mutations]]
+name = "cep18_set_decimals_noop"
+file = "src/cep18_token.rs"
+pattern = """
+    pub fn set_decimals(&mut self, decimals: u8) {
+        self.decimals.set(decimals);"""
+change = """
+    pub fn set_decimals(&mut self, decimals: u8) {
+        let _ = decimals;"""
+
+[[mutations]]
+name = "cep18_storage_balance_sub_wrong_error"
+file = "src/cep18/storage.rs"
+pattern = """
+        let new_balance = balance
+            .checked_sub(amount)
+            .unwrap_or_revert_with(self, ExecutionError::SubtractionOverflow);"""
+change = """
+        let new_balance = balance
+            .checked_sub(amount)
+            .unwrap_or_revert_with(self, ExecutionError::AdditionOverflow);"""
+
+[[mutations]]
+name = "cep18_storage_supply_sub_wrong_error"
+file = "src/cep18/storage.rs"
+pattern = """
+            .checked_sub(amount)
+            .unwrap_or_revert_with(&self.env(), ExecutionError::SubtractionOverflow);
+        self.set(new_total_supply);"""
+change = """
+            .checked_sub(amount)
+            .unwrap_or_revert_with(&self.env(), ExecutionError::AdditionOverflow);
+        self.set(new_total_supply);"""
+
+[[mutations]]
+name = "erc20_init_zero_supply_emits"
+file = "src/erc20.rs"
+pattern = "            if !initial_supply.is_zero() {"
+change = "            if true {"
+
+[[mutations]]
+name = "erc20_init_balance_not_set"
+file = "src/erc20.rs"
+pattern = """
+            self.balances.set(&caller, initial_supply);
+"""
+change = ""
+
+[[mutations]]
+name = "erc20_mint_no_event"
+file = "src/erc20.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: None,
+            to: Some(*address),
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc20_mint_no_supply"
+file = "src/erc20.rs"
+pattern = """
+        self.total_supply.add(*amount);
+        self.balances.add(address, *amount);"""
+change = "        self.balances.add(address, *amount);"
+
+[[mutations]]
+name = "erc20_burn_check_removed"
+file = "src/erc20.rs"
+pattern = """
+        if self.balance_of(address) < *amount {
+            self.env().revert(Error::InsufficientBalance);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc20_burn_no_supply"
+file = "src/erc20.rs"
+pattern = """
+        self.total_supply.subtract(*amount);
+        self.balances.subtract(address, *amount);"""
+change = "        self.balances.subtract(address, *amount);"
+
+[[mutations]]
+name = "erc20_burn_no_event"
+file = "src/erc20.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: Some(*address),
+            to: None,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc20_transfer_check_off_by_one"
+file = "src/erc20.rs"
+pattern = "        if *amount > self.balances.get_or_default(owner) {"
+change = "        if *amount >= self.balances.get_or_default(owner) {"
+
+[[mutations]]
+name = "erc20_transfer_error_variant"
+file = "src/erc20.rs"
+pattern = """
+        if *amount > self.balances.get_or_default(owner) {
+            self.env().revert(Error::InsufficientBalance)"""
+change = """
+        if *amount > self.balances.get_or_default(owner) {
+            self.env().revert(Error::InsufficientAllowance)"""
+
+[[mutations]]
+name = "erc20_allowance_check_off_by_one"
+file = "src/erc20.rs"
+pattern = "        if allowance < *amount {"
+change = "        if allowance <= *amount {"
+
+[[mutations]]
+name = "erc20_allowance_not_spent"
+file = "src/erc20.rs"
+pattern = """
+        self.allowances.subtract(&(*owner, *spender), *amount);
+"""
+change = ""
+
+[[mutations]]
+name = "erc20_transfer_from_spender_is_owner"
+file = "src/erc20.rs"
+pattern = "        self.spend_allowance(owner, &spender, amount);"
+change = "        self.spend_allowance(&spender, owner, amount);"
+
+[[mutations]]
+name = "erc20_name_error_variant"
+file = "src/erc20.rs"
+pattern = "self.name.get_or_revert_with(Error::NameNotSet)"
+change = "self.name.get_or_revert_with(Error::SymbolNotSet)"
+
+[[mutations]]
+name = "erc20_no_initial_supply_sets_zero_balance_event"
+file = "src/erc20.rs"
+pattern = "        if let Some(initial_supply) = initial_supply {"
+change = "        if let Some(initial_supply) = initial_supply.or(Some(U256::zero())) {"
+skip = "equivalent: None and Some(0) both leave the total supply and the caller balance reading 0 through get_or_default, and a zero supply emits no event"
