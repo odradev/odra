@@ -1188,3 +1188,282 @@ pattern = """
 change = """
                 String::from("'1'"),
 """
+
+[[mutations]]
+name = "dc_list_not_dispatched"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::List(inner) => decode_list(bytes, inner, types),
+"""
+change = ""
+
+[[mutations]]
+name = "dc_option_not_dispatched"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::Option(inner) => decode_option(bytes, inner, types),
+"""
+change = ""
+
+[[mutations]]
+name = "dc_map_not_dispatched"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::Map { key, value } => decode_map(bytes, key, value, types),
+"""
+change = ""
+
+[[mutations]]
+name = "dc_event_prefix_kept"
+file = "src/codec/decoder.rs"
+pattern = "let event_name = name.split_off(6);"
+change = "let event_name = name.split_off(0);"
+
+[[mutations]]
+name = "dc_event_enum_accepted"
+file = "src/codec/decoder.rs"
+pattern = "            CustomType::Struct { name, members, .. } if name.0 == event_name => Some(members),"
+change = "            CustomType::Struct { name, members, .. } if name.0 != event_name => Some(members),"
+
+[[mutations]]
+name = "dc_event_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+        let (data, rem) = decode(bytes, &m.ty, types)?;
+        bytes = rem;
+"""
+change = """
+        let (data, _rem) = decode(bytes, &m.ty, types)?;
+"""
+
+[[mutations]]
+name = "dc_event_header_format"
+file = "src/codec/decoder.rs"
+pattern = '''let mut output = format!("'{}':\n", event_name);'''
+change = 'let mut output = format!("{}:\n", event_name);'
+
+[[mutations]]
+name = "dc_event_member_format"
+file = "src/codec/decoder.rs"
+pattern = '''output.push_str(&format!("  '{}': {}\n", m.name, data));'''
+change = '''output.push_str(&format!("'{}': {}\n", m.name, data));'''
+
+[[mutations]]
+name = "dc_custom_enum_name_ignored"
+file = "src/codec/decoder.rs"
+pattern = """
+            CustomType::Enum { name, .. } => name.0 == ty_name
+"""
+change = """
+            CustomType::Enum { .. } => true
+"""
+
+[[mutations]]
+name = "dc_struct_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+                object.insert(field.name.clone(), json_value(&field.ty.0, value));
+                bytes = rem;
+"""
+change = """
+                object.insert(field.name.clone(), json_value(&field.ty.0, value));
+                let _ = rem;
+"""
+
+[[mutations]]
+name = "dc_struct_members_as_strings"
+file = "src/codec/decoder.rs"
+pattern = "object.insert(field.name.clone(), json_value(&field.ty.0, value));"
+change = "object.insert(field.name.clone(), Value::String(value));"
+
+[[mutations]]
+name = "dc_enum_variant_not_matched"
+file = "src/codec/decoder.rs"
+pattern = ".find(|v| v.discriminant == discriminant)"
+change = ".find(|v| v.discriminant != discriminant)"
+
+[[mutations]]
+name = "dc_enum_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+            bytes = rem;
+            Ok((variant.name.clone(), bytes))"""
+change = """
+            let _ = rem;
+            Ok((variant.name.clone(), bytes))"""
+
+[[mutations]]
+name = "dc_json_list_of_custom_as_string"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::List(item) if matches!(**item, NamedCLType::Custom(_)) => {
+            from_json_or_string(value)
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "dc_json_enum_not_string"
+file = "src/codec/decoder.rs"
+pattern = "serde_json::from_str(&value).unwrap_or(Value::String(value))"
+change = "serde_json::from_str(&value).unwrap_or(Value::Null)"
+
+[[mutations]]
+name = "dc_list_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+        let (value, rem) = decode(bytes, &ty, types)?;
+        bytes = rem;
+        items.push(value);"""
+change = """
+        let (value, _rem) = decode(bytes, &ty, types)?;
+        items.push(value);"""
+
+[[mutations]]
+name = "dc_list_of_custom_as_text"
+file = "src/codec/decoder.rs"
+pattern = """
+    match inner {
+        NamedCLType::Custom(_) => {"""
+change = """
+    match inner {
+        NamedCLType::Custom(_) if false => {"""
+
+[[mutations]]
+name = "dc_list_separator"
+file = "src/codec/decoder.rs"
+pattern = 'format!("[{}]", items.join(","))'
+change = 'format!("[{}]", items.join(", "))'
+
+[[mutations]]
+name = "dc_option_none_text"
+file = "src/codec/decoder.rs"
+pattern = 'Ok(("None".to_string(), rem))'
+change = 'Ok(("none".to_string(), rem))'
+
+[[mutations]]
+name = "dc_option_flag_inverted"
+file = "src/codec/decoder.rs"
+pattern = "    if is_some {"
+change = "    if !is_some {"
+
+[[mutations]]
+name = "dc_result_err_text"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("Err({})", value), rem))'
+change = 'Ok((format!("Ok({})", value), rem))'
+
+[[mutations]]
+name = "dc_result_ok_type"
+file = "src/codec/decoder.rs"
+pattern = "            let ty = Type(ok.clone());"
+change = "            let ty = Type(err.clone());"
+
+[[mutations]]
+name = "dc_result_bad_tag_accepted"
+file = "src/codec/decoder.rs"
+pattern = "        RESULT_OK_TAG => {"
+change = "        _ => {"
+
+[[mutations]]
+name = "dc_tuple1_unwrapped"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("({})", value), rem))'
+change = "Ok((value, rem))"
+
+[[mutations]]
+name = "dc_tuple2_second_from_start"
+file = "src/codec/decoder.rs"
+pattern = """
+    let (v1, rem) = decode(bytes, &ty1, types_set)?;
+    let (v2, rem) = decode(rem, &ty2, types_set)?;
+    Ok((format!("({}, {})", v1, v2), rem))"""
+change = """
+    let (v1, _) = decode(bytes, &ty1, types_set)?;
+    let (v2, rem) = decode(bytes, &ty2, types_set)?;
+    Ok((format!("({}, {})", v1, v2), rem))"""
+
+[[mutations]]
+name = "dc_tuple3_order"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("({}, {}, {})", v1, v2, v3), rem))'
+change = 'Ok((format!("({}, {}, {})", v1, v3, v2), rem))'
+
+[[mutations]]
+name = "dc_map_stream_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+        result.push_str(&format!("{}:{}, ", k, v));
+        stream = rem;
+"""
+change = """
+        result.push_str(&format!("{}:{}, ", k, v));
+        let _ = rem;
+"""
+
+[[mutations]]
+name = "dc_map_trailing_comma_kept"
+file = "src/codec/decoder.rs"
+pattern = """
+    if num_keys > 0 {
+        result.pop();
+        result.pop();
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "dc_map_value_from_key_bytes"
+file = "src/codec/decoder.rs"
+pattern = "        let (v, rem) = decode(rem, &v_ty, types)?;"
+change = "        let (v, rem) = decode(stream, &v_ty, types)?;"
+
+[[mutations]]
+name = "dc_unit_consumes_byte"
+file = "src/codec/decoder.rs"
+pattern = '            .map(|(_, rem)| ("".to_string(), rem))'
+change = '            .map(|(_, rem)| ("".to_string(), rem.get(1..).unwrap_or(rem)))'
+
+[[mutations]]
+name = "dc_byte_array_hex_unpadded"
+file = "src/codec/decoder.rs"
+pattern = 'hex.push_str(&format!("{:02x}", val));'
+change = 'hex.push_str(&format!("{:x}", val));'
+
+[[mutations]]
+name = "dc_byte_array_trailing_comma_kept"
+file = "src/codec/decoder.rs"
+pattern = """
+    if size > 0 {
+                dec.pop();
+                dec.pop();
+            }"""
+change = """
+    if size > 0 {
+                dec.pop();
+            }"""
+
+[[mutations]]
+name = "dc_byte_array_rest_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("{} ({})", hex, dec), &input[size..]))'
+change = 'Ok((format!("{} ({})", hex, dec), input))'
+
+[[mutations]]
+name = "dc_key_as_uref"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::Key => call_from_bytes!(Key, input),"
+change = "        NamedCLType::Key => call_from_bytes!(URef, input),"
+
+[[mutations]]
+name = "dc_simple_error_kind"
+file = "src/codec/decoder.rs"
+pattern = "        _ => Err(Error::UnexpectedType)"
+change = "        _ => Err(Error::Deserialization)"
+skip = "equivalent: decode_simple_type is private and only called from decode, which dispatches Custom, List, Option, Result, Tuple1-3 and Map before it, so the catch-all arm is unreachable"
+
+[[mutations]]
+name = "dc_unknown_type_error"
+file = "src/codec/decoder.rs"
+pattern = ".ok_or(DecodeError::UnknownType(ty_name.to_owned()))?;"
+change = ".ok_or(DecodeError::Decoding(ty_name.to_owned()))?;"

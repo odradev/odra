@@ -290,3 +290,207 @@ fn decode_simple_type<'a>(ty: &NamedCLType, input: &'a [u8]) -> TypeResult<(Stri
         _ => Err(Error::UnexpectedType)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use casper_contract_schema::{CustomType, NamedCLType, Type};
+    use casper_types::{account::AccountHash, bytesrepr::ToBytes, Key, U256};
+    use serde_json::json;
+
+    use super::{decode, decode_event};
+    use crate::codec::{CustomTypeSet, DecodeError, Error};
+    use crate::{custom_enum, custom_struct, enum_variant, struct_member};
+
+    fn b(ty: NamedCLType) -> Box<NamedCLType> {
+        Box::new(ty)
+    }
+
+    fn custom(name: &str) -> NamedCLType {
+        NamedCLType::Custom(name.into())
+    }
+
+    fn types() -> CustomTypeSet {
+        let member = |name: &str, ty: NamedCLType| casper_contract_schema::StructMember {
+            name: name.to_string(),
+            description: None,
+            ty: ty.into()
+        };
+        [
+            custom_struct(
+                "Point",
+                vec![struct_member::<u8>("x"), struct_member::<String>("label")]
+            ),
+            custom_struct(
+                "Line",
+                vec![
+                    member("points", NamedCLType::List(b(custom("Point")))),
+                    member("color", custom("Color")),
+                    member("start", custom("Point")),
+                ]
+            ),
+            custom_struct(
+                "Transfer",
+                vec![struct_member::<U256>("amount"), struct_member::<u8>("memo")]
+            ),
+            custom_enum(
+                "Color",
+                vec![enum_variant("Red", 0), enum_variant("Green", 1)]
+            ),
+            custom_enum(
+                "Size",
+                vec![enum_variant("Small", 0), enum_variant("Large", 1)]
+            )
+        ]
+        .into_iter()
+        .collect::<std::collections::BTreeSet<CustomType>>()
+    }
+
+    /// Decodes `bytes` followed by a marker byte, and checks the marker is what remains.
+    fn text(ty: NamedCLType, bytes: &[u8]) -> String {
+        let types = types();
+        let input = [bytes, &[0xee]].concat();
+        let (value, rest) = decode(&input, &Type(ty), &types).unwrap();
+        assert_eq!(rest, [0xee], "{value}");
+        value
+    }
+
+    fn to_bytes<T: ToBytes>(value: T) -> Vec<u8> {
+        value.to_bytes().unwrap()
+    }
+
+    #[test]
+    fn decodes_simple_values() {
+        assert_eq!(text(NamedCLType::U8, &[7]), "7");
+        assert_eq!(text(NamedCLType::Unit, &[]), "");
+        assert_eq!(
+            text(NamedCLType::ByteArray(3), &[1, 2, 10]),
+            "0x01020a (1, 2, 10)"
+        );
+        let key = Key::Account(AccountHash::new([3; 32]));
+        assert_eq!(text(NamedCLType::Key, &to_bytes(key)), key.to_string());
+    }
+
+    #[test]
+    fn decodes_containers() {
+        assert_eq!(
+            text(
+                NamedCLType::List(b(NamedCLType::U8)),
+                &[3, 0, 0, 0, 1, 2, 3]
+            ),
+            "[1,2,3]"
+        );
+        let option = || NamedCLType::Option(b(NamedCLType::U8));
+        assert_eq!(text(option(), &to_bytes(Some(5u8))), "5");
+        assert_eq!(text(option(), &to_bytes(None::<u8>)), "None");
+
+        let result = || NamedCLType::Result {
+            ok: b(NamedCLType::U8),
+            err: b(NamedCLType::String)
+        };
+        assert_eq!(text(result(), &to_bytes(Ok::<u8, String>(1))), "Ok(1)");
+        assert_eq!(
+            text(result(), &to_bytes(Err::<u8, String>("no".into()))),
+            "Err(no)"
+        );
+        assert!(matches!(
+            decode(&[2, 1], &Type(result()), &types()),
+            Err(DecodeError::Decoding(message)) if message == "Invalid result variant"
+        ));
+
+        assert_eq!(text(NamedCLType::Tuple1([b(NamedCLType::U8)]), &[1]), "(1)");
+        assert_eq!(
+            text(
+                NamedCLType::Tuple2([b(NamedCLType::U8), b(NamedCLType::U8)]),
+                &[1, 2]
+            ),
+            "(1, 2)"
+        );
+        assert_eq!(
+            text(
+                NamedCLType::Tuple3([b(NamedCLType::U8), b(NamedCLType::U8), b(NamedCLType::U8)]),
+                &[1, 2, 3]
+            ),
+            "(1, 2, 3)"
+        );
+
+        let map = || NamedCLType::Map {
+            key: b(NamedCLType::U8),
+            value: b(NamedCLType::U8)
+        };
+        let entries: std::collections::BTreeMap<u8, u8> = [(1, 2), (3, 4)].into();
+        assert_eq!(text(map(), &to_bytes(entries)), "1:2, 3:4");
+        assert_eq!(
+            text(
+                map(),
+                &to_bytes(std::collections::BTreeMap::<u8, u8>::new())
+            ),
+            ""
+        );
+    }
+
+    fn point(x: u8, label: &str) -> Vec<u8> {
+        [to_bytes(x), to_bytes(label.to_string())].concat()
+    }
+
+    #[test]
+    fn decodes_enums_by_discriminant() {
+        assert_eq!(text(custom("Color"), &[1]), "Green");
+        // The right enum, not the first one.
+        assert_eq!(text(custom("Size"), &[1]), "Large");
+        assert!(matches!(
+            decode(&[7], &Type(custom("Color")), &types()),
+            Err(DecodeError::Decoding(message)) if message == "Variant not found"
+        ));
+        assert!(matches!(
+            decode(&[0], &Type(custom("Nope")), &types()),
+            Err(DecodeError::UnknownType(name)) if name == "Nope"
+        ));
+    }
+
+    #[test]
+    fn decodes_structs_as_json() {
+        let points = [to_bytes(2u32), point(1, "a"), point(2, "b")].concat();
+        let line = [points.clone(), vec![1], point(9, "start")].concat();
+        let decoded = text(custom("Line"), &line);
+        assert!(decoded.contains('\n'), "pretty-printed: {decoded}");
+        // Nested structs and lists of them are objects; other values, numbers too, are strings.
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&decoded).unwrap(),
+            json!({
+                "points": [{ "x": "1", "label": "a" }, { "x": "2", "label": "b" }],
+                "color": "Green",
+                "start": { "x": "9", "label": "start" }
+            })
+        );
+
+        let list = text(NamedCLType::List(b(custom("Point"))), &points);
+        assert_eq!(
+            list,
+            serde_json::to_string_pretty(&json!([
+                { "x": "1", "label": "a" },
+                { "x": "2", "label": "b" }
+            ]))
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn decodes_events() {
+        let event = |name: &str| {
+            [
+                to_bytes(name.to_string()),
+                to_bytes(U256::from(5)),
+                to_bytes(7u8)
+            ]
+            .concat()
+        };
+        assert_eq!(
+            decode_event(&event("event_Transfer"), &types()).unwrap(),
+            "'Transfer':\n  'amount': 5\n  'memo': 7\n"
+        );
+        assert!(matches!(
+            decode_event(&event("event_Missing"), &types()),
+            Err(DecodeError::Value(Error::InvalidEventType(name))) if name == "Missing"
+        ));
+    }
+}
