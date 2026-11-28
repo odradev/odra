@@ -453,4 +453,123 @@ mod tests {
             resolve_storage_from_text(&layout(), "total_supply", &keys(&[ACCOUNT])).unwrap_err();
         assert_eq!(err, StorageLayoutError::UnusedKeys { count: 1 });
     }
+
+    #[test]
+    fn hints_the_text_format_of_a_type() {
+        let b = |ty: NamedCLType| Box::new(ty);
+        let cases = [
+            (NamedCLType::U32, "UINT"),
+            (NamedCLType::I64, "INT"),
+            (NamedCLType::List(b(NamedCLType::U8)), "BYTE,BYTE,..."),
+            (NamedCLType::List(b(NamedCLType::U32)), "UINT (repeatable)"),
+            (
+                NamedCLType::Option(b(NamedCLType::Bool)),
+                "none|some:true|false"
+            ),
+            (
+                NamedCLType::Result {
+                    ok: b(NamedCLType::U32),
+                    err: b(NamedCLType::String)
+                },
+                "ok:UINT|err:TEXT"
+            ),
+            (
+                NamedCLType::Map {
+                    key: b(NamedCLType::String),
+                    value: b(NamedCLType::U32)
+                },
+                "TEXT=UINT[,TEXT=UINT]"
+            ),
+            (NamedCLType::Tuple1([b(NamedCLType::U32)]), "UINT"),
+            (
+                NamedCLType::Tuple3([
+                    b(NamedCLType::U32),
+                    b(NamedCLType::String),
+                    b(NamedCLType::Bool)
+                ]),
+                "UINT:TEXT:true|false"
+            ),
+            (NamedCLType::Custom("Point".into()), "Point")
+        ];
+        for (ty, hint) in cases {
+            assert_eq!(format_type_hint(&ty), hint, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn maps_named_types_to_cl_types() {
+        let b = |ty: NamedCLType| Box::new(ty);
+        let c = |ty: CLType| Box::new(ty);
+        let cases = [
+            (NamedCLType::I64, CLType::I64),
+            (NamedCLType::Custom("Point".into()), CLType::Any),
+            (
+                NamedCLType::Option(b(NamedCLType::U8)),
+                CLType::Option(c(CLType::U8))
+            ),
+            (
+                NamedCLType::Result {
+                    ok: b(NamedCLType::U32),
+                    err: b(NamedCLType::String)
+                },
+                CLType::Result {
+                    ok: c(CLType::U32),
+                    err: c(CLType::String)
+                }
+            ),
+            (
+                NamedCLType::Map {
+                    key: b(NamedCLType::String),
+                    value: b(NamedCLType::U32)
+                },
+                CLType::Map {
+                    key: c(CLType::String),
+                    value: c(CLType::U32)
+                }
+            ),
+            (
+                NamedCLType::Tuple3([
+                    b(NamedCLType::U32),
+                    b(NamedCLType::String),
+                    b(NamedCLType::Bool)
+                ]),
+                CLType::Tuple3([c(CLType::U32), c(CLType::String), c(CLType::Bool)])
+            )
+        ];
+        for (ty, cl_type) in cases {
+            assert_eq!(named_cl_type_to_cl_type(&ty), cl_type, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn describes_the_expected_formats() {
+        let text = |format: Format| (format.to_string(), format!("{format:?}"));
+        let lines = |s: &str| (s.to_string(), s.to_string());
+        assert_eq!(
+            text(Format::Tuple {
+                actual: 3,
+                expected: 2
+            }),
+            lines("expected tuple with 2 elements, found 3")
+        );
+        assert_eq!(
+            text(Format::InvalidLength {
+                actual: 3,
+                expected: 4
+            }),
+            lines("expected length 4, found 3")
+        );
+        assert_eq!(
+            text(Format::PatternLength {
+                actual: 3,
+                expected: 16
+            }),
+            lines("pattern length 3 does not divide expected length 16")
+        );
+        assert_eq!(text(Format::U8), lines("'0x00'\n'0b00000001'\n'1'\n'255'"));
+        assert_eq!(
+            Error::Formatting(Format::Option).to_string(),
+            "Formatting error:\nexpected formats\n'none'\n'some:{value}'"
+        );
+    }
 }

@@ -867,3 +867,324 @@ name = "sl_display_unused_keys_count"
 file = "src/storage_layout.rs"
 pattern = 'write!(f, "{count} key(s) were given but not used")'
 change = 'write!(f, "key(s) were given but not used")'
+
+[[mutations]]
+name = "cx_hint_byte_list_guard_dropped"
+file = "src/codec/mod.rs"
+pattern = """
+        NamedCLType::List(t) if **t == NamedCLType::U8 => "BYTE,BYTE,...".into(),
+"""
+change = ""
+
+[[mutations]]
+name = "cx_hint_map_separator"
+file = "src/codec/mod.rs"
+pattern = 'format!("{}={}[,{}={}]", k, v, k, v)'
+change = 'format!("{}:{}[,{}:{}]", k, v, k, v)'
+
+[[mutations]]
+name = "cx_hint_result_swapped"
+file = "src/codec/mod.rs"
+pattern = 'format!("ok:{}|err:{}", format_type_hint(ok), format_type_hint(err))'
+change = 'format!("ok:{}|err:{}", format_type_hint(err), format_type_hint(ok))'
+
+[[mutations]]
+name = "cx_hint_option_no_some"
+file = "src/codec/mod.rs"
+pattern = 'format!("none|some:{}", format_type_hint(t))'
+change = 'format!("none|{}", format_type_hint(t))'
+
+[[mutations]]
+name = "cx_hint_tuple3_order"
+file = "src/codec/mod.rs"
+pattern = """
+            "{}:{}:{}",
+            format_type_hint(&t[0]),
+            format_type_hint(&t[1]),
+            format_type_hint(&t[2])"""
+change = """
+            "{}:{}:{}",
+            format_type_hint(&t[0]),
+            format_type_hint(&t[2]),
+            format_type_hint(&t[1])"""
+
+[[mutations]]
+name = "cx_hint_tuple1_wrapped"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::Tuple1(t) => format_type_hint(&t[0]),"
+change = '        NamedCLType::Tuple1(t) => format!("({})", format_type_hint(&t[0])),'
+
+[[mutations]]
+name = "cx_hint_custom_generic"
+file = "src/codec/mod.rs"
+pattern = """
+        NamedCLType::Custom(name) => name.clone()
+    }
+}"""
+change = """
+        NamedCLType::Custom(_) => "CUSTOM".into()
+    }
+}"""
+
+[[mutations]]
+name = "cx_hint_unsigned_as_signed"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::U32 | NamedCLType::U64 => "UINT".into(),'
+change = '        NamedCLType::U32 | NamedCLType::U64 => "INT".into(),'
+
+[[mutations]]
+name = "cx_cl_type_custom_unit"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::Custom(_) => CLType::Any,"
+change = "        NamedCLType::Custom(_) => CLType::Unit,"
+
+[[mutations]]
+name = "cx_cl_type_i64_as_i32"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::I64 => CLType::I64,"
+change = "        NamedCLType::I64 => CLType::I32,"
+
+[[mutations]]
+name = "cx_cl_type_result_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+            ok: Box::new(named_cl_type_to_cl_type(ok)),
+            err: Box::new(named_cl_type_to_cl_type(err))"""
+change = """
+            ok: Box::new(named_cl_type_to_cl_type(err)),
+            err: Box::new(named_cl_type_to_cl_type(ok))"""
+
+[[mutations]]
+name = "cx_cl_type_map_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+            key: Box::new(named_cl_type_to_cl_type(key)),
+            value: Box::new(named_cl_type_to_cl_type(value))"""
+change = """
+            key: Box::new(named_cl_type_to_cl_type(value)),
+            value: Box::new(named_cl_type_to_cl_type(key))"""
+
+[[mutations]]
+name = "cx_cl_type_tuple3_order"
+file = "src/codec/mod.rs"
+pattern = """
+            Box::new(named_cl_type_to_cl_type(&ty[1])),
+            Box::new(named_cl_type_to_cl_type(&ty[2]))"""
+change = """
+            Box::new(named_cl_type_to_cl_type(&ty[2])),
+            Box::new(named_cl_type_to_cl_type(&ty[1]))"""
+
+[[mutations]]
+name = "cx_cl_type_option_as_list"
+file = "src/codec/mod.rs"
+pattern = "NamedCLType::Option(ty) => CLType::Option(Box::new(named_cl_type_to_cl_type(ty))),"
+change = "NamedCLType::Option(ty) => CLType::List(Box::new(named_cl_type_to_cl_type(ty))),"
+
+[[mutations]]
+name = "cx_u8_bad_hex_error"
+file = "src/codec/mod.rs"
+pattern = """
+                    .map_err(|_| Error::InvalidHexString)
+                    .map(|byte| vec![byte])"""
+change = """
+                    .map_err(|_| Error::Formatting(Format::U8))
+                    .map(|byte| vec![byte])"""
+
+[[mutations]]
+name = "cx_uref_error_kind"
+file = "src/codec/mod.rs"
+pattern = ".map_err(|_| Error::InvalidURef)?"
+change = ".map_err(|_| Error::InvalidPublicKey)?"
+
+[[mutations]]
+name = "cx_public_key_error_kind"
+file = "src/codec/mod.rs"
+pattern = ".map_err(|_| Error::InvalidPublicKey)?"
+change = ".map_err(|_| Error::InvalidURef)?"
+
+[[mutations]]
+name = "cx_big_int_error_kind"
+file = "src/codec/mod.rs"
+pattern = ".map_err(|e| Error::BigUint(e.to_string()))?"
+change = ".map_err(|e| Error::Parse(e.to_string()))?"
+
+[[mutations]]
+name = "cx_option_none_prefix"
+file = "src/codec/mod.rs"
+pattern = "            if input == PREFIX_NONE {"
+change = "            if input.starts_with(PREFIX_NONE) {"
+
+[[mutations]]
+name = "cx_tuple2_extra_parts"
+file = "src/codec/mod.rs"
+pattern = "            if parts.len() != 2 {"
+change = "            if parts.len() < 2 {"
+
+[[mutations]]
+name = "cx_tuple3_extra_parts"
+file = "src/codec/mod.rs"
+pattern = "            if parts.len() != 3 {"
+change = "            if parts.len() < 3 {"
+
+[[mutations]]
+name = "cx_tuple2_error_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+                    actual: parts.len(),
+                    expected: 2"""
+change = """
+                    actual: 2,
+                    expected: parts.len()"""
+
+[[mutations]]
+name = "cx_map_extra_equals"
+file = "src/codec/mod.rs"
+pattern = "                    if key_value.len() != 2 {"
+change = "                    if key_value.len() < 2 {"
+
+[[mutations]]
+name = "cx_map_not_trimmed"
+file = "src/codec/mod.rs"
+pattern = "Ok((key_value[0].trim(), key_value[1].trim()))"
+change = "Ok((key_value[0], key_value[1]))"
+
+[[mutations]]
+name = "cx_list_item_type_ignored"
+file = "src/codec/mod.rs"
+pattern = "                .map(|part| into_bytes(ty, part))"
+change = "                .map(|part| into_bytes(&NamedCLType::String, part))"
+
+[[mutations]]
+name = "cx_byte_array_size_unchecked"
+file = "src/codec/mod.rs"
+pattern = """
+                    validate_byte_array_size(n, parts.len())?;
+"""
+change = ""
+
+[[mutations]]
+name = "cx_byte_array_any_hex"
+file = "src/codec/mod.rs"
+pattern = "if parts.iter().all(|s| s.starts_with(PREFIX_HEX)) {"
+change = "if parts.iter().any(|s| s.starts_with(PREFIX_HEX)) {"
+
+[[mutations]]
+name = "cx_byte_array_decimal_error_kind"
+file = "src/codec/mod.rs"
+pattern = "                            .map_err(|_| Error::Formatting(Format::ByteArray))"
+change = "                            .map_err(|_| Error::Serialization)"
+
+[[mutations]]
+name = "cx_byte_array_other_errors_retried"
+file = "src/codec/mod.rs"
+pattern = "                Err(Error::InvalidHexString) => {"
+change = "                Err(_) => {"
+
+[[mutations]]
+name = "cx_custom_error_kind"
+file = "src/codec/mod.rs"
+pattern = 'Err(Error::Other(format!("Unsupported type: {ty}")))'
+change = "Err(Error::UnexpectedType)"
+
+[[mutations]]
+name = "cx_parse_hex_odd_not_padded"
+file = "src/codec/mod.rs"
+pattern = "            if data.len() % 2 != 0 {"
+change = "            if false {"
+
+[[mutations]]
+name = "cx_parse_hex_empty_accepted"
+file = "src/codec/mod.rs"
+pattern = """
+            if data.is_empty() {
+                return Err(Error::InvalidHexString);
+            }
+"""
+change = ""
+
+[[mutations]]
+name = "cx_parse_hex_decode_error_kind"
+file = "src/codec/mod.rs"
+pattern = "                hex::decode(data).map_err(|_| Error::HexDecode)"
+change = "                hex::decode(data).map_err(|_| Error::InvalidHexString)"
+
+[[mutations]]
+name = "cx_text_unused_keys_one_allowed"
+file = "src/codec/mod.rs"
+pattern = """
+    let unused = pending_keys.count();
+    if unused > 0 {"""
+change = """
+    let unused = pending_keys.count();
+    if unused > 1 {"""
+
+[[mutations]]
+name = "cx_parse_value_message"
+file = "src/codec/mod.rs"
+pattern = """
+            "Failed to parse value '{}' as {}: {:?}",
+            value,"""
+change = """
+            "Failed to parse value '{}' as {}: {:?}",
+            "","""
+
+[[mutations]]
+name = "er_tuple_message_swapped"
+file = "src/codec/error.rs"
+pattern = """
+                "expected tuple with {} elements, found {}",
+                expected, actual"""
+change = """
+                "expected tuple with {} elements, found {}",
+                actual, expected"""
+
+[[mutations]]
+name = "er_length_message_swapped"
+file = "src/codec/error.rs"
+pattern = 'vec![format!("expected length {}, found {}", expected, actual)]'
+change = 'vec![format!("expected length {}, found {}", actual, expected)]'
+
+[[mutations]]
+name = "er_pattern_message_swapped"
+file = "src/codec/error.rs"
+pattern = """
+                "pattern length {} does not divide expected length {}",
+                actual, expected"""
+change = """
+                "pattern length {} does not divide expected length {}",
+                expected, actual"""
+
+[[mutations]]
+name = "er_lines_joined_without_newline"
+file = "src/codec/error.rs"
+pattern = '''
+impl Display for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join("\n");'''
+change = """
+impl Display for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join(" ");"""
+
+[[mutations]]
+name = "er_debug_lines_joined_without_newline"
+file = "src/codec/error.rs"
+pattern = '''
+impl Debug for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join("\n");'''
+change = """
+impl Debug for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join(" ");"""
+
+[[mutations]]
+name = "er_u8_formats_incomplete"
+file = "src/codec/error.rs"
+pattern = """
+                String::from("'1'"),
+                String::from("'255'"),
+"""
+change = """
+                String::from("'1'"),
+"""
