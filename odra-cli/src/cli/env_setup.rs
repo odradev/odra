@@ -320,4 +320,10 @@ mod tests {
             "{message}"
         );
     }
+
+    #[test]
+    fn state_root_hash_flag_is_exported_for_the_livenet_env() {
+        apply_state_root_hash_arg(["cli", "--state-root-hash", "abcd", "status"].map(String::from));
+        assert_eq!(std::env::var(ENV_STATE_ROOT_HASH).as_deref(), Ok("abcd"));
+    }
 }

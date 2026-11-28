@@ -1890,3 +1890,156 @@ name = "completer_cursor_ignored"
 file = "src/cli/completer.rs"
 pattern = "let head = &line[..pos.min(line.len())];"
 change = "let head = line;"
+
+[[mutations]]
+name = "cli_contracts_file_ignored"
+file = "src/cli.rs"
+pattern = "self.default_contract_path = Some(path.as_ref().to_path_buf());"
+change = "let _ = path;"
+
+[[mutations]]
+name = "cli_contract_types_not_registered"
+file = "src/cli.rs"
+pattern = """
+        self.custom_types.register::<T>();
+        self.contracts_cmd.add_contract::<T>();"""
+change = "        self.contracts_cmd.add_contract::<T>();"
+
+[[mutations]]
+name = "cli_contract_no_contract_cmd"
+file = "src/cli.rs"
+pattern = """
+        self.contracts_cmd.add_contract::<T>();
+"""
+change = ""
+
+[[mutations]]
+name = "cli_contract_no_print_events"
+file = "src/cli.rs"
+pattern = """
+        self.print_events_cmd.add_contract::<T>();
+"""
+change = ""
+
+[[mutations]]
+name = "cli_contract_no_storage"
+file = "src/cli.rs"
+pattern = """
+        self.storage_cmd.add_contract::<T>();
+"""
+change = ""
+
+[[mutations]]
+name = "cli_named_no_inspect"
+file = "src/cli.rs"
+pattern = """
+        self.inspect_cmd.add_contract_named::<T>(name.clone());
+"""
+change = ""
+
+[[mutations]]
+name = "cli_named_no_upgrade"
+file = "src/cli.rs"
+pattern = """
+        self.upgrade_cmd.add_contract_named::<T>(name.clone());
+"""
+change = ""
+
+[[mutations]]
+name = "cli_deploy_not_listed"
+file = "src/cli.rs"
+pattern = """
+        let cmd = DeployCmd::new(script);
+        self.main_cmd = self.main_cmd.subcommand(&cmd);"""
+change = "        let cmd = DeployCmd::new(script);"
+
+[[mutations]]
+name = "cli_deploy_not_kept"
+file = "src/cli.rs"
+pattern = """
+        self.deploy_cmd = Some(cmd);
+"""
+change = """
+        drop(cmd);
+"""
+
+[[mutations]]
+name = "cli_build_no_status"
+file = "src/cli.rs"
+pattern = """
+        self.main_cmd = self.main_cmd.subcommand(&self.status_cmd);
+"""
+change = ""
+
+[[mutations]]
+name = "cli_build_no_repl"
+file = "src/cli.rs"
+pattern = """
+        self.main_cmd = self.main_cmd.subcommand(
+            clap::Command::new(REPL_SUBCOMMAND)"""
+change = """
+        self.main_cmd = self.main_cmd.subcommand(
+            clap::Command::new("shell")"""
+
+[[mutations]]
+name = "cli_dispatch_contract_noop"
+file = "src/cli.rs"
+pattern = "CONTRACTS_SUBCOMMAND => self.run_command(&self.contracts_cmd, args, container),"
+change = "CONTRACTS_SUBCOMMAND => Ok(()),"
+
+[[mutations]]
+name = "cli_dispatch_print_events_noop"
+file = "src/cli.rs"
+pattern = "PRINT_EVENTS_SUBCOMMAND => self.run_command(&self.print_events_cmd, args, container),"
+change = "PRINT_EVENTS_SUBCOMMAND => Ok(()),"
+
+[[mutations]]
+name = "cli_dispatch_config_noop"
+file = "src/cli.rs"
+pattern = """
+            CONFIG_SUBCOMMAND => self.run_config(args),
+"""
+change = """
+            CONFIG_SUBCOMMAND => Ok(()),
+"""
+
+[[mutations]]
+name = "cli_try_env_ignores_existing"
+file = "src/cli.rs"
+pattern = """
+        if let Some(env) = self.host_env.get() {
+            return Ok(env);
+        }"""
+change = ""
+
+[[mutations]]
+name = "env_state_root_not_exported"
+file = "src/cli/env_setup.rs"
+pattern = """
+        std::env::set_var(ENV_STATE_ROOT_HASH, hash);
+"""
+change = """
+        let _ = hash;
+"""
+
+[[mutations]]
+name = "env_state_root_inline_form"
+file = "src/cli/env_setup.rs"
+pattern = 'if let Some(value) = arg.strip_prefix(&format!("{flag}=")) {'
+change = 'if let Some(value) = arg.strip_prefix(&format!("{flag}:")) {'
+
+[[mutations]]
+name = "env_try_create_message"
+file = "src/cli/env_setup.rs"
+pattern = "odra_casper_livenet_env::env_safe().map_err(|err| problem_message(&err))"
+change = 'odra_casper_livenet_env::env_safe().map_err(|err| format!("{err:?}"))'
+
+[[mutations]]
+name = "cspr_literal_scale"
+file = "src/lib.rs"
+pattern = """
+    ($val:literal) => {{
+        const MOTES_PER_CSPR: u64 = 1_000_000_000;"""
+change = """
+    ($val:literal) => {{
+        const MOTES_PER_CSPR: u64 = 100_000_000;"""
