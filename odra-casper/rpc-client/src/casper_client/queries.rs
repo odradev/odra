@@ -867,6 +867,29 @@ mod tests {
         assert_client_error(main_purse(&client, &missing), "Couldn't get purse uref");
     }
 
+    #[test]
+    fn main_purse_of_an_addressable_entity() {
+        use casper_types::addressable_entity::{ActionThresholds, AssociatedKeys, EntityKind};
+        let client = client();
+        let entity = casper_types::AddressableEntity::new(
+            casper_types::PackageHash::new([1; 32]),
+            casper_types::ByteCodeHash::new([0; 32]),
+            ProtocolVersion::V2_0_0,
+            purse(7),
+            AssociatedKeys::default(),
+            ActionThresholds::default(),
+            EntityKind::Account(AccountHash::new([7; 32]))
+        );
+        let account = Address::from(AccountHash::new([7; 32]));
+        seed(
+            &client,
+            account.as_key(),
+            &[],
+            Some(StoredValue::AddressableEntity(entity))
+        );
+        assert_eq!(main_purse(&client, &account).unwrap(), purse(7));
+    }
+
     fn legacy_contract(named_keys: NamedKeys) -> StoredValue {
         StoredValue::Contract(Contract::new(
             ContractPackageHash::new([1; 32]),

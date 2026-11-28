@@ -133,6 +133,26 @@ mod tests {
     }
 
     #[test]
+    fn pinned_state_root_hash_is_served_without_the_node() {
+        use crate::casper_client::configuration::CasperClientConfiguration;
+        let pinned = casper_types::Digest::hash(b"pinned");
+        let client = CasperClient::new(CasperClientConfiguration {
+            node_address: "http://127.0.0.1:1".to_string(),
+            events_url: "http://127.0.0.1:1/events".to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: Some(pinned)
+        });
+        let hex = crate::utils::block_on(client.get_state_root_hash()).unwrap();
+        assert_eq!(hex, base16::encode_lower(&pinned));
+        assert_eq!(hex, hex.to_lowercase());
+    }
+
+    #[test]
     fn era_duration_is_read_in_milliseconds() {
         let chainspec = chainspec("era_duration = '2 hours'");
         assert_eq!(CasperClient::era_duration(&chainspec).unwrap(), 7_200_000);
