@@ -546,3 +546,313 @@ pattern = """
 change = """
     pub fn get_balance(&self, account: &Account) -> CSPRAmount {
         let address = self.get_address(&Account::ALICE);"""
+
+[[mutations]]
+name = "token_whole_exact_precision_zero"
+file = "src/types/token_amount.rs"
+pattern = "precision: if is_rough { 0 } else { DECIMALS },"
+change = "precision: if is_rough { 0 } else { 0 },"
+
+[[mutations]]
+name = "token_decimal_exact_precision_digits"
+file = "src/types/token_amount.rs"
+pattern = """
+                } else {
+                    DECIMALS
+                };"""
+change = """
+                } else {
+                    decimal.len()
+                };"""
+
+[[mutations]]
+name = "token_fractional_not_padded"
+file = "src/types/token_amount.rs"
+pattern = "let fractional = U256::from_dec_str(&decimal).map_err(|e| e.to_string())?;"
+change = "let fractional = U256::from_dec_str(parts[1]).map_err(|e| e.to_string())?;"
+
+[[mutations]]
+name = "env_set_balance_other_account"
+file = "src/bdd_env.rs"
+pattern = """
+    pub fn set_balance(&mut self, account: &Account, balance: CSPRAmount) {
+        let address = self.get_address(account);"""
+change = """
+    pub fn set_balance(&mut self, account: &Account, balance: CSPRAmount) {
+        let address = self.get_address(&Account::OWNER);"""
+
+[[mutations]]
+name = "filter_free_argument_ignored"
+file = "src/lib.rs"
+pattern = """
+            _ => return Some(arg)
+"""
+change = """
+            _ => {}
+"""
+
+[[mutations]]
+name = "cspr_new_precision_ignored"
+file = "src/types/cspr.rs"
+pattern = """
+        CSPRAmount { amount, precision }
+"""
+change = """
+        CSPRAmount { amount, precision: CSPR_DECIMALS }
+"""
+
+[[mutations]]
+name = "token_new_precision_ignored"
+file = "src/types/token_amount.rs"
+pattern = """
+        TokenAmount {
+            amount,
+            precision,
+            _phantom: PhantomData
+        }
+    }"""
+change = """
+        TokenAmount {
+            amount,
+            precision: DECIMALS,
+            _phantom: PhantomData
+        }
+    }"""
+
+[[mutations]]
+name = "token_decimal_precision_from_padded"
+file = "src/types/token_amount.rs"
+pattern = """
+                    _phantom: PhantomData
+                })
+            }
+            _ =>"""
+change = """
+                    _phantom: PhantomData
+                }).map(|t: TokenAmount<DECIMALS>| TokenAmount { precision: t.precision.max(1), ..t })
+            }
+            _ =>"""
+
+[[mutations]]
+name = "vb_get_reads_current_only"
+file = "src/virtual_balances.rs"
+pattern = "let balance = current.amount() + self.env.balance_of(address);"
+change = "let balance = current.amount() + initial.amount() - initial.amount();"
+
+[[mutations]]
+name = "motes_dots_message"
+file = "src/utils.rs"
+pattern = '        panic!("Invalid number format: multiple decimal points");'
+change = '        panic!("Invalid number format");'
+
+[[mutations]]
+name = "env_set_balance_dropped"
+file = "src/bdd_env.rs"
+pattern = """
+        self.virtual_balances.set_cspr_balance(&address, balance);
+"""
+change = """
+        let _ = (address, balance);
+"""
+
+[[mutations]]
+name = "motes_whole_as_u32"
+file = "src/utils.rs"
+pattern = "let whole = parts[0].parse::<u64>().unwrap();"
+change = "let whole = parts[0].parse::<u32>().unwrap();"
+
+[[mutations]]
+name = "motes_decimal_from_first_part"
+file = "src/utils.rs"
+pattern = 'parts.get(1).unwrap_or(&"0")'
+change = 'parts.get(2).unwrap_or(&"0")'
+
+[[mutations]]
+name = "cspr_motes_suffix_without_space"
+file = "src/types/cspr.rs"
+pattern = 's.strip_suffix(" Motes")'
+change = 's.strip_suffix("Motes")'
+
+[[mutations]]
+name = "token_whole_parse_error_swallowed"
+file = "src/types/token_amount.rs"
+pattern = "let amount = U256::from_dec_str(parts[0]).map_err(|e| e.to_string())?;"
+change = "let amount = U256::from_dec_str(parts[0]).unwrap_or_default();"
+
+[[mutations]]
+name = "token_fraction_parse_error_swallowed"
+file = "src/types/token_amount.rs"
+pattern = "let fractional = U256::from_dec_str(&decimal).map_err(|e| e.to_string())?;"
+change = "let fractional = U256::from_dec_str(&decimal).unwrap_or_default();"
+
+[[mutations]]
+name = "cspr_motes_parse_error_swallowed"
+file = "src/types/cspr.rs"
+pattern = "let amount = U512::from_dec_str(motes_str).map_err(|e| e.to_string())?;"
+change = "let amount = U512::from_dec_str(motes_str).unwrap_or_default();"
+
+[[mutations]]
+name = "vb_initial_of_other_address"
+file = "src/virtual_balances.rs"
+pattern = """
+        self.initial
+            .insert(*address, CSPRAmount::new(self.env.balance_of(address), 9));"""
+change = """
+        self.initial.insert(
+            *address,
+            CSPRAmount::new(self.env.balance_of(&self.env.get_account(0)), 9)
+        );"""
+
+[[mutations]]
+name = "token_whole_of_fraction_parse_error_swallowed"
+file = "src/types/token_amount.rs"
+pattern = "let whole = U256::from_dec_str(parts[0]).map_err(|e| e.to_string())?;"
+change = "let whole = U256::from_dec_str(parts[0]).unwrap_or_default();"
+
+[[mutations]]
+name = "cspr_invalid_reads_zero"
+file = "src/types/cspr.rs"
+pattern = "let amount = TokenAmount::<9>::from_str(s);"
+change = 'let amount = TokenAmount::<9>::from_str(s).or_else(|_| TokenAmount::<9>::from_str("0"));'
+
+[[mutations]]
+name = "regex_account_capitals_only"
+file = "src/types/account.rs"
+pattern = '#[param(regex = r"[A-Za-z]+", name = "account")]'
+change = '#[param(regex = r"[A-Z]+", name = "account")]'
+
+[[mutations]]
+name = "regex_cspr_no_motes"
+file = "src/types/cspr.rs"
+pattern = 'regex = r"(?:roughly\s+)?\d+(?:\.\d+)?(?: Motes)?",'
+change = 'regex = r"(?:roughly\s+)?\d+(?:\.\d+)?",'
+
+[[mutations]]
+name = "regex_token_no_fraction"
+file = "src/types/token_amount.rs"
+pattern = 'pub const TOKEN_AMOUNT_REGEX: &str = r"(?:roughly\s+)?\d+(?:\.\d+)?";'
+change = 'pub const TOKEN_AMOUNT_REGEX: &str = r"(?:roughly\s+)?\d+";'
+
+[[mutations]]
+name = "regex_u256_single_digit"
+file = "src/types/u256.rs"
+pattern = '#[param(regex = r"\d+", name = "token_amount")]'
+change = '#[param(regex = r"\d", name = "token_amount")]'
+
+[[mutations]]
+name = "param_cspr_name"
+file = "src/types/cspr.rs"
+pattern = '    name = "cspr_amount"'
+change = '    name = "cspr"'
+
+[[mutations]]
+name = "regex_cspr_no_roughly"
+file = "src/types/cspr.rs"
+pattern = 'regex = r"(?:roughly\s+)?\d+(?:\.\d+)?(?: Motes)?",'
+change = 'regex = r"\d+(?:\.\d+)?(?: Motes)?",'
+
+[[mutations]]
+name = "regex_token_no_roughly"
+file = "src/types/token_amount.rs"
+pattern = 'pub const TOKEN_AMOUNT_REGEX: &str = r"(?:roughly\s+)?\d+(?:\.\d+)?";'
+change = 'pub const TOKEN_AMOUNT_REGEX: &str = r"\d+(?:\.\d+)?";'
+
+[[mutations]]
+name = "regex_account_single_letter"
+file = "src/types/account.rs"
+pattern = '#[param(regex = r"[A-Za-z]+", name = "account")]'
+change = '#[param(regex = r"[A-Za-z]", name = "account")]'
+
+[[mutations]]
+name = "run_reads_the_cucumber_cli"
+file = "src/lib.rs"
+pattern = """
+        .with_cli(cli::Opts::<_, _, _, cli::Empty>::default())
+"""
+change = ""
+
+[[mutations]]
+name = "token_eq_exact_shortcut_dropped"
+file = "src/types/token_amount.rs"
+pattern = """
+        if self.amount == other.amount {
+            return true;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "regex_u256_accepts_fraction"
+file = "src/types/u256.rs"
+pattern = '#[param(regex = r"\d+", name = "token_amount")]'
+change = '#[param(regex = r"\d+(?:\.\d+)?", name = "token_amount")]'
+
+[[mutations]]
+name = "param_account_name"
+file = "src/types/account.rs"
+pattern = '#[param(regex = r"[A-Za-z]+", name = "account")]'
+change = '#[param(regex = r"[A-Za-z]+", name = "user")]'
+
+[[mutations]]
+name = "regex_cspr_motes_without_space"
+file = "src/types/cspr.rs"
+pattern = 'regex = r"(?:roughly\s+)?\d+(?:\.\d+)?(?: Motes)?",'
+change = 'regex = r"(?:roughly\s+)?\d+(?:\.\d+)?(?:Motes)?",'
+
+[[mutations]]
+name = "regex_token_empty_fraction"
+file = "src/types/token_amount.rs"
+pattern = 'pub const TOKEN_AMOUNT_REGEX: &str = r"(?:roughly\s+)?\d+(?:\.\d+)?";'
+change = 'pub const TOKEN_AMOUNT_REGEX: &str = r"(?:roughly\s+)?\d+(?:\.\d*)?";'
+
+[[mutations]]
+name = "regex_account_with_digits"
+file = "src/types/account.rs"
+pattern = '#[param(regex = r"[A-Za-z]+", name = "account")]'
+change = '#[param(regex = r"[A-Za-z0-9]+", name = "account")]'
+
+[[mutations]]
+name = "regex_u256_empty"
+file = "src/types/u256.rs"
+pattern = '#[param(regex = r"\d+", name = "token_amount")]'
+change = '#[param(regex = r"\d*", name = "token_amount")]'
+
+[[mutations]]
+name = "param_u256_name"
+file = "src/types/u256.rs"
+pattern = '#[param(regex = r"\d+", name = "token_amount")]'
+change = '#[param(regex = r"\d+", name = "amount")]'
+
+[[mutations]]
+name = "run_future_dropped"
+file = "src/lib.rs"
+pattern = """
+    futures::executor::block_on(run);
+"""
+change = """
+    drop(run);
+"""
+
+[[mutations]]
+name = "motes_split_on_comma"
+file = "src/utils.rs"
+pattern = "let parts: Vec<&str> = amount.split('.').collect();"
+change = "let parts: Vec<&str> = amount.split(',').collect();"
+
+[[mutations]]
+name = "vb_get_current_from_initial"
+file = "src/virtual_balances.rs"
+pattern = "(self.current.get(address), self.initial.get(address))"
+change = "(self.initial.get(address), self.initial.get(address))"
+
+[[mutations]]
+name = "cspr_eq_precision_of_self"
+file = "src/types/cspr.rs"
+pattern = "let min_precision = self.precision.min(other.precision);"
+change = "let min_precision = self.precision;"
+
+[[mutations]]
+name = "token_eq_precision_of_self"
+file = "src/types/token_amount.rs"
+pattern = "let min_precision = self.precision.min(other.precision);"
+change = "let min_precision = self.precision;"

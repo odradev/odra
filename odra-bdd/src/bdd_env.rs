@@ -90,6 +90,20 @@ mod tests {
     }
 
     #[test]
+    fn a_balance_starts_from_the_account_own_balance() {
+        let mut bdd = BDDEnv::new(odra_test::env());
+        // The owner spends before Alice's balance is set, so their balances differ.
+        bdd.set_caller(&Account::OWNER);
+        let bob = bdd.get_address(&Account::BOB);
+        bdd.env().transfer(bob, cspr("10").amount()).unwrap();
+        bdd.set_balance(&Account::ALICE, cspr("3"));
+        assert_eq!(
+            bdd.get_balance(&Account::ALICE).amount(),
+            cspr("3").amount()
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "Cannot set cspr balance twice")]
     fn a_balance_is_set_once() {
         let mut bdd = BDDEnv::new(odra_test::env());

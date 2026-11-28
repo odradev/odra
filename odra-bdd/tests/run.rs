@@ -11,6 +11,8 @@ use std::{
 };
 
 use cucumber::{given, then, when, World};
+use odra::casper_types::{U256, U512};
+use odra_bdd::types::{account::Account, cspr::CSPRAmount, u256::U256Param};
 
 /// The feature path a child runs; the parent sets it.
 const FEATURE_VAR: &str = "ODRA_BDD_TEST_FEATURE";
@@ -33,6 +35,31 @@ fn add(world: &mut CounterWorld, value: u32) {
 #[then(expr = "the counter is {int}")]
 fn counter_should_be(world: &mut CounterWorld, value: u32) {
     assert_eq!(world.counter, value);
+}
+
+odra_bdd::token_amount!(
+    /// A token with 6 decimals.
+    Tokens, "tokens", 6
+);
+
+#[then(expr = "{account} is account {int}")]
+fn account_is(_world: &mut CounterWorld, account: Account, id: usize) {
+    assert_eq!(account.account_id(), id);
+}
+
+#[then(expr = "{cspr_amount} is {int} motes")]
+fn cspr_is(_world: &mut CounterWorld, amount: CSPRAmount, motes: u64) {
+    assert_eq!(amount.amount(), U512::from(motes));
+}
+
+#[then(expr = "{tokens} tokens are {int} base units")]
+fn tokens_are(_world: &mut CounterWorld, amount: Tokens, units: u64) {
+    assert_eq!(amount.amount(), U256::from(units));
+}
+
+#[then(expr = "{token_amount} is the number {int}")]
+fn number_is(_world: &mut CounterWorld, number: U256Param<0>, value: u64) {
+    assert_eq!(number.as_u256(), U256::from(value));
 }
 
 /// Scenarios in their turn step at the same time.
@@ -93,8 +120,9 @@ fn main() {
     }
 
     let mut failures = Vec::new();
-    let cases: [(&str, &str, &[&str], bool); 10] = [
+    let cases: [(&str, &str, &[&str], bool); 11] = [
         ("passing_steps_pass", "tests/bdd/pass", &[], true),
+        ("parameters_read_their_text", "tests/bdd/params", &[], true),
         ("a_failing_step_fails_the_run", "tests/bdd/fail", &[], false),
         (
             "an_undefined_step_fails_the_run",

@@ -124,6 +124,13 @@ mod tests {
     }
 
     #[test]
+    fn new_keeps_the_precision() {
+        let amount = CSPRAmount::new(U512::from(2_500_000_000u64), 1);
+        assert_eq!(amount.precision(), 1);
+        assert_eq!(amount, cspr("2.55"));
+    }
+
+    #[test]
     fn amounts_are_ordered_by_value() {
         assert!(cspr("1") < cspr("2"));
         assert!(cspr("2") > cspr("1.5"));
@@ -135,6 +142,8 @@ mod tests {
         assert_eq!(motes.amount(), U512::from(5u64));
         assert_eq!(motes.precision(), CSPR_DECIMALS);
         assert_eq!(*motes, U512::from(5u64));
+        assert!(CSPRAmount::from_str("5x Motes").is_err());
+        assert!(CSPRAmount::from_str("five").is_err());
     }
 
     #[test]
