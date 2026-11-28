@@ -294,7 +294,10 @@ fn decode_simple_type<'a>(ty: &NamedCLType, input: &'a [u8]) -> TypeResult<(Stri
 #[cfg(test)]
 mod tests {
     use casper_contract_schema::{CustomType, NamedCLType, Type};
-    use casper_types::{account::AccountHash, bytesrepr::ToBytes, Key, U256};
+    use casper_types::{
+        account::AccountHash, bytesrepr::ToBytes, AccessRights, AsymmetricType, Key, PublicKey,
+        URef, U128, U256, U512
+    };
     use serde_json::json;
 
     use super::{decode, decode_event};
@@ -368,6 +371,28 @@ mod tests {
         );
         let key = Key::Account(AccountHash::new([3; 32]));
         assert_eq!(text(NamedCLType::Key, &to_bytes(key)), key.to_string());
+
+        assert_eq!(text(NamedCLType::Bool, &to_bytes(true)), "true");
+        assert_eq!(text(NamedCLType::I32, &to_bytes(-1i32)), "-1");
+        assert_eq!(text(NamedCLType::I64, &to_bytes(-1i64)), "-1");
+        assert_eq!(text(NamedCLType::U32, &to_bytes(70_000u32)), "70000");
+        assert_eq!(
+            text(NamedCLType::U64, &to_bytes(1u64 << 40)),
+            "1099511627776"
+        );
+        let big = U512::from(u128::MAX) * U512::from(4);
+        assert_eq!(text(NamedCLType::U512, &to_bytes(big)), big.to_string());
+        assert_eq!(
+            text(NamedCLType::U128, &to_bytes(U128::from(u128::MAX))),
+            u128::MAX.to_string()
+        );
+        let uref = URef::new([5; 32], AccessRights::READ_ADD_WRITE);
+        assert_eq!(text(NamedCLType::URef, &to_bytes(uref)), uref.to_string());
+        let public_key = PublicKey::ed25519_from_bytes([0; 32]).unwrap();
+        assert_eq!(
+            text(NamedCLType::PublicKey, &to_bytes(public_key.clone())),
+            public_key.to_string()
+        );
     }
 
     #[test]

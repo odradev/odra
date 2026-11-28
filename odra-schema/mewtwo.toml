@@ -2026,3 +2026,85 @@ name = "dc_list_items_as_strings"
 file = "src/codec/decoder.rs"
 pattern = "                .map(|item| json_value(inner, item))"
 change = "                .map(Value::String)"
+
+[[mutations]]
+name = "lib_error_codes_every_code_collides"
+file = "src/lib.rs"
+pattern = ".filter(|(_, errors)| errors.len() > 1)"
+change = ".filter(|(_, errors)| errors.len() >= 1)"
+
+[[mutations]]
+name = "lib_call_package_hash_name_bool"
+file = "src/lib.rs"
+pattern = "                ty: NamedCLType::String.into(),"
+change = "                ty: NamedCLType::Bool.into(),"
+
+[[mutations]]
+name = "sl_readable_field_type_key_renamed"
+file = "src/storage_layout.rs"
+pattern = """
+    #[serde(rename = "type")]
+    pub ty: Type,"""
+change = "    pub ty: Type,"
+
+[[mutations]]
+name = "sl_location_tag_renamed"
+file = "src/storage_layout.rs"
+pattern = '#[serde(tag = "location", rename_all = "snake_case")]'
+change = '#[serde(tag = "kind", rename_all = "snake_case")]'
+
+[[mutations]]
+name = "sl_query_location_nested"
+file = "src/storage_layout.rs"
+pattern = """
+    #[serde(flatten)]
+    pub location: StorageLocation"""
+change = "    pub location: StorageLocation"
+
+[[mutations]]
+name = "dc_i32_as_u32"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::I32 => call_from_bytes!(i32, input),"
+change = "        NamedCLType::I32 => call_from_bytes!(u32, input),"
+
+[[mutations]]
+name = "dc_i64_as_u64"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::I64 => call_from_bytes!(i64, input),"
+change = "        NamedCLType::I64 => call_from_bytes!(u64, input),"
+
+[[mutations]]
+name = "dc_u64_as_u32"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U64 => call_from_bytes!(u64, input),"
+change = "        NamedCLType::U64 => call_from_bytes!(u32, input),"
+
+[[mutations]]
+name = "dc_u32_as_u8"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U32 => call_from_bytes!(u32, input),"
+change = "        NamedCLType::U32 => call_from_bytes!(u8, input),"
+
+[[mutations]]
+name = "dc_bool_as_u8"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::Bool => call_from_bytes!(bool, input),"
+change = "        NamedCLType::Bool => call_from_bytes!(u8, input),"
+
+[[mutations]]
+name = "dc_uref_as_key"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::URef => call_from_bytes!(URef, input),"
+change = "        NamedCLType::URef => call_from_bytes!(Key, input),"
+
+[[mutations]]
+name = "dc_public_key_as_key"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::PublicKey => call_from_bytes!(PublicKey, input),"
+change = "        NamedCLType::PublicKey => call_from_bytes!(Key, input),"
+
+[[mutations]]
+name = "dc_u512_as_u128"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U512 => call_from_bytes!(U512, input),"
+change = "        NamedCLType::U512 => call_from_bytes!(U128, input),"

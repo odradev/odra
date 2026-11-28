@@ -863,6 +863,20 @@ mod tests {
     }
 
     #[test]
+    fn serializes_query() {
+        let query =
+            |path: &str| serde_json::to_value(resolve_storage(&loans(), path, &[]).unwrap());
+        assert_eq!(
+            query("decimals").unwrap(),
+            serde_json::json!({ "ty": "U8", "location": "named_key", "name": "decimals" })
+        );
+        assert_eq!(
+            query("lenders.name").unwrap(),
+            serde_json::json!({ "ty": "String", "location": "state", "key": state_key(&[1, 1], &[]) })
+        );
+    }
+
+    #[test]
     fn serializes_readable_field() {
         let field = &readable_fields(&loans())[10];
         assert_eq!(
