@@ -154,7 +154,11 @@ fn usage_error() {
 fn completions() {
     let output = cli(&["completions", "bash"]);
     assert!(output.status.success(), "{output:?}");
-    assert!(stdout(&output).contains("complete -F"));
+    let out = stdout(&output);
+    assert!(out.contains("complete -F"));
+    // The script is for the binary's file name, not its path.
+    assert!(out.contains("offline_commands-"), "{out}");
+    assert!(!out.contains("/deps/"), "{out}");
     assert_no_livenet_error(&output);
 }
 
@@ -179,13 +183,28 @@ fn config() {
         "{out}"
     );
 
-    // The chain name selects the contracts file.
+    // The chain name selects the contracts file; an empty variable counts as not set.
     let output = cli_with_env(
         &["config"],
-        &[("ODRA_CASPER_LIVENET_CHAIN_NAME", "casper-test")]
+        &[
+            ("ODRA_CASPER_LIVENET_CHAIN_NAME", "casper-test"),
+            (
+                "ODRA_CASPER_LIVENET_EVENTS_URL",
+                "http://localhost:18101/events"
+            ),
+            ("ODRA_CASPER_LIVENET_NODE_ADDRESS", "")
+        ]
     );
     let out = stdout(&output);
     assert!(out.contains("Chain name: casper-test"), "{out}");
+    assert!(
+        out.contains("Events URL: http://localhost:18101/events"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Node address: <not set> ($ODRA_CASPER_LIVENET_NODE_ADDRESS)"),
+        "{out}"
+    );
     assert!(
         out.contains("Contracts file:  resources/casper-test-contracts.toml"),
         "{out}"

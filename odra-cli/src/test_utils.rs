@@ -246,6 +246,31 @@ impl TestEmitter {
     }
 }
 
+/// A contract with a custom type in its storage only, a mapping and a documented entry point.
+#[odra::module]
+pub struct TestStore {
+    status: Var<Status>,
+    count: Var<u32>,
+    scores: Mapping<String, u32>
+}
+
+#[odra::module]
+impl TestStore {
+    pub fn init(&mut self, count: u32) {
+        self.count.set(count);
+        self.scores.set(&"alice".to_string(), 7);
+    }
+
+    /// Sets the count.
+    pub fn set_count(&mut self, count: u32) {
+        self.count.set(count);
+    }
+
+    pub fn activate(&mut self) {
+        self.status.set(Status::Active);
+    }
+}
+
 struct DummyHostCtx;
 
 impl HostContext for DummyHostCtx {

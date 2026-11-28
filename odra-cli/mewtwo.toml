@@ -1244,3 +1244,320 @@ pattern = """
 change = """
         if !self.file_exists {
 """
+
+[[mutations]]
+name = "inspect_dispatch_first"
+file = "src/cmd/inspect.rs"
+pattern = ".find(|c| c.key_name == name)"
+change = ".find(|_c| true)"
+
+[[mutations]]
+name = "inspect_all_only_first"
+file = "src/cmd/inspect.rs"
+pattern = "contracts: self.contracts.iter().map(|c| c.report()).collect()"
+change = "contracts: self.contracts.iter().take(1).map(|c| c.report()).collect()"
+
+[[mutations]]
+name = "inspect_mutability_swapped"
+file = "src/cmd/inspect.rs"
+pattern = 'mutability: if ep.is_mutable { "mutable" } else { "view" },'
+change = 'mutability: if ep.is_mutable { "view" } else { "mutable" },'
+
+[[mutations]]
+name = "inspect_arg_type_dropped"
+file = "src/cmd/inspect.rs"
+pattern = """
+                        ty: odra_schema::codec::format_type_hint(&a.ty.0)
+"""
+change = """
+                        ty: String::new()
+"""
+
+[[mutations]]
+name = "inspect_return_type_dropped"
+file = "src/cmd/inspect.rs"
+pattern = "return_type: odra_schema::codec::format_type_hint(&ep.return_ty.0),"
+change = "return_type: String::new(),"
+
+[[mutations]]
+name = "inspect_storage_types_dropped"
+file = "src/cmd/inspect.rs"
+pattern = """
+        custom_types.extend(
+            <T as SchemaStorageLayout>::custom_types()
+                .into_iter()
+                .flatten()
+        );"""
+change = ""
+
+[[mutations]]
+name = "inspect_named_ignored"
+file = "src/cmd/inspect.rs"
+pattern = "let key_name = key_name.unwrap_or_else(|| ident.clone());"
+change = "let key_name = ident.clone();"
+
+[[mutations]]
+name = "inspect_print_empty"
+file = "src/cmd/inspect.rs"
+pattern = """
+        if self.contracts.is_empty() {
+"""
+change = """
+        if !self.contracts.is_empty() {
+"""
+
+[[mutations]]
+name = "inspect_print_args_separator"
+file = "src/cmd/inspect.rs"
+pattern = """
+                    .map(|a| format!("{}: {}", a.name, a.ty))
+                    .collect::<Vec<_>>()
+                    .join(", ");"""
+change = """
+                    .map(|a| format!("{}: {}", a.name, a.ty))
+                    .collect::<Vec<_>>()
+                    .join(",");"""
+
+[[mutations]]
+name = "inspect_print_types_hidden"
+file = "src/cmd/inspect.rs"
+pattern = """
+            if !c.types.is_empty() {
+"""
+change = """
+            if false {
+"""
+
+[[mutations]]
+name = "inspect_print_storage_hidden"
+file = "src/cmd/inspect.rs"
+pattern = """
+            if !c.storage_layout.fields().is_empty() {
+"""
+change = """
+            if false {
+"""
+
+[[mutations]]
+name = "inspect_print_description_hidden"
+file = "src/cmd/inspect.rs"
+pattern = """
+                if let Some(desc) = ep.description.as_deref().filter(|d| !d.is_empty()) {
+                    log(format!("           {desc}"));"""
+change = """
+                if let Some(desc) = ep.description.as_deref().filter(|_d| false) {
+                    log(format!("           {desc}"));"""
+
+[[mutations]]
+name = "storage_dispatch_first"
+file = "src/cmd/storage.rs"
+pattern = ".find(|c| c.key_name == name)"
+change = ".find(|_c| true)"
+
+[[mutations]]
+name = "storage_keys_dropped"
+file = "src/cmd/storage.rs"
+pattern = ".map(|k| k.cloned().collect::<Vec<_>>())"
+change = ".map(|_k| Vec::new())"
+
+[[mutations]]
+name = "storage_raw_ignored"
+file = "src/cmd/storage.rs"
+pattern = "let raw = args.get_flag(RAW_ARG);"
+change = "let raw = false;"
+
+[[mutations]]
+name = "storage_state_read_as_named_key"
+file = "src/cmd/storage.rs"
+pattern = """
+                    StorageLocation::State { key } => {
+                        env.get_storage_value(address, key.as_bytes())
+                    }"""
+change = """
+                    StorageLocation::State { key } => {
+                        env.get_named_value(address, key)
+                    }"""
+
+[[mutations]]
+name = "storage_raw_branch_off"
+file = "src/cmd/storage.rs"
+pattern = "Some(bytes) if raw => (None, Some(hex::encode(&bytes))),"
+change = "Some(bytes) if false => (None, Some(hex::encode(&bytes))),"
+
+[[mutations]]
+name = "storage_deployed_always"
+file = "src/cmd/storage.rs"
+pattern = "            deployed: address.is_some(),"
+change = "            deployed: true,"
+
+[[mutations]]
+name = "storage_named_ignored"
+file = "src/cmd/storage.rs"
+pattern = "let key_name = key_name.unwrap_or_else(|| ident.clone());"
+change = "let key_name = ident.clone();"
+
+[[mutations]]
+name = "storage_print_raw_prefix"
+file = "src/cmd/storage.rs"
+pattern = 'log(format!("Raw:      0x{raw}"))'
+change = 'log(format!("Raw:      {raw}"))'
+
+[[mutations]]
+name = "storage_print_keys_hidden"
+file = "src/cmd/storage.rs"
+pattern = """
+                if !report.keys.is_empty() {
+"""
+change = """
+                if false {
+"""
+
+[[mutations]]
+name = "storage_print_not_deployed"
+file = "src/cmd/storage.rs"
+pattern = '(false, _, _) => log("Value:    <contract not deployed>"),'
+change = '(false, _, _) => log("Value:    <not set>"),'
+
+[[mutations]]
+name = "storage_location_state"
+file = "src/cmd/storage.rs"
+pattern = 'StorageLocation::State { key } => format!("state[{key}]"),'
+change = 'StorageLocation::State { key } => format!("state {key}"),'
+
+[[mutations]]
+name = "storage_location_named_key"
+file = "src/cmd/storage.rs"
+pattern = 'StorageLocation::NamedKey { name } => format!("named key `{name}`"),'
+change = 'StorageLocation::NamedKey { name } => format!("named key {name}"),'
+
+[[mutations]]
+name = "storage_location_dictionary"
+file = "src/cmd/storage.rs"
+pattern = 'StorageLocation::Dictionary { name, key } => format!("dictionary `{name}`[{key}]")'
+change = 'StorageLocation::Dictionary { name, key } => format!("dictionary `{key}`[{name}]")'
+
+[[mutations]]
+name = "storage_fields_indent"
+file = "src/cmd/storage.rs"
+pattern = 'let indent = "  ".repeat(depth);'
+change = 'let indent = " ".repeat(depth);'
+
+[[mutations]]
+name = "storage_fields_nested_depth"
+file = "src/cmd/storage.rs"
+pattern = "            print_fields(nested, depth + 1);"
+change = "            print_fields(nested, depth);"
+
+[[mutations]]
+name = "transfer_amount_dropped"
+file = "src/cmd/transfer.rs"
+pattern = "env.transfer(to, amount)"
+change = "env.transfer(to, U512::zero())"
+
+[[mutations]]
+name = "transfer_from_is_to"
+file = "src/cmd/transfer.rs"
+pattern = "            from: env.caller(),"
+change = "            from: to,"
+
+[[mutations]]
+name = "transfer_cspr_is_motes"
+file = "src/cmd/transfer.rs"
+pattern = "amount_cspr: parser::motes_to_cspr(amount),"
+change = "amount_cspr: amount.to_string(),"
+
+[[mutations]]
+name = "transfer_print_amounts_swapped"
+file = "src/cmd/transfer.rs"
+pattern = """
+            self.amount_motes,
+            self.amount_cspr,"""
+change = """
+            self.amount_cspr,
+            self.amount_motes,"""
+
+[[mutations]]
+name = "whoami_public_key_is_address"
+file = "src/cmd/whoami.rs"
+pattern = "public_key: env.public_key(&caller).to_hex_string(),"
+change = "public_key: caller.to_string(),"
+
+[[mutations]]
+name = "whoami_cspr_is_motes"
+file = "src/cmd/whoami.rs"
+pattern = "balance_cspr: motes_to_cspr(balance_motes),"
+change = "balance_cspr: balance_motes.to_string(),"
+
+[[mutations]]
+name = "whoami_print_balance_swapped"
+file = "src/cmd/whoami.rs"
+pattern = "            self.balance_cspr, self.balance_motes"
+change = "            self.balance_motes, self.balance_cspr"
+
+[[mutations]]
+name = "config_empty_var_is_set"
+file = "src/cmd/config.rs"
+pattern = "std::env::var(var).ok().filter(|v| !v.is_empty())"
+change = "std::env::var(var).ok()"
+
+[[mutations]]
+name = "config_events_url_var"
+file = "src/cmd/config.rs"
+pattern = "            events_url: env_var(ENV_EVENTS_URL),"
+change = "            events_url: env_var(ENV_CHAIN_NAME),"
+
+[[mutations]]
+name = "config_print_caller_hidden"
+file = "src/cmd/config.rs"
+pattern = 'Some(caller) => log(format!("Caller address:  {caller}")),'
+change = 'Some(_caller) => prettycli::warn("Caller address:  <unavailable>"),'
+
+[[mutations]]
+name = "config_print_problem_hidden"
+file = "src/cmd/config.rs"
+pattern = """
+        if let Some(problem) = &self.problem {
+            prettycli::warn(problem);"""
+change = """
+        if let Some(problem) = self.problem.as_ref().filter(|_| false) {
+            prettycli::warn(problem);"""
+
+[[mutations]]
+name = "completions_shell_ignored"
+file = "src/cmd/completions.rs"
+pattern = "clap_complete::generate(shell, &mut command, bin_name, &mut std::io::stdout());"
+change = "clap_complete::generate(Shell::Zsh, &mut command, bin_name, &mut std::io::stdout());"
+
+[[mutations]]
+name = "completions_bin_full_path"
+file = "src/cmd/completions.rs"
+pattern = """
+            Path::new(&arg0)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())"""
+change = "            Some(arg0)"
+
+[[mutations]]
+name = "main_exclude_ignored"
+file = "src/cmd/main.rs"
+pattern = ".filter(|c| !exclude.contains(&c.get_name()))"
+change = ".filter(|_c| true)"
+
+[[mutations]]
+name = "main_contracts_path_dropped"
+file = "src/cmd/main.rs"
+pattern = """
+        // Check if the user provided a custom contracts path.
+        let contracts_path = read_arg(&matches, Arg::Contracts);"""
+change = """
+        // Check if the user provided a custom contracts path.
+        let contracts_path = None;"""
+
+[[mutations]]
+name = "main_about_dropped"
+file = "src/cmd/main.rs"
+pattern = """
+        if let Some(about) = self.about {
+            cmd = cmd.about(about);
+        }"""
+change = ""

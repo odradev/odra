@@ -579,4 +579,155 @@ mod tests {
         assert_eq!(json["deployed"], false);
         assert!(json["value"].is_null());
     }
+
+    use crate::test_utils::{TestStore, TestStoreInitArgs};
+
+    fn read_storage(argv: &[&str]) -> Result<StorageReport> {
+        use crate::container::ContractsData;
+        use odra::host::Deployer;
+        use odra::prelude::Addressable;
+
+        let env = HostEnv::new(odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()));
+        let store = TestStore::deploy(&env, TestStoreInitArgs { count: 5 });
+        let mut data = ContractsData::default();
+        data.add_contract::<TestStore>(store.address(), Some("Store".to_string()))
+            .unwrap();
+        let container = crate::test_utils::container_with_data(data);
+        let mut cmd = StorageCmd::default();
+        cmd.add_contract::<TestContract>();
+        cmd.add_contract_named::<TestStore>("Store".to_string());
+        let args = Command::from(&cmd).try_get_matches_from(argv)?;
+        cmd.exec(&env, &args, &CustomTypeSet::new(), &container)
+    }
+
+    fn value(report: StorageReport) -> ValueReport {
+        match report {
+            StorageReport::Value(report) => report,
+            StorageReport::Schema(_) => panic!("expected a value report")
+        }
+    }
+
+    #[test]
+    fn reads_a_value_of_a_deployed_contract() {
+        let report = value(read_storage(&[STORAGE_SUBCOMMAND, "Store", "count"]).unwrap());
+        assert_eq!(report.contract, "Store");
+        assert!(report.deployed);
+        assert_eq!(report.value.as_deref(), Some("5"));
+        assert_eq!(report.raw, None);
+    }
+
+    #[test]
+    fn reads_the_raw_bytes() {
+        let report = value(read_storage(&[STORAGE_SUBCOMMAND, "Store", "count", "--raw"]).unwrap());
+        assert_eq!(report.value, None);
+        assert_eq!(report.raw.as_deref(), Some("05000000"));
+    }
+
+    #[test]
+    fn reads_a_mapping_item_by_its_key() {
+        let report =
+            value(read_storage(&[STORAGE_SUBCOMMAND, "Store", "scores", "-k", "alice"]).unwrap());
+        assert_eq!(report.keys, vec!["alice"]);
+        assert_eq!(report.value.as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn schema_of_the_named_contract() {
+        let StorageReport::Schema(report) = read_storage(&[STORAGE_SUBCOMMAND, "Store"]).unwrap()
+        else {
+            panic!("expected a schema report")
+        };
+        assert_eq!(report.key_name, "Store");
+        assert_eq!(report.contract_name, "TestStore");
+    }
+
+    fn value_report(
+        location: StorageLocation,
+        deployed: bool,
+        value: Option<&str>,
+        raw: Option<&str>
+    ) -> StorageReport {
+        StorageReport::Value(ValueReport {
+            contract: "Store".to_string(),
+            path: "scores".to_string(),
+            keys: vec!["alice".to_string(), "bob".to_string()],
+            ty: "UINT".to_string(),
+            location,
+            deployed,
+            value: value.map(str::to_string),
+            raw: raw.map(str::to_string)
+        })
+    }
+
+    #[test]
+    fn value_report_prints_the_location_and_the_value() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "value_report_prints_the_location_and_the_value",
+            || {
+                value_report(
+                    StorageLocation::State {
+                        key: "ab12".to_string()
+                    },
+                    true,
+                    None,
+                    Some("0500")
+                )
+                .pretty_print();
+                value_report(
+                    StorageLocation::NamedKey {
+                        name: "total".to_string()
+                    },
+                    false,
+                    None,
+                    None
+                )
+                .pretty_print();
+                value_report(
+                    StorageLocation::Dictionary {
+                        name: "balances".to_string(),
+                        key: "k1".to_string()
+                    },
+                    true,
+                    None,
+                    None
+                )
+                .pretty_print();
+            }
+        ) else {
+            return;
+        };
+        assert!(out.contains("Keys:     alice, bob"), "{out}");
+        assert!(out.contains("Location: state[ab12]"), "{out}");
+        assert!(out.contains("Raw:      0x0500"), "{out}");
+        assert!(out.contains("Location: named key `total`"), "{out}");
+        assert!(out.contains("Value:    <contract not deployed>"), "{out}");
+        assert!(out.contains("Location: dictionary `balances`[k1]"), "{out}");
+        assert!(out.contains("Value:    <not set>"), "{out}");
+    }
+
+    #[test]
+    fn fields_are_printed_as_an_indented_tree() {
+        use odra::schema::casper_contract_schema::NamedCLType;
+        let fields = vec![StorageField::new(
+            "erc20",
+            1,
+            StorageKind::Module {
+                fields: vec![StorageField::new(
+                    "total",
+                    2,
+                    StorageKind::value(NamedCLType::U32)
+                )]
+            }
+        )];
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "fields_are_printed_as_an_indented_tree",
+            || print_fields(&fields, 1)
+        ) else {
+            return;
+        };
+        assert!(out.contains("m  erc20 [1]\x1b"), "{out:?}");
+        assert!(out.contains("m    total [2]: UINT\x1b"), "{out:?}");
+    }
 }
