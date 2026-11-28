@@ -898,6 +898,11 @@ mod test {
             find_schemas_file_paths(dir.join("missing")),
             Err("Schemas not found")
         );
+        // A file is not a directory of schemas.
+        assert_eq!(
+            find_schemas_file_paths(dir.join("a_schema.json")),
+            Err("Schemas not found")
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

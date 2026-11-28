@@ -2178,3 +2178,57 @@ name = "dc_u256_as_u128"
 file = "src/codec/decoder.rs"
 pattern = "        NamedCLType::U256 => call_from_bytes!(U256, input),"
 change = "        NamedCLType::U256 => call_from_bytes!(U128, input),"
+
+[[mutations]]
+name = "cx_u8_binary_radix_octal"
+file = "src/codec/mod.rs"
+pattern = "u8::from_str_radix(bits, 2)"
+change = "u8::from_str_radix(bits, 8)"
+
+[[mutations]]
+name = "sl_path_split_on_colon"
+file = "src/storage_layout.rs"
+pattern = "path.split('.').filter(|s| !s.is_empty())"
+change = "path.split(':').filter(|s| !s.is_empty())"
+
+[[mutations]]
+name = "sl_not_a_module_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+            return Err(StorageLayoutError::NotAModule {
+                path: self.location()"""
+change = """
+            return Err(StorageLayoutError::NotAModule {
+                path: String::new()"""
+
+[[mutations]]
+name = "cx_parse_hex_comma_accepted"
+file = "src/codec/mod.rs"
+pattern = "    if input.is_empty() || input.contains(',') {"
+change = "    if input.is_empty() {"
+
+[[mutations]]
+name = "sl_utf8_key_raw_bytes"
+file = "src/storage_layout.rs"
+pattern = """
+        KeyEncoding::Utf8 => String::from_bytes(key)
+            .map(|(s, _)| s)"""
+change = "        KeyEncoding::Utf8 => String::from_utf8(key.to_vec())"
+
+[[mutations]]
+name = "lib_find_schemas_file_root_read"
+file = "src/lib.rs"
+pattern = "    if path.exists() && path.is_dir() {"
+change = "    if path.exists() {"
+
+[[mutations]]
+name = "lib_delegated_description_empty_fallback"
+file = "src/lib.rs"
+pattern = "        .unwrap_or_else(|| fallback.to_string())"
+change = "        .unwrap_or_default()"
+
+[[mutations]]
+name = "dc_byte_array_no_hex_prefix"
+file = "src/codec/decoder.rs"
+pattern = "            let mut hex = PREFIX_HEX.to_string();"
+change = "            let mut hex = String::new();"
