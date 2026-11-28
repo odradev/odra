@@ -1450,3 +1450,388 @@ change = """
         self.env().emit_event(BatchReceived {
             operator: Some(*operator),
             from: Some(*operator),"""
+
+[[mutations]]
+name = "cep95_safe_transfer_no_receiver_call"
+file = "src/cep95.rs"
+pattern = """
+        self.transfer_from(from, to, token_id);
+        if to.is_contract() {"""
+change = """
+        self.transfer_from(from, to, token_id);
+        if false {"""
+
+[[mutations]]
+name = "cep95_safe_transfer_ignores_result"
+file = "src/cep95.rs"
+pattern = """
+            if !result {
+                self.env().revert(Error::TransferFailed);
+            }"""
+change = "            let _ = result;"
+
+[[mutations]]
+name = "cep95_safe_transfer_operator_is_from"
+file = "src/cep95.rs"
+pattern = "receiver.on_cep95_received(&caller, &from, &token_id, &data);"
+change = "receiver.on_cep95_received(&from, &from, &token_id, &data);"
+
+[[mutations]]
+name = "cep95_safe_transfer_data_dropped"
+file = "src/cep95.rs"
+pattern = "receiver.on_cep95_received(&caller, &from, &token_id, &data);"
+change = "receiver.on_cep95_received(&caller, &from, &token_id, &None);"
+
+[[mutations]]
+name = "cep95_transfer_from_not_owner_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if owner != from {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_transfer_no_operator"
+file = "src/cep95.rs"
+pattern = """
+            || self.is_approved_for_all(from, caller)
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_transfer_no_spender"
+file = "src/cep95.rs"
+pattern = "            || self.is_spender(token_id, caller);"
+change = ";"
+
+[[mutations]]
+name = "cep95_transfer_anyone"
+file = "src/cep95.rs"
+pattern = """
+        if !is_authorized {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }"""
+change = "        let _ = is_authorized;"
+
+[[mutations]]
+name = "cep95_approve_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(Approval {
+            owner,
+            spender,
+            token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_revoke_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(RevokeApproval {
+            owner,
+            spender,
+            token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_revoke_keeps_approval"
+file = "src/cep95.rs"
+pattern = "        self.set_approve(token_id, owner, None);"
+change = "        self.set_approve(token_id, owner, Some(spender));"
+
+[[mutations]]
+name = "cep95_approved_for_no_exists_check"
+file = "src/cep95.rs"
+pattern = """
+        self.assert_exists(&token_id);
+        self.approvals.get(&token_id).flatten()"""
+change = "        self.approvals.get(&token_id).flatten()"
+
+[[mutations]]
+name = "cep95_approve_for_all_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(ApprovalForAll {
+            owner: caller,
+            operator
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_revoke_for_all_keeps"
+file = "src/cep95.rs"
+pattern = "        self.set_approval_for_all(caller, operator, false);"
+change = "        self.set_approval_for_all(caller, operator, true);"
+
+[[mutations]]
+name = "cep95_revoke_for_all_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(RevokeApprovalForAll {
+            owner: caller,
+            operator
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_token_metadata_no_exists_check"
+file = "src/cep95.rs"
+pattern = """
+        self.assert_exists(&token_id);
+        self.metadata
+            .get(&token_id)"""
+change = """
+        self.metadata
+            .get(&token_id)"""
+
+[[mutations]]
+name = "cep95_init_symbol_is_name"
+file = "src/cep95.rs"
+pattern = """
+        self.name.set(name);
+        self.symbol.set(symbol);"""
+change = """
+        self.name.set(symbol);
+        self.symbol.set(name);"""
+
+[[mutations]]
+name = "cep95_exists_ignores_none"
+file = "src/cep95.rs"
+pattern = "        self.owners.get(token_id).flatten().is_some()"
+change = "        self.owners.get(token_id).is_some()"
+
+[[mutations]]
+name = "cep95_mint_existing_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if self.exists(&token_id) {
+            self.env().revert(Error::TokenAlreadyExists);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_mint_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&to, self.balance_of(to) + 1);
+        self.owners.set(&token_id, Some(to));
+        self.metadata"""
+change = """
+        self.owners.set(&token_id, Some(to));
+        self.metadata"""
+
+[[mutations]]
+name = "cep95_mint_no_metadata"
+file = "src/cep95.rs"
+pattern = "        self.metadata.set(&token_id, BTreeMap::from_iter(metadata));"
+change = """
+        self.metadata.set(&token_id, BTreeMap::new());
+        let _ = metadata;"""
+
+[[mutations]]
+name = "cep95_mint_no_event"
+file = "src/cep95.rs"
+pattern = "        self.env().emit_event(Mint { to, token_id });"
+change = ""
+
+[[mutations]]
+name = "cep95_burn_approval_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.clear_approval(&token_id);
+        self.balances.set(&owner, self.balance_of(owner) - 1);"""
+change = "        self.balances.set(&owner, self.balance_of(owner) - 1);"
+
+[[mutations]]
+name = "cep95_burn_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&owner, self.balance_of(owner) - 1);
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_burn_metadata_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.metadata.set(&token_id, Default::default());
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_burn_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(Burn {
+            from: owner,
+            token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_set_metadata_merges"
+file = "src/cep95.rs"
+pattern = "        self.raw_update_metadata(token_id, metadata, BTreeMap::new());"
+change = """
+        let current_metadata = self.metadata.get(&token_id).unwrap_or_default();
+        self.raw_update_metadata(token_id, metadata, current_metadata);"""
+
+[[mutations]]
+name = "cep95_update_metadata_replaces"
+file = "src/cep95.rs"
+pattern = """
+        let current_metadata = self.metadata.get(&token_id).unwrap_or_default();
+        self.raw_update_metadata(token_id, metadata, current_metadata);"""
+change = "        self.raw_update_metadata(token_id, metadata, BTreeMap::new());"
+
+[[mutations]]
+name = "cep95_transfer_approval_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.clear_approval(&token_id);
+        let from = self"""
+change = "        let from = self"
+
+[[mutations]]
+name = "cep95_transfer_from_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&from, self.balance_of(from) - 1);
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_transfer_to_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&to, self.balance_of(to) + 1);
+        self.owners.set(&token_id, Some(to));
+
+"""
+change = """
+        self.owners.set(&token_id, Some(to));
+
+"""
+
+[[mutations]]
+name = "cep95_transfer_no_event"
+file = "src/cep95.rs"
+pattern = "        self.env().emit_event(Transfer { from, to, token_id });"
+change = ""
+
+[[mutations]]
+name = "cep95_update_metadata_no_exists_check"
+file = "src/cep95.rs"
+pattern = """
+        self.assert_exists(&token_id);
+        for (k, v) in new_metadata {"""
+change = "        for (k, v) in new_metadata {"
+
+[[mutations]]
+name = "cep95_update_metadata_no_event"
+file = "src/cep95.rs"
+pattern = "        self.env().emit_event(MetadataUpdate { token_id });"
+change = ""
+
+[[mutations]]
+name = "cep95_approve_to_owner_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if Some(owner) == spender {
+            self.env().revert(Error::ApprovalToCurrentOwner);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_approve_operator_cannot"
+file = "src/cep95.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(owner, caller) {"
+change = "        if caller != owner {"
+
+[[mutations]]
+name = "cep95_approve_anyone"
+file = "src/cep95.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(owner, caller) {"
+change = "        if false {"
+
+[[mutations]]
+name = "cep95_approve_for_all_self_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if caller == operator {
+            self.env().revert(Error::ApproveToCaller)
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep96_init_name_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(name) = name {
+            self.contract_name.set(name);
+        }"""
+change = "        let _ = name;"
+
+[[mutations]]
+name = "cep96_init_description_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(description) = description {
+            self.contract_description.set(description);
+        }"""
+change = "        let _ = description;"
+
+[[mutations]]
+name = "cep96_init_icon_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(icon_uri) = icon_uri {
+            self.contract_icon_uri.set(icon_uri);
+        }"""
+change = "        let _ = icon_uri;"
+
+[[mutations]]
+name = "cep96_init_project_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(project_uri) = project_uri {
+            self.contract_project_uri.set(project_uri);
+        }"""
+change = "        let _ = project_uri;"
+
+[[mutations]]
+name = "cep96_name_overwritable"
+file = "src/cep96/storage.rs"
+pattern = """
+        if self.get().is_none() {
+            self.env().set_named_value(KEY_CONTRACT_NAME, value);
+        }"""
+change = "        self.env().set_named_value(KEY_CONTRACT_NAME, value);"
+
+[[mutations]]
+name = "cep96_description_key_wrong"
+file = "src/cep96/storage.rs"
+pattern = 'const KEY_CONTRACT_DESCRIPTION: &str = "contract_description";'
+change = 'const KEY_CONTRACT_DESCRIPTION: &str = "description";'
+
+[[mutations]]
+name = "cep96_icon_overwritable"
+file = "src/cep96/storage.rs"
+pattern = """
+        if self.get().is_none() {
+            self.env().set_named_value(KEY_CONTRACT_ICON_URI, value);
+        }"""
+change = "        self.env().set_named_value(KEY_CONTRACT_ICON_URI, value);"
+
+[[mutations]]
+name = "cep96_project_reads_icon"
+file = "src/cep96/storage.rs"
+pattern = "        self.env().get_named_value(KEY_CONTRACT_PROJECT_URI)"
+change = "        self.env().get_named_value(KEY_CONTRACT_ICON_URI)"
