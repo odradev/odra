@@ -477,3 +477,83 @@ name = "b4_named_key_name_from_type"
 file = "src/reader.rs"
 pattern = "StorageLocation::NamedKey { name } => Location::NamedKey { name, ty: query.ty },"
 change = "StorageLocation::NamedKey { name } => Location::NamedKey { name: name.to_lowercase(), ty: query.ty },"
+
+[[mutations]]
+name = "b5_serde_variant_camel"
+file = "src/reader.rs"
+pattern = """
+    rename_all = "snake_case",
+"""
+change = """
+    rename_all = "camelCase",
+"""
+
+[[mutations]]
+name = "b5_serde_tag_renamed"
+file = "src/reader.rs"
+pattern = """
+    tag = "kind",
+"""
+change = """
+    tag = "variant",
+"""
+
+[[mutations]]
+name = "b5_unknown_type_wording"
+file = "src/reader.rs"
+pattern = 'format!("type `{name}` is not defined in the schema file")'
+change = 'format!("unknown type `{name}`")'
+
+[[mutations]]
+name = "b5_cl_type_ignored"
+file = "src/reader.rs"
+pattern = "    let cl_value = CLValue::from_components(json.cl_type, bytes);"
+change = "    let cl_value = CLValue::from_components(CLType::Any, bytes);"
+
+[[mutations]]
+name = "b5_unsupported_version_off_by_one"
+file = "src/reader.rs"
+pattern = "Some(Some(version)) => return Err(Error::UnsupportedVersion(version)),"
+change = "Some(Some(version)) => return Err(Error::UnsupportedVersion(version + 1)),"
+
+[[mutations]]
+name = "b5_smart_contract_entity_hash_zero"
+file = "src/reader.rs"
+pattern = """
+            .current_entity_hash()
+            .map(|hash| hash.value())"""
+change = """
+            .current_entity_hash()
+            .map(|_| [0u8; 32])"""
+
+[[mutations]]
+name = "b6_hex_0x_accepted"
+file = "src/reader.rs"
+pattern = "let bytes = hex::decode(&json.bytes).map_err(|e| invalid(e.to_string()))?;"
+change = 'let bytes = hex::decode(json.bytes.trim_start_matches("0x")).map_err(|e| invalid(e.to_string()))?;'
+
+[[mutations]]
+name = "b6_unwrap_type_string"
+file = "src/reader.rs"
+pattern = "if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {"
+change = "if cl_value.cl_type() == &<String as CLTyped>::cl_type() => {"
+
+[[mutations]]
+name = "b6_state_item_key_is_dictionary"
+file = "src/reader.rs"
+pattern = """
+                dictionary_name: STATE_KEY.to_string(),
+                dictionary_item_key: key,"""
+change = """
+                dictionary_name: key.clone(),
+                dictionary_item_key: key,"""
+
+[[mutations]]
+name = "b6_contract_getter_layout_name"
+file = "src/reader.rs"
+pattern = """
+    pub fn contract(&self) -> &str {
+        &self.contract"""
+change = """
+    pub fn contract(&self) -> &str {
+        STATE_KEY"""

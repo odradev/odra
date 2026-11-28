@@ -433,6 +433,12 @@ fn rejects_a_cl_value_with_bad_bytes() {
     assert!(matches!(err, Error::InvalidClValue(_)), "{err}");
     assert!(err.to_string().starts_with("Invalid CLValue: "), "{err}");
 
+    // The node sends plain hex, without a `0x` prefix.
+    let err = reader
+        .decode_raw(&json!({ "cl_type": "U8", "bytes": "0x02" }), &location)
+        .unwrap_err();
+    assert!(matches!(err, Error::InvalidClValue(_)), "{err}");
+
     // A `List<U8>` whose length says more bytes than there are.
     let short = json!({ "cl_type": { "List": "U8" }, "bytes": "05000000" });
     let err = reader.decode_raw(&short, &location).unwrap_err();
