@@ -1,0 +1,245 @@
+[mewtwo]
+build-command = "cargo build -p odra-schema --features codec"
+test-all-command = "cargo test -p odra-schema --features codec"
+test-one-command = "cargo test -p odra-schema --features codec -- --exact TEST_NAME"
+
+[[mutations]]
+name = "lib_argument_optional_flipped"
+file = "src/lib.rs"
+pattern = """
+    if T::is_required() {
+        Argument::new(name"""
+change = """
+    if !T::is_required() {
+        Argument::new(name"""
+
+[[mutations]]
+name = "lib_entry_point_not_contract_context"
+file = "src/lib.rs"
+pattern = "is_contract_context: true"
+change = "is_contract_context: false"
+
+[[mutations]]
+name = "lib_entry_point_payable_from_mutable"
+file = "src/lib.rs"
+pattern = """
+        is_mutable,
+        is_payable,
+        arguments,"""
+change = """
+        is_mutable,
+        is_payable: is_mutable,
+        arguments,"""
+
+[[mutations]]
+name = "lib_delegated_description_name_not_matched"
+file = "src/lib.rs"
+pattern = ".find(|ep| ep.name == name)"
+change = ".find(|ep| ep.name != name)"
+
+[[mutations]]
+name = "lib_delegated_description_empty_kept"
+file = "src/lib.rs"
+pattern = """
+        .filter(|description| !description.is_empty())
+"""
+change = ""
+
+[[mutations]]
+name = "lib_delegated_description_always_fallback"
+file = "src/lib.rs"
+pattern = """
+        .and_then(|ep| ep.description)
+"""
+change = """
+        .and_then(|_| None::<String>)
+"""
+
+[[mutations]]
+name = "lib_event_ty_empty"
+file = "src/lib.rs"
+pattern = """
+        ty: name.into()
+    }
+}"""
+change = """
+        ty: "".into()
+    }
+}"""
+
+[[mutations]]
+name = "lib_error_codes_duplicates_not_merged"
+file = "src/lib.rs"
+pattern = """
+        if !same_code.contains(&error) {
+            same_code.push(error);
+        }"""
+change = "        same_code.push(error);"
+
+[[mutations]]
+name = "lib_error_codes_same_names_any"
+file = "src/lib.rs"
+pattern = "errors.iter().all(|error| error.name == errors[0].name)"
+change = "errors.iter().any(|error| error.name == errors[0].name)"
+
+[[mutations]]
+name = "lib_error_codes_description_never_shown"
+file = "src/lib.rs"
+pattern = "(Some(description), true) =>"
+change = "(Some(description), false) =>"
+
+[[mutations]]
+name = "lib_schema_types_not_deduplicated"
+file = "src/lib.rs"
+pattern = """
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .flatten()"""
+change = """
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flatten()"""
+
+[[mutations]]
+name = "lib_schema_storage_types_dropped"
+file = "src/lib.rs"
+pattern = """
+        .chain(<T as SchemaStorageLayout>::custom_types())
+"""
+change = ""
+
+[[mutations]]
+name = "lib_schema_init_args_dropped"
+file = "src/lib.rs"
+pattern = "let init_args = init_ep.map(|e| e.arguments.clone()).unwrap_or_default();"
+change = "let init_args: Vec<Argument> = init_ep.map(|_| vec![]).unwrap_or_default();"
+
+[[mutations]]
+name = "lib_schema_init_description_dropped"
+file = "src/lib.rs"
+pattern = "let init_description = init_ep.and_then(|e| e.description.clone());"
+change = "let init_description = init_ep.and_then(|_| None::<String>);"
+
+[[mutations]]
+name = "lib_schema_init_kept_in_entry_points"
+file = "src/lib.rs"
+pattern = '.filter(|e| e.name != "init" && e.name != "upgrade")'
+change = '.filter(|e| e.name != "upgrade")'
+
+[[mutations]]
+name = "lib_schema_upgrade_kept_in_entry_points"
+file = "src/lib.rs"
+pattern = '.filter(|e| e.name != "init" && e.name != "upgrade")'
+change = '.filter(|e| e.name != "init")'
+
+[[mutations]]
+name = "lib_schema_wasm_name_no_extension"
+file = "src/lib.rs"
+pattern = 'format!("{}.wasm", module_name)'
+change = "module_name.to_string()"
+
+[[mutations]]
+name = "lib_schema_empty_repository_kept"
+file = "src/lib.rs"
+pattern = """
+    let repository = match repository {
+        "" => None,"""
+change = """
+    let repository = match repository {
+        "" => Some(String::new()),"""
+
+[[mutations]]
+name = "lib_schema_empty_homepage_kept"
+file = "src/lib.rs"
+pattern = """
+    let homepage = match homepage {
+        "" => None,"""
+change = """
+    let homepage = match homepage {
+        "" => Some(String::new()),"""
+
+[[mutations]]
+name = "lib_schema_version_changed"
+file = "src/lib.rs"
+pattern = "pub const CONTRACT_SCHEMA_VERSION: u8 = 1;"
+change = "pub const CONTRACT_SCHEMA_VERSION: u8 = 2;"
+
+[[mutations]]
+name = "lib_schema_toolchain_empty"
+file = "src/lib.rs"
+pattern = 'toolchain: env!("RUSTC_VERSION").to_string(),'
+change = "toolchain: String::new(),"
+
+[[mutations]]
+name = "lib_call_constructor_args_dropped"
+file = "src/lib.rs"
+pattern = """
+        .chain(constructor_args.iter())
+"""
+change = ""
+
+[[mutations]]
+name = "lib_call_upgrade_args_swapped"
+file = "src/lib.rs"
+pattern = "                name: odra_core::consts::IS_UPGRADE_ARG.to_string(),"
+change = "                name: odra_core::consts::IS_UPGRADABLE_ARG.to_string(),"
+
+[[mutations]]
+name = "lib_call_override_optional"
+file = "src/lib.rs"
+pattern = """
+                ty: NamedCLType::Bool.into(),
+                optional: false
+            },
+            Argument {
+                name: odra_core::consts::IS_UPGRADABLE_ARG"""
+change = """
+                ty: NamedCLType::Bool.into(),
+                optional: true
+            },
+            Argument {
+                name: odra_core::consts::IS_UPGRADABLE_ARG"""
+
+[[mutations]]
+name = "lib_find_schema_file_name"
+file = "src/lib.rs"
+pattern = 'format!("{}_schema.json", camel_to_snake(contract_name))'
+change = 'format!("{}.json", camel_to_snake(contract_name))'
+
+[[mutations]]
+name = "lib_find_schema_file_dir_accepted"
+file = "src/lib.rs"
+pattern = "if path.exists() && path.is_file() {"
+change = "if path.exists() {"
+
+[[mutations]]
+name = "lib_find_schemas_any_extension"
+file = "src/lib.rs"
+pattern = 'if entry.path().is_file() && entry.path().extension() == Some("json".as_ref()) {'
+change = "if entry.path().is_file() {"
+
+[[mutations]]
+name = "lib_find_schemas_dirs_included"
+file = "src/lib.rs"
+pattern = 'if entry.path().is_file() && entry.path().extension() == Some("json".as_ref()) {'
+change = 'if entry.path().extension() == Some("json".as_ref()) {'
+
+[[mutations]]
+name = "lib_find_schemas_missing_dir_empty"
+file = "src/lib.rs"
+pattern = """
+        return Ok(paths);
+    }
+    Err("Schemas not found")"""
+change = """
+        return Ok(paths);
+    }
+    Ok(vec![])"""
+
+[[mutations]]
+name = "lib_camel_to_snake_digit_boundaries"
+file = "src/lib.rs"
+pattern = """
+        .without_boundaries(&[Boundary::UpperDigit, Boundary::LowerDigit])
+"""
+change = ""
