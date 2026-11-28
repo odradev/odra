@@ -2232,3 +2232,45 @@ name = "dc_byte_array_no_hex_prefix"
 file = "src/codec/decoder.rs"
 pattern = "            let mut hex = PREFIX_HEX.to_string();"
 change = "            let mut hex = String::new();"
+
+[[mutations]]
+name = "lib_schema_wasm_from_contract_name"
+file = "src/lib.rs"
+pattern = 'format!("{}.wasm", module_name)'
+change = 'format!("{}.wasm", contract_name)'
+
+[[mutations]]
+name = "sl_with_key_prepends"
+file = "src/storage_layout.rs"
+pattern = "let with_key = |key: &Type| [keys, std::slice::from_ref(key)].concat();"
+change = "let with_key = |key: &Type| [std::slice::from_ref(key), keys].concat();"
+
+[[mutations]]
+name = "cx_byte_array_divisibility_reversed"
+file = "src/codec/mod.rs"
+pattern = "if !n.is_multiple_of(pattern_len) {"
+change = "if !pattern_len.is_multiple_of(n) {"
+
+[[mutations]]
+name = "sl_var_stored_as_list"
+file = "src/storage_layout.rs"
+pattern = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())"""
+change = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::List { item: Type(T::ty()) }"""
+
+[[mutations]]
+name = "lib_camel_to_kebab"
+file = "src/lib.rs"
+pattern = "        .to_case(Case::Snake)"
+change = "        .to_case(Case::Kebab)"
+
+[[mutations]]
+name = "cx_result_any_text_is_ok"
+file = "src/codec/mod.rs"
+pattern = "            } else if input.starts_with(PREFIX_OK) {"
+change = "            } else if true {"

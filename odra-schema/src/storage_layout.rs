@@ -1016,6 +1016,15 @@ mod tests {
 
     #[test]
     fn primitives_pass_on_the_custom_types_they_store() {
+        // A Var is a single value, like the type itself.
+        assert_eq!(
+            <Var<Custom> as SchemaStorageLayout>::storage_kind(),
+            StorageKind::value(Custom::ty())
+        );
+        assert_eq!(
+            <Custom as SchemaStorageLayout>::storage_kind(),
+            StorageKind::value(Custom::ty())
+        );
         assert_eq!(
             <Custom as SchemaStorageLayout>::custom_types(),
             vec![custom()]
