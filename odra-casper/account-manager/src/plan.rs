@@ -358,6 +358,33 @@ mod tests {
     }
 
     #[test]
+    fn needs_more_signatures_names_the_current_threshold() {
+        // The change raises key_management to 3, but it is signed against the current 2.
+        let change = AccountChange::new().key_management(3);
+        let checked = plan(&two_of_three(), &change, &own(&[1])).unwrap();
+        assert_eq!(
+            checked.warnings,
+            vec![
+                Warning::NeedsMoreSignatures {
+                    weight: 1,
+                    required: 2
+                },
+                Warning::NoSpareKeyManagementWeight { weight: 3 }
+            ]
+        );
+    }
+
+    #[test]
+    fn spare_weight_left_after_the_change_is_no_warning() {
+        let state = two_of_three();
+        let change = AccountChange::new().set_key(key(4), 1);
+        let checked = plan(&state, &change, &own(&[1, 2])).unwrap();
+        assert_eq!(checked.warnings, vec![]);
+        assert_eq!(checked.before, state);
+        assert_eq!(checked.after.total_weight(), 4);
+    }
+
+    #[test]
     fn threshold_above_total_weight_is_an_error() {
         let change = AccountChange::new().key_management(4);
         assert_eq!(
@@ -439,6 +466,40 @@ mod tests {
             plan(&AccountState::new(key(1)), &change, &own(&[1])),
             Err(ValidationError::TooManyKeys { count: 101 })
         );
+    }
+
+    #[test]
+    fn the_hundredth_key_is_allowed() {
+        let mut change = AccountChange::new();
+        for n in 2..=100u8 {
+            change = change.set_key(key(n), 1);
+        }
+        let plan = plan(&AccountState::new(key(1)), &change, &own(&[1])).unwrap();
+        assert_eq!(plan.after.associated_keys.len(), MAX_ASSOCIATED_KEYS);
+    }
+
+    #[test]
+    fn deployment_above_total_weight_is_reported_as_deployment() {
+        // Both thresholds go above the total weight (3): deployment is checked first.
+        let change = AccountChange::new().deployment(4).key_management(4);
+        assert_eq!(
+            plan(&two_of_three(), &change, &own(&[1, 2])),
+            Err(ValidationError::ThresholdAboveTotalWeight {
+                kind: ThresholdKind::Deployment,
+                threshold: 4,
+                total_weight: 3
+            })
+        );
+    }
+
+    #[test]
+    fn a_new_account_has_its_own_key_and_thresholds_at_one() {
+        let state = AccountState::new(key(1));
+        assert_eq!(
+            state.associated_keys.into_iter().collect::<Vec<_>>(),
+            vec![(key(1), 1)]
+        );
+        assert_eq!((state.deployment, state.key_management), (1, 1));
     }
 
     #[test]
