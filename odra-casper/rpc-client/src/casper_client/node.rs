@@ -122,3 +122,41 @@ impl super::CasperClient {
         Ok(time_diff.millis())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::casper_client::CasperClient;
+    use crate::error::LivenetError;
+
+    fn chainspec(core: &str) -> toml::Value {
+        toml::from_str(&format!("[core]\n{core}\n")).unwrap()
+    }
+
+    #[test]
+    fn era_duration_is_read_in_milliseconds() {
+        let chainspec = chainspec("era_duration = '2 hours'");
+        assert_eq!(CasperClient::era_duration(&chainspec).unwrap(), 7_200_000);
+    }
+
+    #[test]
+    fn era_duration_must_be_a_duration_string() {
+        match CasperClient::era_duration(&chainspec("era_duration = 7200")) {
+            Err(LivenetError::ClientError(message)) => {
+                assert!(
+                    message.starts_with("era_duration is not a string"),
+                    "{message}"
+                )
+            }
+            other => panic!("unexpected {other:?}")
+        }
+        match CasperClient::era_duration(&chainspec("era_duration = 'two hours'")) {
+            Err(LivenetError::ClientError(message)) => {
+                assert!(
+                    message.starts_with("Couldn't parse era_duration"),
+                    "{message}"
+                )
+            }
+            other => panic!("unexpected {other:?}")
+        }
+    }
+}
