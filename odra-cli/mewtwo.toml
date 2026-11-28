@@ -2043,3 +2043,290 @@ pattern = """
 change = """
     ($val:literal) => {{
         const MOTES_PER_CSPR: u64 = 100_000_000;"""
+
+[[mutations]]
+name = "rtargs_scalar_after_list_not_flushed"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        } else {
+            current_group.flush(&mut buffer)?;
+            buffer.extend_from_slice(cl_values[0].inner_bytes());"""
+change = """
+        } else {
+            buffer.extend_from_slice(cl_values[0].inner_bytes());"""
+
+[[mutations]]
+name = "rtargs_scalar_starts_group"
+file = "src/entry_point/runtime_args.rs"
+pattern = "if current_group.name != parent && is_list_element {"
+change = "if current_group.name != parent {"
+
+[[mutations]]
+name = "ep_everything_mutable"
+file = "src/entry_point.rs"
+pattern = "    let is_mut = entry_point.is_mutable;"
+change = "    let is_mut = true;"
+
+[[mutations]]
+name = "ep_amount_not_attached"
+file = "src/entry_point.rs"
+pattern = "CallDef::new(method, is_mut, runtime_args).with_amount(amount);"
+change = "CallDef::new(method, is_mut, runtime_args);"
+
+[[mutations]]
+name = "factory_new_contract_is_upgrade"
+file = "src/entry_point/factory.rs"
+pattern = "args.insert(consts::IS_UPGRADE_ARG, false)?;"
+change = "args.insert(consts::IS_UPGRADE_ARG, true)?;"
+
+[[mutations]]
+name = "upgrade_force_group_ignored"
+file = "src/cmd/upgrade.rs"
+pattern = "force_create_upgrade_group: args.get_flag(ARG_FORCE_CREATE_UPGRADE_GROUP),"
+change = "force_create_upgrade_group: false,"
+
+[[mutations]]
+name = "upgrade_key_override_flag_alone_false"
+file = "src/cmd/upgrade.rs"
+pattern = '.default_missing_value("true")'
+change = '.default_missing_value("false")'
+
+[[mutations]]
+name = "upgrade_no_gas_arg"
+file = "src/cmd/upgrade.rs"
+pattern = """
+            .arg(Arg::Gas)
+"""
+change = ""
+
+[[mutations]]
+name = "children_no_gas_arg"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            .arg(Arg::Gas)
+"""
+change = ""
+
+[[mutations]]
+name = "children_batch_size_zero_allowed"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".value_parser(clap::value_parser!(u32).range(1..))"
+change = ".value_parser(clap::value_parser!(u32).range(0..))"
+
+[[mutations]]
+name = "contract_no_attached_value_arg"
+file = "src/cmd/contract.rs"
+pattern = "            .arg(Arg::AttachedValue);"
+change = ";"
+
+[[mutations]]
+name = "config_chain_name_var"
+file = "src/cmd/config.rs"
+pattern = "            chain_name: env_var(ENV_CHAIN_NAME),"
+change = "            chain_name: env_var(ENV_NODE_ADDRESS),"
+
+[[mutations]]
+name = "config_contracts_file_dropped"
+file = "src/cmd/config.rs"
+pattern = "            contracts_file: get_default_contracts_file()"
+change = "            contracts_file: String::new()"
+
+[[mutations]]
+name = "config_not_set_hint_dropped"
+file = "src/cmd/config.rs"
+pattern = 'None => prettycli::warn(&format!("  {label}: <not set> (${var})"))'
+change = 'None => prettycli::warn(&format!("  {label}: <not set>"))'
+
+[[mutations]]
+name = "completer_word_start_off"
+file = "src/cli/completer.rs"
+pattern = ".map(|i| i + 1).unwrap_or(0);"
+change = ".unwrap_or(0);"
+
+[[mutations]]
+name = "completer_flag_prefix"
+file = "src/cli/completer.rs"
+pattern = 'candidates.push(format!("--{long}"));'
+change = 'candidates.push(format!("-{long}"));'
+
+[[mutations]]
+name = "repl_short_address_tail"
+file = "src/cli/repl.rs"
+pattern = "chars[chars.len() - 4..]"
+change = "chars[chars.len() - 5..]"
+
+[[mutations]]
+name = "cli_register_under_type_name"
+file = "src/cli.rs"
+pattern = """
+                deployed_contract.address(),
+                deployed_contract.key_name(),"""
+change = """
+                deployed_contract.address(),
+                deployed_contract.name(),"""
+
+[[mutations]]
+name = "main_no_json_flag"
+file = "src/cmd/main.rs"
+pattern = """
+            .arg(Arg::Json)
+"""
+change = ""
+
+[[mutations]]
+name = "args_new_required_by_default"
+file = "src/cmd/args.rs"
+pattern = """
+            required: false,
+"""
+change = """
+            required: true,
+"""
+
+[[mutations]]
+name = "args_new_list_by_default"
+file = "src/cmd/args.rs"
+pattern = """
+            is_list_element: false,
+"""
+change = """
+            is_list_element: true,
+"""
+
+[[mutations]]
+name = "utils_chain_var_name"
+file = "src/utils.rs"
+pattern = 'std::env::var("ODRA_CASPER_LIVENET_CHAIN_NAME")'
+change = 'std::env::var("ODRA_CASPER_CHAIN_NAME")'
+
+[[mutations]]
+name = "events_entry_index_is_position"
+file = "src/cmd/events.rs"
+pattern = "                index: idx,"
+change = "                index: i,"
+
+[[mutations]]
+name = "parser_parse_error_kind"
+file = "src/parser.rs"
+pattern = "Error::raw(ErrorKind::InvalidValue, message).with_cmd(cmd)"
+change = "Error::raw(ErrorKind::ValueValidation, message).with_cmd(cmd)"
+
+[[mutations]]
+name = "motes_divisor"
+file = "src/parser.rs"
+pattern = "    let divisor = U512::from(1_000_000_000u64);"
+change = "    let divisor = U512::from(100_000_000u64);"
+
+[[mutations]]
+name = "container_add_named_drops_name"
+file = "src/container.rs"
+pattern = ".add_contract::<T>(contract.address(), package_name)?;"
+change = ".add_contract::<T>(contract.address(), None)?;"
+
+[[mutations]]
+name = "scen_name_is_description"
+file = "src/cmd/scenario.rs"
+pattern = "            name: S::NAME.to_string(),"
+change = "            name: S::DESCRIPTION.to_string(),"
+
+[[mutations]]
+name = "status_add_key_name"
+file = "src/cmd/status.rs"
+pattern = "            key_name: ident.clone(),"
+change = '            key_name: format!("{ident}_"),'
+
+[[mutations]]
+name = "inspect_report_ident_is_key"
+file = "src/cmd/inspect.rs"
+pattern = "            ident: self.ident.clone(),"
+change = "            ident: self.key_name.clone(),"
+
+[[mutations]]
+name = "storage_schema_key_is_ident"
+file = "src/cmd/storage.rs"
+pattern = "                key_name: contract.key_name.clone(),"
+change = "                key_name: contract.ident.clone(),"
+
+[[mutations]]
+name = "storage_value_contract_is_ident"
+file = "src/cmd/storage.rs"
+pattern = "            contract: self.key_name.clone(),"
+change = "            contract: self.ident.clone(),"
+
+[[mutations]]
+name = "storage_value_type_dropped"
+file = "src/cmd/storage.rs"
+pattern = "            ty: odra_schema::codec::format_type_hint(&query.ty.0),"
+change = "            ty: String::new(),"
+
+[[mutations]]
+name = "storage_describe_list"
+file = "src/cmd/storage.rs"
+pattern = 'StorageKind::List { item } => (format!(": List<{}>", ty(item)), None),'
+change = 'StorageKind::List { item } => (format!(": Vec<{}>", ty(item)), None),'
+
+[[mutations]]
+name = "upgrade_named_key_default_empty"
+file = "src/cmd/upgrade.rs"
+pattern = ".unwrap_or_else(|| self.package_named_key.clone()),"
+change = ".unwrap_or_default(),"
+
+[[mutations]]
+name = "transfer_to_parsed_as_string"
+file = "src/cmd/transfer.rs"
+pattern = ".value_parser(CLTypedParser::new(NamedCLType::Key))"
+change = ".value_parser(CLTypedParser::new(NamedCLType::String))"
+
+[[mutations]]
+name = "whoami_address_is_public_key"
+file = "src/cmd/whoami.rs"
+pattern = "            address: caller.to_string(),"
+change = "            address: env.public_key(&caller).to_hex_string(),"
+
+[[mutations]]
+name = "env_state_root_flag_prefix"
+file = "src/cli/env_setup.rs"
+pattern = "        if arg == flag {"
+change = "        if arg.starts_with(&flag) {"
+
+[[mutations]]
+name = "rtargs_arg_name"
+file = "src/entry_point/runtime_args.rs"
+pattern = "runtime_args.insert_cl_value(arg.name.clone(), cl_value);"
+change = 'runtime_args.insert_cl_value(format!("{}_", arg.name), cl_value);'
+
+[[mutations]]
+name = "rtargs_group_size_is_columns"
+file = "src/entry_point/runtime_args.rs"
+pattern = "        let size = self.values[0].len();"
+change = "        let size = self.values.len();"
+
+[[mutations]]
+name = "deploy_no_mode_arg"
+file = "src/cmd/deploy.rs"
+pattern = """
+            .arg(Arg::DeployMode)
+"""
+change = ""
+
+[[mutations]]
+name = "events_no_number_arg"
+file = "src/cmd/events.rs"
+pattern = """
+            .arg(Arg::EventsNumber)
+"""
+change = ""
+
+[[mutations]]
+name = "main_no_state_root_flag"
+file = "src/cmd/main.rs"
+pattern = """
+            .arg(Arg::StateRootHash)
+"""
+change = ""
+
+[[mutations]]
+name = "status_contracts_file_dropped"
+file = "src/cmd/status.rs"
+pattern = "            contracts_file: source.to_string(),"
+change = "            contracts_file: String::new(),"
