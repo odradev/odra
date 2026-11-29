@@ -97,4 +97,11 @@ mod tests {
 
         assert_eq!(seq.get_current_value(), 2);
     }
+
+    #[test]
+    fn the_env_of_a_sequence_is_its_own_field() {
+        let (env, _) = memory_env();
+        let seq = Sequence::<u32>::instance(env, 1);
+        assert_eq!(seq.env().index_bytes(), vec![0, 0, 0, 1]);
+    }
 }

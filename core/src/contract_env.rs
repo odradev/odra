@@ -914,4 +914,40 @@ mod tests {
             vec!["handle", "clear"]
         );
     }
+
+    #[test]
+    fn remove_dictionary_drops_its_values() {
+        let (env, _) = with_context(MemoryContext::default());
+        env.set_dictionary_value("d", b"k", 1u32);
+        assert_eq!(env.get_dictionary_value::<u32, _>("d", b"k"), Some(1));
+
+        env.remove_dictionary("d");
+
+        assert_eq!(env.get_dictionary_value::<u32, _>("d", b"k"), None);
+    }
+
+    #[test]
+    fn caller_and_self_address_come_from_the_backend() {
+        let (env, _) = with_context(MemoryContext {
+            call_stack: vec![address(1), address(2), address(3)],
+            ..Default::default()
+        });
+
+        assert_eq!(env.caller(), address(2));
+        assert_eq!(env.self_address(), address(3));
+    }
+
+    #[test]
+    fn the_execution_env_emits_a_regular_event() {
+        let (env, ctx) = with_context(MemoryContext::default());
+
+        ExecutionEnv::new(env).emit_event(Minted { amount: 1 });
+
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&Minted { amount: 1 })]
+        );
+        assert!(ctx.native_events.borrow().is_empty());
+    }
 }

@@ -569,4 +569,14 @@ mod tests {
             Ok(Address::Account(AccountHash::new([1; 32])))
         );
     }
+
+    #[test]
+    fn as_package_hash_of_a_contract_and_an_account() {
+        let contract = Address::Contract(ContractPackageHash::new([7; 32]));
+        assert_eq!(contract.as_package_hash(), Some(PackageHash::new([7; 32])));
+        assert_eq!(
+            Address::Account(AccountHash::new([7; 32])).as_package_hash(),
+            None
+        );
+    }
 }

@@ -290,4 +290,10 @@ mod tests {
         assert_eq!(iter.next(), None);
         assert_eq!(iter.next_back(), None);
     }
+
+    #[test]
+    fn the_env_of_a_list_is_its_own_field() {
+        let (list, _) = list();
+        assert_eq!(list.env().index_bytes(), vec![0, 0, 0, 3]);
+    }
 }

@@ -1471,3 +1471,123 @@ name = "nk_single_value_missing_none"
 file = "src/named_keys.rs"
 pattern = ".unwrap_or_revert_with(self, $err)"
 change = ".unwrap_or_default()"
+
+[[mutations]]
+name = "ev_event_bytes_reads_native"
+file = "src/host/events.rs"
+pattern = "backend.get_event(&addr.address(), index)"
+change = "backend.get_native_event(&addr.address(), index)"
+
+[[mutations]]
+name = "ev_native_event_bytes_reads_regular"
+file = "src/host/events.rs"
+pattern = "backend.get_native_event(&addr.address(), index)"
+change = "backend.get_event(&addr.address(), index)"
+
+[[mutations]]
+name = "ev_native_count_reads_regular"
+file = "src/host/events.rs"
+pattern = ".get_native_events_count(&addr.address())"
+change = ".get_events_count(&addr.address())"
+
+[[mutations]]
+name = "ev_init_events_count_not_set"
+file = "src/host/events.rs"
+pattern = "contract.events_count = events_count;"
+change = "let _ = events_count;"
+
+[[mutations]]
+name = "ev_events_reads_native"
+file = "src/host/events.rs"
+pattern = ".get_event(&contract_address, event_id)"
+change = ".get_native_event(&contract_address, event_id)"
+
+[[mutations]]
+name = "env_remove_dictionary_inits"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().remove_dictionary(dictionary_name);"
+change = "self.backend.borrow().init_dictionary(dictionary_name);"
+
+[[mutations]]
+name = "env_caller_is_self"
+file = "src/contract_env.rs"
+pattern = "backend.caller()"
+change = "backend.self_address()"
+
+[[mutations]]
+name = "env_self_address_is_caller"
+file = "src/contract_env.rs"
+pattern = "backend.self_address()"
+change = "backend.caller()"
+
+[[mutations]]
+name = "exec_emit_event_native"
+file = "src/contract_env.rs"
+pattern = "self.env.emit_event(event);"
+change = "self.env.emit_native_event(event);"
+
+[[mutations]]
+name = "list_next_skips_one"
+file = "src/list.rs"
+pattern = "<Self as Iterator>::nth(self, 0)"
+change = "<Self as Iterator>::nth(self, 1)"
+
+[[mutations]]
+name = "list_env_ignores_index"
+file = "src/list.rs"
+pattern = "self.env.child(self.index)"
+change = "self.env.child(0)"
+
+[[mutations]]
+name = "list_pop_single_is_none"
+file = "src/list.rs"
+pattern = "if next_index == 0 {"
+change = "if next_index <= 1 {"
+
+[[mutations]]
+name = "seq_env_ignores_index"
+file = "src/sequence.rs"
+pattern = "self.env.child(self.index)"
+change = "self.env.child(0)"
+
+[[mutations]]
+name = "var_revert_with_ignores_error"
+file = "src/var.rs"
+pattern = "self.get().unwrap_or_revert_with(self, error)"
+change = "{ let _ = error; self.get().unwrap_or_revert(self) }"
+
+[[mutations]]
+name = "args_batch_key_lost"
+file = "src/args.rs"
+pattern = "contract.to_string(),"
+change = "{ let _ = contract; String::new() },"
+
+[[mutations]]
+name = "maybe_unwrap_other_error"
+file = "src/args.rs"
+pattern = "Maybe::None => env.revert(ExecutionError::UnwrapError)"
+change = "Maybe::None => env.revert(ExecutionError::MissingArg)"
+
+[[mutations]]
+name = "addr_from_entity_caller_lost"
+file = "src/address.rs"
+pattern = "Caller::Entity { package_hash, .. } => Address::from(package_hash),"
+change = "Caller::Entity { package_hash, .. } => { let _ = package_hash; Address::Contract(ContractPackageHash::new([0; 32])) }"
+
+[[mutations]]
+name = "addr_as_package_hash_zero"
+file = "src/address.rs"
+pattern = "let ph = PackageHash::new(cph);"
+change = "let ph = { let _ = cph; PackageHash::new([0; 32]) };"
+
+[[mutations]]
+name = "ep_batch_upgrade_def_arg_renamed"
+file = "src/entry_point.rs"
+pattern = 'name: crate::prelude::String::from("args"),'
+change = 'name: crate::prelude::String::from("batch"),'
+
+[[mutations]]
+name = "dc_initial_version_one"
+file = "src/host/deployed_contracts.rs"
+pattern = "current_version: 0,"
+change = "current_version: 1,"

@@ -311,4 +311,32 @@ mod tests {
         );
         assert_eq!(parameter::<Maybe<u32>>("a"), None);
     }
+
+    #[test]
+    #[should_panic(expected = "UnwrapError")]
+    fn unwrapping_maybe_none_reverts_with_unwrap_error() {
+        let (env, _) = crate::test_context::memory_env();
+        Maybe::<u32>::None.unwrap(&env);
+    }
+
+    #[test]
+    fn batch_upgrade_args_are_the_runtime_args_of_each_contract_by_name() {
+        let mut child_args = RuntimeArgs::new();
+        child_args.insert("x", 1u32).unwrap();
+        let batch =
+            BatchUpgradeArgs::from(BTreeMap::from([(String::from("a"), child_args.clone())]));
+
+        let mut args = RuntimeArgs::new();
+        batch.insert_runtime_arg("args", &mut args);
+
+        let map: BTreeMap<String, casper_types::bytesrepr::Bytes> =
+            args.get("args").unwrap().clone().into_t().unwrap();
+        assert_eq!(
+            map,
+            BTreeMap::from([(
+                String::from("a"),
+                casper_types::bytesrepr::Bytes::from(child_args.to_bytes().unwrap())
+            )])
+        );
+    }
 }

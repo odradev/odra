@@ -298,6 +298,12 @@ mod tests {
         assert_eq!(upgrade.name, "upgrade_child_contract");
 
         assert!(Entrypoint::try_from(EntryPoint::Upgrader { args: vec![] }).is_err());
+
+        let batch = Entrypoint::try_from(EntryPoint::FactoryBatchUpgrade).unwrap();
+        assert_eq!(batch.name, "batch_upgrade_child_contract");
+        assert_eq!(batch.args.len(), 1);
+        assert_eq!(batch.args[0].name, "args");
+        assert_eq!(batch.args[0].ty, Vec::<u8>::cl_type());
     }
 
     fn casper(ep: EntryPoint) -> EntityEntryPoint {
