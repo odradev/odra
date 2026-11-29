@@ -2251,3 +2251,93 @@ name = "envp_upgrade_child_unnamed"
 file = "src/contract_env.rs"
 pattern = "backend.upgrade_child_contract(name, upgrade_args, entry_points_caller)"
 change = '{ let _ = name; backend.upgrade_child_contract("", upgrade_args, entry_points_caller) }'
+
+[[mutations]]
+name = "maybe_arg_unwrap_drops_value"
+file = "src/args.rs"
+pattern = """
+            Some(v) => v,
+            None => Maybe::None"""
+change = """
+            Some(_) => Maybe::None,
+            None => Maybe::None"""
+
+[[mutations]]
+name = "cs_first_is_top"
+file = "src/callstack.rs"
+pattern = """
+    pub fn first(&self) -> CallstackElement {
+        self.elements
+            .first()"""
+change = """
+    pub fn first(&self) -> CallstackElement {
+        self.elements
+            .last()"""
+
+[[mutations]]
+name = "cs_current_is_bottom"
+file = "src/callstack.rs"
+pattern = """
+    pub fn current(&self) -> &CallstackElement {
+        self.elements
+            .last()"""
+change = """
+    pub fn current(&self) -> &CallstackElement {
+        self.elements
+            .first()"""
+
+[[mutations]]
+name = "ep_casper_regular_without_args"
+file = "src/entry_point.rs"
+pattern = """
+        args.into_iter().flatten().collect(),
+        ret_ty,
+        casper_types::EntryPointAccess::Public,"""
+change = """
+        { let _ = args; Vec::new() },
+        ret_ty,
+        casper_types::EntryPointAccess::Public,"""
+
+[[mutations]]
+name = "host_last_call_result_for_caller"
+file = "src/host.rs"
+pattern = ".contract_last_call(contract_address)"
+change = ".contract_last_call({ let _ = contract_address; self.caller() })"
+
+[[mutations]]
+name = "conc_single_thread"
+file = "src/host/concurrently.rs"
+pattern = "self.concurrently_with(max_threads, items, f)"
+change = "{ let _ = max_threads; self.concurrently_with(1, items, f) }"
+
+[[mutations]]
+name = "addr_from_package_hash_zero"
+file = "src/address.rs"
+pattern = "let contract_package_hash = ContractPackageHash::new(package_hash.value());"
+change = "let contract_package_hash = { let _ = package_hash; ContractPackageHash::new([0; 32]) };"
+
+[[mutations]]
+name = "contract_events_none"
+file = "src/contract.rs"
+pattern = """
+    fn contract_events() -> crate::prelude::Vec<crate::contract_def::Event> {
+        Self::events()"""
+change = """
+    fn contract_events() -> crate::prelude::Vec<crate::contract_def::Event> {
+        crate::prelude::Vec::new()"""
+
+[[mutations]]
+name = "hook_mark_clears"
+file = "src/host/revert_hook.rs"
+pattern = "REVERT.with(|revert| revert.set(Some(report)));"
+change = "{ let _ = report; REVERT.with(|revert| revert.set(None)); }"
+
+[[mutations]]
+name = "nk_dictionary_value_wrong_key"
+file = "src/named_keys.rs"
+pattern = """
+            pub fn get(&self) -> Option<$value_ty> {
+                self.env().get_dictionary_value($dict, $key.as_bytes())"""
+change = """
+            pub fn get(&self) -> Option<$value_ty> {
+                self.env().get_dictionary_value($dict, $dict.as_bytes())"""
