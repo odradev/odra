@@ -73,14 +73,24 @@ impl EnvProbe {
 
 /// A contract deployed by its factory, which reports who calls it.
 #[odra::module(factory=on)]
-pub struct StackProbe;
+pub struct StackProbe {
+    seen_by_init: Var<(Address, Vec<Address>)>
+}
 
 #[odra::module(factory=on)]
 impl StackProbe {
-    /// Does nothing; a factory child needs an init.
-    pub fn init(&mut self) {}
+    /// Records the caller and the call stack the constructor sees.
+    pub fn init(&mut self) {
+        self.seen_by_init
+            .set((self.env().caller(), self.env().call_stack()));
+    }
 
-    /// Returns the caller and the call stack this contract sees.
+    /// Returns the caller and the call stack the constructor saw.
+    pub fn seen_by_init(&self) -> (Address, Vec<Address>) {
+        self.seen_by_init.get().unwrap_or_revert(self)
+    }
+
+    /// Returns the caller and the call stack this call sees.
     pub fn inspect(&self) -> (Address, Vec<Address>) {
         (self.env().caller(), self.env().call_stack())
     }
@@ -99,8 +109,10 @@ fn on_casper_vm() -> bool {
 mod install_tests {
     use super::on_casper_vm;
     use crate::factory::counter::{TenCounterFactory, TenCounterHostRef};
-    use crate::features::upgrade::{CounterV1, CounterV2, CounterV2UpgradeArgs, IncrementEventV2};
-    use odra::casper_event_standard::Schemas;
+    use crate::features::upgrade::{
+        CounterV1, CounterV2, CounterV2UpgradeArgs, IncrementEvent, IncrementEventV2
+    };
+    use odra::casper_event_standard::{EventInstance, Schemas};
     use odra::casper_types::bytesrepr::FromBytes;
     use odra::casper_types::RuntimeArgs;
     use odra::host::{Deployer, HostEnv, HostRef, InstallConfig, NoArgs, UpgradeConfig};
@@ -190,7 +202,13 @@ mod install_tests {
                 .unwrap();
             Schemas::from_bytes(&bytes).unwrap().0
         };
-        assert!(!schemas(&env).0.contains_key("IncrementEventV2"));
+        let installed = schemas(&env);
+        assert!(installed
+            .0
+            .contains_key(&<IncrementEvent as EventInstance>::name()));
+        assert!(!installed
+            .0
+            .contains_key(&<IncrementEventV2 as EventInstance>::name()));
         assert!(named_string(&env, &counter.address(), "__contract_schema")
             .contains("\"contract_name\":\"CounterV1\""));
 
@@ -201,7 +219,7 @@ mod install_tests {
         )
         .unwrap();
 
-        let name = <IncrementEventV2 as odra::casper_event_standard::EventInstance>::name();
+        let name = <IncrementEventV2 as EventInstance>::name();
         assert!(schemas(&env).0.contains_key(&name));
         assert!(named_string(&env, &counter.address(), "__contract_schema")
             .contains("\"contract_name\":\"CounterV2\""));
@@ -428,5 +446,19 @@ mod factory_tests {
 
         let child = StackProbeHostRef::new(address, env.clone());
         assert_eq!(child.inspect(), (alice, vec![alice, address]));
+    }
+
+    /// The factory runs the constructor of its child, and the child sees the account that
+    /// called the factory: the frame of the factory is left out of the call stack too.
+    #[test]
+    fn a_factory_child_constructor_sees_the_factory_caller() {
+        let env = odra_test::env();
+        let alice = env.get_account(1);
+        env.set_caller(alice);
+        let mut factory = StackProbeFactory::deploy(&env, NoArgs);
+        let (address, _) = factory.new_contract(String::from("Probe"));
+
+        let child = StackProbeHostRef::new(address, env.clone());
+        assert_eq!(child.seen_by_init(), (alice, vec![alice, address]));
     }
 }

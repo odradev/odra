@@ -8,7 +8,7 @@
 [mewtwo]
 build-command = "cargo build -p odra-casper-wasm-env --target wasm32-unknown-unknown --release"
 test-all-command = [
-    "cd ../../examples && cargo odra build -c \"HostContract PublicWallet WalletProxy OwnedContract DogContract2 CallStackProbe CallStackRelay PartyContract PartyRelay EnvProbe\" && ODRA_BACKEND=casper cargo test --lib -- features::host_functions features::native_token features::handling_errors features::storage::mapping features::call_stack features::events features::wasm_env::probe_tests",
+    "cd ../../examples && cargo odra build -c \"HostContract PublicWallet WalletProxy OwnedContract DogContract2 CallStackProbe CallStackRelay PartyContract PartyRelay EnvProbe Token\" && ODRA_BACKEND=casper cargo test --lib -- features::host_functions features::native_token features::handling_errors features::storage::mapping features::call_stack features::events features::wasm_env::probe_tests features::optional_args",
     "cd ../../examples && cargo odra build -c \"CounterV1 CounterV2 CounterV3 CounterFactory BetterCounterFactory Counter TenCounterFactory ValidatorsContract SignatureVerifier GaslessCep18 FTokenFactory FactoryProxy FToken StackProbeFactory\" && ODRA_BACKEND=casper cargo test --lib -- features::upgrade factory::counter features::validators features::signature_verifier contracts::gasless_cep18 factory::token features::wasm_env::install_tests features::wasm_env::factory_tests",
 ]
 timeout-seconds = 600
@@ -37,6 +37,7 @@ name = "install_init_access_not_revoked"
 file = "src/host_functions.rs"
 pattern = "        revoke_access_to_user_group(contract_package_hash, CONSTRUCTOR_GROUP_NAME, init_access);"
 change = "        let _ = init_access;"
+skip = "equivalent: the constructor group uref is created inside the install session and never stored under a named key, so nobody can present it later; init stays closed either way (init_and_upgrade_cannot_be_called_after_install passes on this mutant)"
 
 [[mutations]]
 name = "install_upgrader_access_kept"
@@ -53,6 +54,7 @@ pattern = """
 change = """
     let upgrade_access = create_contract_user_group(contract_package_hash, UPGRADER_GROUP_NAME);
 """
+skip = "equivalent: the upgrader group uref is created inside the install session and never stored under a named key, so no later deploy can present it; upgrade and migrate_events stay closed either way"
 
 [[mutations]]
 name = "install_factory_migrate_events_ep_missing"
@@ -168,6 +170,7 @@ pattern = """
     .unwrap_or_revert();
 """
 change = ""
+skip = "equivalent: the uref provisioned for the upgrade lives only in the upgrade session and is never stored, so no later deploy can present it; init_and_upgrade_cannot_be_called_after_install passes on this mutant"
 
 [[mutations]]
 name = "upgrade_old_version_kept_enabled"
@@ -278,6 +281,7 @@ name = "call_cargo_purse_not_stored"
 file = "src/host_functions.rs"
 pattern = "            runtime::put_key(consts::CONTRACT_CARGO_PURSE, purse.into());"
 change = ""
+skip = "equivalent in behaviour: without the named key every call with tokens creates a fresh cargo purse; the callee empties that purse and the leftover check reads the same purse, so balances, results and reverts are the same (only gas and a leaked empty purse differ)"
 
 [[mutations]]
 name = "attached_not_handled_without_purse_arg_inverted"
@@ -470,18 +474,6 @@ pattern = "            BidKind::Delegator(purse) => Some(purse.staked_amount()),
 change = "            BidKind::Delegator(purse) => None,"
 
 [[mutations]]
-name = "validator_info_fields_swapped"
-file = "src/host_functions.rs"
-pattern = """
-                validator_bid.staked_amount(),
-                validator_bid.minimum_delegation_amount()
-"""
-change = """
-                validator_bid.minimum_delegation_amount(),
-                validator_bid.staked_amount()
-"""
-
-[[mutations]]
 name = "pseudorandom_bytes_constant"
 file = "src/host_functions.rs"
 pattern = "    runtime::random_bytes()"
@@ -540,3 +532,9 @@ change = """
 
     let value_size = {
 """
+
+[[mutations]]
+name = "validator_info_wrong_delegation_limit"
+file = "src/host_functions.rs"
+pattern = "                validator_bid.minimum_delegation_amount()"
+change = "                validator_bid.maximum_delegation_amount()"

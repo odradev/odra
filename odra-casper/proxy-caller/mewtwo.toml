@@ -11,3 +11,104 @@ build-command = "cargo build --release --target wasm32-unknown-unknown --target-
 test-all-command = "cd ../../examples && cargo odra build && ODRA_BACKEND=casper cargo test --lib; status=$?; git checkout -- ../odra-casper/test-vm/resources/proxy_caller_with_return.wasm; exit $status"
 timeout-seconds = 900
 build-timeout-seconds = 600
+
+[[mutations]]
+name = "proxy_trailing_args_bytes_accepted"
+file = "src/lib.rs"
+pattern = """
+        if !bytes.is_empty() {
+            revert(ApiError::Deserialize);
+        };
+"""
+change = ""
+skip = "not observable from Odra tests: every Odra client (test-vm casper_vm.rs call_contract, rpc-client, wasm-client) builds the args argument with to_bytes of the RuntimeArgs, so no trailing bytes ever reach the proxy, and test-vm offers no way to send a hand-made session argument"
+
+[[mutations]]
+name = "proxy_attached_value_never_topped_up"
+file = "src/lib.rs"
+pattern = "        if attached_value > U512::zero() {"
+change = "        if false {"
+
+[[mutations]]
+name = "proxy_attached_value_zero_tops_up"
+file = "src/lib.rs"
+pattern = "        if attached_value > U512::zero() {"
+change = "        if attached_value >= U512::zero() {"
+
+[[mutations]]
+name = "proxy_cargo_purse_arg_missing"
+file = "src/lib.rs"
+pattern = """
+            runtime_args
+                .insert(CARGO_PURSE_ARG, cargo_purse)
+                .unwrap_or_revert();
+"""
+change = ""
+
+[[mutations]]
+name = "proxy_result_overwrite_dropped"
+file = "src/lib.rs"
+pattern = "            storage::write(key_ref, value);"
+change = "            let _ = key_ref;"
+
+[[mutations]]
+name = "proxy_result_key_not_stored"
+file = "src/lib.rs"
+pattern = "            runtime::put_key(name, key);"
+change = "            let _ = key;"
+
+[[mutations]]
+name = "proxy_empty_result_read"
+file = "src/lib.rs"
+pattern = "    if bytes_written == 0 {"
+change = "    if bytes_written <= 1 {"
+
+[[mutations]]
+name = "proxy_leftover_tokens_check_skipped"
+file = "src/lib.rs"
+pattern = "    if !value.is_zero() {"
+change = "    if value.is_zero() {"
+
+[[mutations]]
+name = "proxy_leftover_tokens_accepted"
+file = "src/lib.rs"
+pattern = """
+        if !balance.is_zero() {
+            revert(ApiError::InvalidPurse);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "proxy_cargo_purse_not_stored"
+file = "src/lib.rs"
+pattern = "            runtime::put_key(CARGO_PURSE_KEY, purse.into());"
+change = ""
+
+[[mutations]]
+name = "proxy_top_up_nonempty_check_dropped"
+file = "src/lib.rs"
+pattern = """
+    if !balance.is_zero() {
+        revert(ApiError::Unhandled);
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "proxy_top_up_transfer_dropped"
+file = "src/lib.rs"
+pattern = "    system::transfer_from_purse_to_purse(main_purse, cargo_purse, amount, None).unwrap_or_revert();"
+change = "    let _ = (main_purse, amount);"
+
+[[mutations]]
+name = "proxy_with_return_leftover_check_dropped"
+file = "bin/proxy_caller_with_return.rs"
+pattern = "    ensure_cargo_purse_is_empty(proxy_call.attached_value);"
+change = ""
+
+[[mutations]]
+name = "proxy_with_return_result_not_saved"
+file = "bin/proxy_caller_with_return.rs"
+pattern = "    set_key(RESULT_KEY, Bytes::from(result));"
+change = "    let _ = result;"
