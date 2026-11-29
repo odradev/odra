@@ -199,6 +199,7 @@ mod test {
         assert_eq!(Key::ty(), NamedCLType::Key);
         assert_eq!(URef::ty(), NamedCLType::URef);
         assert_eq!(PublicKey::ty(), NamedCLType::PublicKey);
+        assert_eq!(ContractHash::ty(), NamedCLType::ByteArray(32));
         assert_eq!(<&str as NamedCLTyped>::ty(), NamedCLType::String);
         assert_eq!(Bytes::ty(), NamedCLType::List(Box::new(NamedCLType::U8)));
         assert_eq!(
@@ -210,6 +211,7 @@ mod test {
             NamedCLType::List(Box::new(NamedCLType::U32))
         );
         assert_eq!(<[u8; 32] as NamedCLTyped>::ty(), NamedCLType::ByteArray(32));
+        assert_eq!(<[u8; 4] as NamedCLTyped>::ty(), NamedCLType::ByteArray(4));
         assert_eq!(
             Result::<u32, u64>::ty(),
             NamedCLType::Result {

@@ -252,3 +252,100 @@ fn test_parse_hex_isolated() {
     assert!(super::parse_hex("0xG").is_err()); // Invalid hex char
     assert!(super::parse_hex("01").is_err()); // No 0x prefix
 }
+
+#[test]
+fn test_error_kinds() {
+    let bytes = |ty: NamedCLType, input: &str| into_bytes(&ty, input);
+    assert_eq!(bytes(NamedCLType::U8, "0xzz"), Err(Error::InvalidHexString));
+    assert_eq!(bytes(NamedCLType::URef, "uref-x"), Err(Error::InvalidURef));
+    assert_eq!(
+        bytes(NamedCLType::PublicKey, "01zz"),
+        Err(Error::InvalidPublicKey)
+    );
+    assert!(matches!(
+        bytes(NamedCLType::U256, "a"),
+        Err(Error::BigUint(_))
+    ));
+    assert_eq!(
+        bytes(NamedCLType::Custom("Point".into()), "1"),
+        Err(Error::Other("Unsupported type: Point".to_string()))
+    );
+    let Err(Error::Parse(message)) = bytes(NamedCLType::U32, "a") else {
+        panic!("expected a parse error");
+    };
+    assert!(
+        message.starts_with("Failed to parse value 'a' as u32: "),
+        "{message}"
+    );
+}
+
+#[test]
+fn test_option_none_is_exact() {
+    let ty = NamedCLType::Option(Box::new(NamedCLType::U8));
+    assert_eq!(
+        into_bytes(&ty, "nonesense"),
+        Err(Error::Formatting(Format::Option))
+    );
+}
+
+#[test]
+fn test_tuple_arity() {
+    let ty = NamedCLType::Tuple2([Box::new(NamedCLType::U8), Box::new(NamedCLType::String)]);
+    assert_eq!(
+        into_bytes(&ty, "1:a:b"),
+        Err(Error::Formatting(Format::Tuple {
+            actual: 3,
+            expected: 2
+        }))
+    );
+    let ty = NamedCLType::Tuple3([
+        Box::new(NamedCLType::U8),
+        Box::new(NamedCLType::String),
+        Box::new(NamedCLType::Bool)
+    ]);
+    assert_eq!(
+        into_bytes(&ty, "1:a:true:x"),
+        Err(Error::Formatting(Format::Tuple {
+            actual: 4,
+            expected: 3
+        }))
+    );
+}
+
+#[test]
+fn test_map_entries() {
+    let ty = NamedCLType::Map {
+        key: Box::new(NamedCLType::U8),
+        value: Box::new(NamedCLType::String)
+    };
+    // Spaces around the keys and values are ignored.
+    assert_eq!(into_bytes(&ty, "1 = a, 2 = b"), into_bytes(&ty, "1=a,2=b"));
+    assert_eq!(
+        into_bytes(&ty, "1=a=b"),
+        Err(Error::Formatting(Format::Map))
+    );
+}
+
+#[test]
+fn test_byte_array_errors() {
+    let ty = NamedCLType::ByteArray(4);
+    assert_eq!(
+        into_bytes(&ty, "1,2,3"),
+        Err(Error::Formatting(Format::InvalidLength {
+            actual: 3,
+            expected: 4
+        }))
+    );
+    // Either all items are hex or all are decimal.
+    assert_eq!(
+        into_bytes(&ty, "0x01,2,3,4"),
+        Err(Error::Formatting(Format::ByteArray))
+    );
+    assert_eq!(
+        into_bytes(&ty, "1,2,3,x"),
+        Err(Error::Formatting(Format::ByteArray))
+    );
+    // A malformed hex value is not read as a list.
+    assert_eq!(into_bytes(&ty, "0xzz"), Err(Error::HexDecode));
+    assert_eq!(super::parse_hex("0xzz"), Err(Error::HexDecode));
+}

@@ -275,3 +275,109 @@ impl<T: Num + One + Zero + Default + Copy + ToBytes + FromBytes + CLTyped> Schem
     for Sequence<T>
 {
 }
+
+#[cfg(test)]
+mod tests {
+    use casper_contract_schema::{Event, UserError};
+
+    use super::*;
+    use crate::{custom_struct, error, event, SchemaEvents};
+
+    /// A type that brings its own custom type, like a `#[odra::odra_type]` struct.
+    struct Custom;
+
+    fn custom() -> Option<CustomType> {
+        Some(custom_struct("Custom", vec![]))
+    }
+
+    impl SchemaCustomTypes for Custom {
+        fn schema_types() -> Vec<Option<CustomType>> {
+            vec![custom()]
+        }
+    }
+
+    #[test]
+    fn containers_pass_on_the_custom_types_of_their_items() {
+        assert_eq!(Option::<Custom>::schema_types(), vec![custom()]);
+        assert_eq!(Vec::<Custom>::schema_types(), vec![custom()]);
+        assert_eq!(Maybe::<Custom>::schema_types(), vec![custom()]);
+        assert_eq!(
+            <(Custom,) as SchemaCustomTypes>::schema_types(),
+            vec![custom()]
+        );
+        // The custom type in the last position is not lost.
+        assert_eq!(Result::<u32, Custom>::schema_types(), vec![custom()]);
+        assert_eq!(BTreeMap::<u32, Custom>::schema_types(), vec![custom()]);
+        assert_eq!(
+            <(u32, Custom) as SchemaCustomTypes>::schema_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <(u32, u8, Custom) as SchemaCustomTypes>::schema_types(),
+            vec![custom()]
+        );
+    }
+
+    #[test]
+    fn event_payloads_pass_on_the_custom_types_of_their_items() {
+        assert_eq!(
+            <Vec<Custom> as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(<(Custom,) as SchemaEvents>::custom_types(), vec![custom()]);
+        assert_eq!(
+            <BTreeMap<u32, Custom> as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <(u32, Custom) as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <Option<Custom> as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <Result<u32, Custom> as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+        assert_eq!(
+            <(u32, u8, Custom) as SchemaEvents>::custom_types(),
+            vec![custom()]
+        );
+    }
+
+    struct Child;
+
+    impl SchemaErrors for Child {
+        fn schema_errors() -> Vec<UserError> {
+            vec![error("Paused", "The contract is paused", 1)]
+        }
+    }
+
+    impl SchemaEvents for Child {
+        fn schema_events() -> Vec<Event> {
+            vec![event("Transfer")]
+        }
+
+        fn custom_types() -> Vec<Option<CustomType>> {
+            vec![Some(custom_struct("Transfer", vec![]))]
+        }
+    }
+
+    #[test]
+    fn a_submodule_has_the_errors_and_events_of_its_module() {
+        assert_eq!(
+            <SubModule<Child> as SchemaErrors>::schema_errors(),
+            Child::schema_errors()
+        );
+        assert_eq!(
+            <SubModule<Child> as SchemaEvents>::schema_events(),
+            Child::schema_events()
+        );
+        assert_eq!(
+            <SubModule<Child> as SchemaEvents>::custom_types(),
+            <Child as SchemaEvents>::custom_types()
+        );
+    }
+}
