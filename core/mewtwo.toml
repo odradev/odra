@@ -2095,3 +2095,75 @@ pattern = """
 change = """
             Maybe::Some(_) => T::default(),
             Maybe::None => T::default()"""
+
+[[mutations]]
+name = "hp_get_account_first"
+file = "src/host.rs"
+pattern = "backend.get_account(index)"
+change = "{ let _ = index; backend.get_account(0) }"
+
+[[mutations]]
+name = "hp_get_validator_first"
+file = "src/host.rs"
+pattern = "backend.get_validator(index)"
+change = "{ let _ = index; backend.get_validator(0) }"
+
+[[mutations]]
+name = "hp_advance_with_auctions_plain"
+file = "src/host.rs"
+pattern = "backend.advance_with_auctions(time_diff.into_millis());"
+change = "backend.advance_block_time(time_diff.into_millis());"
+
+[[mutations]]
+name = "hp_auction_delay_is_unbonding"
+file = "src/host.rs"
+pattern = "backend.auction_delay()"
+change = "backend.unbonding_delay()"
+
+[[mutations]]
+name = "hp_unbonding_delay_is_auction"
+file = "src/host.rs"
+pattern = "backend.unbonding_delay()"
+change = "backend.auction_delay()"
+
+[[mutations]]
+name = "hp_remove_validator_first"
+file = "src/host.rs"
+pattern = "backend.remove_validator(index);"
+change = "{ let _ = index; backend.remove_validator(0); }"
+
+[[mutations]]
+name = "hp_balance_of_caller"
+file = "src/host.rs"
+pattern = "backend.balance_of(&addr.address())"
+change = "{ let _ = addr; backend.balance_of(&backend.caller()) }"
+
+[[mutations]]
+name = "hp_sign_message_empty"
+file = "src/host.rs"
+pattern = "backend.sign_message(message, address)"
+change = "{ let _ = message; backend.sign_message(&Bytes::new(), address) }"
+
+[[mutations]]
+name = "hp_set_gas_zero"
+file = "src/host.rs"
+pattern = "backend.set_gas(gas)"
+change = "{ let _ = gas; backend.set_gas(0) }"
+
+[[mutations]]
+name = "hp_storage_value_empty_key"
+file = "src/host.rs"
+pattern = "self.backend.get_storage_value(address, key)"
+change = "{ let _ = key; self.backend.get_storage_value(address, &[]) }"
+
+[[mutations]]
+name = "hp_named_value_empty_name"
+file = "src/host.rs"
+pattern = "self.backend.get_named_value(address, name)"
+change = '{ let _ = name; self.backend.get_named_value(address, "") }'
+
+[[mutations]]
+name = "hp_delegated_amount_of_caller"
+file = "src/host.rs"
+pattern = "backend.delegated_amount(delegator, validator)"
+change = "{ let _ = delegator; backend.delegated_amount(backend.caller(), validator) }"

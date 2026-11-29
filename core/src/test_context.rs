@@ -267,7 +267,9 @@ pub(crate) struct FakeHost {
     /// The number of deploys so far, for the next address.
     pub deployed: RefCell<u8>,
     /// Snapshots taken and restored.
-    pub snapshots: RefCell<(u32, u32)>
+    pub snapshots: RefCell<(u32, u32)>,
+    /// The calls that only pass a value on to the backend, as text.
+    pub log: RefCell<Vec<String>>
 }
 
 impl FakeHost {
@@ -308,7 +310,9 @@ impl crate::host::HostContext for FakeHost {
         *self.caller.borrow_mut() = Some(caller);
     }
 
-    fn set_gas(&self, _gas: u64) {}
+    fn set_gas(&self, gas: u64) {
+        self.log.borrow_mut().push(format!("set_gas {gas}"));
+    }
 
     fn caller(&self) -> Address {
         self.caller.borrow().unwrap_or(account(9))
@@ -318,16 +322,18 @@ impl crate::host::HostContext for FakeHost {
         account(index as u8)
     }
 
-    fn get_validator(&self, _index: usize) -> PublicKey {
-        unimplemented!()
+    fn get_validator(&self, index: usize) -> PublicKey {
+        validator(index as u8)
     }
 
-    fn remove_validator(&self, _index: usize) {
-        unimplemented!()
+    fn remove_validator(&self, index: usize) {
+        self.log
+            .borrow_mut()
+            .push(format!("remove_validator {index}"));
     }
 
-    fn balance_of(&self, _address: &Address) -> U512 {
-        unimplemented!()
+    fn balance_of(&self, address: &Address) -> U512 {
+        U512::from(address.value()[0])
     }
 
     fn advance_block_time(&self, time_diff: u64) {
@@ -335,19 +341,22 @@ impl crate::host::HostContext for FakeHost {
     }
 
     fn advance_with_auctions(&self, time_diff: u64) {
+        self.log
+            .borrow_mut()
+            .push(format!("advance_with_auctions {time_diff}"));
         *self.block_time.borrow_mut() += time_diff;
     }
 
     fn auction_delay(&self) -> u64 {
-        unimplemented!()
+        11
     }
 
     fn unbonding_delay(&self) -> u64 {
-        unimplemented!()
+        22
     }
 
-    fn delegated_amount(&self, _delegator: Address, _validator: PublicKey) -> U512 {
-        unimplemented!()
+    fn delegated_amount(&self, delegator: Address, validator: PublicKey) -> U512 {
+        U512::from(delegator.value()[0]) + U512::from(validator.to_account_hash().value()[0])
     }
 
     fn block_time(&self) -> u64 {
@@ -473,8 +482,10 @@ impl crate::host::HostContext for FakeHost {
         7
     }
 
-    fn sign_message(&self, _message: &Bytes, _address: &Address) -> Bytes {
-        unimplemented!()
+    fn sign_message(&self, message: &Bytes, address: &Address) -> Bytes {
+        let mut signed = message.to_vec();
+        signed.push(address.value()[0]);
+        Bytes::from(signed)
     }
 
     fn public_key(&self, _address: &Address) -> PublicKey {
@@ -485,22 +496,34 @@ impl crate::host::HostContext for FakeHost {
         Ok(())
     }
 
-    fn get_storage_value(&self, _address: &Address, _key: &[u8]) -> Option<Bytes> {
-        unimplemented!()
+    fn get_storage_value(&self, address: &Address, key: &[u8]) -> Option<Bytes> {
+        let mut value = key.to_vec();
+        value.push(address.value()[0]);
+        Some(Bytes::from(value))
     }
 
-    fn get_named_value(&self, _address: &Address, _name: &str) -> Option<Bytes> {
-        unimplemented!()
+    fn get_named_value(&self, address: &Address, name: &str) -> Option<Bytes> {
+        let mut value = name.as_bytes().to_vec();
+        value.push(address.value()[0]);
+        Some(Bytes::from(value))
     }
 
     fn get_dictionary_value(
         &self,
-        _address: &Address,
-        _dictionary_name: &str,
-        _key: &[u8]
+        address: &Address,
+        dictionary_name: &str,
+        key: &[u8]
     ) -> Option<Bytes> {
-        unimplemented!()
+        let mut value = dictionary_name.as_bytes().to_vec();
+        value.extend_from_slice(key);
+        value.push(address.value()[0]);
+        Some(Bytes::from(value))
     }
+}
+
+/// The public key of a validator, from the repeated byte `n + 1`.
+pub(crate) fn validator(n: u8) -> PublicKey {
+    PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([n + 1; 32]).unwrap())
 }
 
 /// An event of the fake contracts.

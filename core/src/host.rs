@@ -974,4 +974,52 @@ mod test {
 
         assert!(env.last_call_result(address).events().is_empty());
     }
+
+    #[test]
+    fn the_backend_queries_get_their_arguments() {
+        use crate::test_context::validator;
+        let (env, host) = fake_env();
+
+        assert_eq!(env.get_account(3), account(3));
+        assert_eq!(env.get_validator(2), validator(2));
+        assert_eq!(env.auction_delay(), 11);
+        assert_eq!(env.unbonding_delay(), 22);
+        assert_eq!(env.balance_of(&account(5)), U512::from(5));
+        assert_eq!(
+            env.delegated_amount(account(5), validator(0)),
+            U512::from(5) + U512::from(validator(0).to_account_hash().value()[0])
+        );
+        assert_eq!(
+            env.sign_message(&Bytes::from(vec![1, 2]), &account(5)),
+            Bytes::from(vec![1, 2, 5])
+        );
+        assert_eq!(
+            env.get_storage_value(&contract(4), &[9]),
+            Some(Bytes::from(vec![9, 4]))
+        );
+        assert_eq!(
+            env.get_named_value(&contract(4), "n"),
+            Some(Bytes::from(vec![b'n', 4]))
+        );
+        assert_eq!(
+            env.get_dictionary_value(&contract(4), "d", &[9]),
+            Some(Bytes::from(vec![b'd', 9, 4]))
+        );
+        assert!(host.log.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_backend_commands_get_their_arguments() {
+        let (env, host) = fake_env();
+
+        env.remove_validator(2);
+        env.set_gas(7);
+        env.advance_with_auctions(5u64);
+
+        assert_eq!(
+            *host.log.borrow(),
+            vec!["remove_validator 2", "set_gas 7", "advance_with_auctions 5"]
+        );
+        assert_eq!(env.block_time(), 5);
+    }
 }
