@@ -10,3 +10,592 @@ test-all-command = [
     "cd ../../examples && ODRA_BACKEND=casper cargo test --lib",
 ]
 test-one-command = "cargo test -p odra-casper-test-vm --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "vm_set_caller_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.active_account = caller;"
+change = "        let _ = caller;"
+
+[[mutations]]
+name = "vm_advance_block_time_overwrites"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.block_time += time_diff_millis"
+change = "        self.block_time = time_diff_millis"
+
+[[mutations]]
+name = "vm_auctions_count_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        for _ in 0..num_auctions {"
+change = "        for _ in 0..num_auctions.saturating_sub(1) {"
+
+[[mutations]]
+name = "vm_auctions_reward_removed_validators"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                if self.removed_validators.contains(&validator.public_key()) {
+                    continue;
+                }"""
+change = """
+                if false {
+                    continue;
+                }"""
+
+[[mutations]]
+name = "vm_auctions_no_reward_item"
+file = "src/vm/casper_vm.rs"
+pattern = "                step_request_builder = step_request_builder.with_reward_item(reward_item);"
+change = "                let _ = reward_item;"
+skip = "equivalent: StepRequestBuilder::build in casper-engine-test-support 8.1.1 never passes reward_items to the StepRequest, the rewards come from distribute"
+
+[[mutations]]
+name = "vm_auctions_no_distribute"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            self.context
+                .distribute(None, DEFAULT_PROTOCOL_VERSION, rewards, self.block_time);"""
+change = "            let _ = rewards;"
+
+[[mutations]]
+name = "vm_auctions_time_not_advanced"
+file = "src/vm/casper_vm.rs"
+pattern = "            self.advance_block_time(time_between_auctions);"
+change = "            self.advance_block_time(0);"
+
+[[mutations]]
+name = "vm_auctions_remaining_time_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.advance_block_time(remaining_time);"
+change = "        self.advance_block_time(0);"
+
+[[mutations]]
+name = "vm_auction_delay_not_in_millis"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get_auction_delay()
+            .saturating_mul(self.context.chainspec().core_config.era_duration.millis())"""
+change = """
+            .get_auction_delay()
+            .saturating_add(self.context.chainspec().core_config.era_duration.millis())"""
+
+[[mutations]]
+name = "vm_unbonding_delay_is_auction_delay"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get_unbonding_delay()
+            .saturating_mul"""
+change = """
+            .get_auction_delay()
+            .saturating_mul"""
+
+[[mutations]]
+name = "vm_delegated_amount_any_bid"
+file = "src/vm/casper_vm.rs"
+pattern = ".find(|bid| bid.validator_public_key() == validator && bid.is_delegator());"
+change = ".find(|bid| bid.validator_public_key() == validator);"
+
+[[mutations]]
+name = "vm_delegated_amount_other_validator"
+file = "src/vm/casper_vm.rs"
+pattern = ".find(|bid| bid.validator_public_key() == validator && bid.is_delegator());"
+change = ".find(|bid| bid.validator_public_key() != validator && bid.is_delegator());"
+
+[[mutations]]
+name = "vm_total_delegated_all_validators"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .filter(|bid| bid.validator_public_key() == validator)
+            .collect::<Vec<_>>();"""
+change = """
+            .filter(|bid| true)
+            .collect::<Vec<_>>();"""
+
+[[mutations]]
+name = "vm_remove_validator_not_recorded"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.removed_validators.push(validator.clone());"
+change = "        let _ = &self.removed_validators;"
+
+[[mutations]]
+name = "vm_remove_validator_withdraws_nothing"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                ARG_PUBLIC_KEY => validator.clone(),
+                ARG_AMOUNT => amount,"""
+change = """
+                ARG_PUBLIC_KEY => validator.clone(),
+                ARG_AMOUNT => amount / 2,"""
+
+[[mutations]]
+name = "vm_snapshot_keeps_new_time"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.block_time = snapshot.block_time;"
+change = "        let _ = snapshot.block_time;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_new_messages"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.messages = snapshot.messages.clone();"
+change = "        let _ = &snapshot.messages;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_new_gas"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.gas_used = snapshot.gas_used.clone();"
+change = "        let _ = &snapshot.gas_used;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_removed_validators"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.removed_validators = snapshot.removed_validators.clone();"
+change = "        let _ = &snapshot.removed_validators;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_error"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.removed_validators = snapshot.removed_validators.clone();
+        self.error = None;"""
+change = "        self.removed_validators = snapshot.removed_validators.clone();"
+
+[[mutations]]
+name = "vm_snapshot_state_not_restored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.context
+            .commit_transforms(snapshot.post_state_hash, Effects::new());
+        assert_eq!(
+            self.context.get_post_state_hash(),
+            snapshot.post_state_hash,
+            "restoring a snapshot must not change the state root"
+        );"""
+change = ""
+
+[[mutations]]
+name = "vm_snapshot_taken_is_consumed"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let snapshot = self
+            .snapshot
+            .as_ref()
+            .expect("No snapshot to restore: call `take_snapshot` first");"""
+change = """
+        let snapshot = &self
+            .snapshot
+            .take()
+            .expect("No snapshot to restore: call `take_snapshot` first");"""
+
+[[mutations]]
+name = "vm_transfer_counter_not_bumped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_transfer_id(self.calls_counter as u64)
+            .build();
+        self.calls_counter += 1;"""
+change = """
+            .with_transfer_id(self.calls_counter as u64)
+            .build();"""
+
+[[mutations]]
+name = "vm_transfer_error_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.context.transfer_and_commit(transfer_request);
+
+        if let Some(error) = self.context.get_error() {"""
+change = """
+        self.context.transfer_and_commit(transfer_request);
+
+        if let Some(error) = None::<engine_state::Error> {"""
+
+[[mutations]]
+name = "vm_collect_gas_overwrites"
+file = "src/vm/casper_vm.rs"
+pattern = ".or_insert_with(U512::zero) += *DEFAULT_PAYMENT;"
+change = ".or_insert_with(U512::zero) = *DEFAULT_PAYMENT;"
+
+[[mutations]]
+name = "vm_next_hash_counter_not_bumped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let seed = self.calls_counter;
+        self.calls_counter += 1;"""
+change = "        let seed = self.calls_counter;"
+
+[[mutations]]
+name = "vm_next_hash_high_byte_shift"
+file = "src/vm/casper_vm.rs"
+pattern = "        hash[1] = (seed >> 8) as u8;"
+change = "        hash[1] = (seed >> 16) as u8;"
+
+[[mutations]]
+name = "vm_genesis_validators_count"
+file = "src/vm/casper_vm.rs"
+pattern = "        let validators_count = 5; // Fixed the number of validators"
+change = "        let validators_count = 4; // Fixed the number of validators"
+
+[[mutations]]
+name = "vm_genesis_validator_bid_amount"
+file = "src/vm/casper_vm.rs"
+pattern = "                Some(GenesisValidator::new(Motes::new(DEFAULT_BID_AMOUNT), 0))"
+change = "                Some(GenesisValidator::new(Motes::new(DEFAULT_BALANCE / 4), 0))"
+
+[[mutations]]
+name = "vm_initial_caller_second_account"
+file = "src/vm/casper_vm.rs"
+pattern = "            active_account: accounts[0],"
+change = "            active_account: accounts[1],"
+
+[[mutations]]
+name = "vm_no_added_bids"
+file = "src/vm/casper_vm.rs"
+pattern = "            builder.exec(bid_request).commit().expect_success();"
+change = "            let _ = bid_request;"
+
+[[mutations]]
+name = "vm_get_validator_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get(index)
+            .unwrap_or_else(|| panic!("Not enough validators: {}", index))"""
+change = """
+            .get(index + 1)
+            .unwrap_or_else(|| panic!("Not enough validators: {}", index))"""
+
+[[mutations]]
+name = "call_error_not_cleared"
+file = "src/vm/casper_vm.rs"
+pattern = """
+    ) -> Bytes {
+        self.error = None;"""
+change = "    ) -> Bytes {"
+
+[[mutations]]
+name = "call_proxy_no_attached_value"
+file = "src/vm/casper_vm.rs"
+pattern = "                ATTACHED_VALUE_ARG => call_def.amount(),"
+change = "                ATTACHED_VALUE_ARG => U512::zero(),"
+
+[[mutations]]
+name = "call_proxy_no_amount"
+file = "src/vm/casper_vm.rs"
+pattern = "                AMOUNT_ARG => call_def.amount(),"
+change = "                AMOUNT_ARG => U512::zero(),"
+
+[[mutations]]
+name = "call_proxy_flag_inverted"
+file = "src/vm/casper_vm.rs"
+pattern = "        let deploy_item = if use_proxy {"
+change = "        let deploy_item = if !use_proxy {"
+
+[[mutations]]
+name = "call_no_block_time"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let execute_request = ExecuteRequestBuilder::from_deploy_item(&deploy_item)
+            .with_block_time(self.block_time)
+            .build();
+        self.context.exec(execute_request).commit();"""
+change = """
+        let execute_request = ExecuteRequestBuilder::from_deploy_item(&deploy_item)
+            .build();
+        self.context.exec(execute_request).commit();"""
+
+[[mutations]]
+name = "call_no_gas_collected"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.context.exec(execute_request).commit();
+        self.collect_gas();
+        self.gas_report.push(DeployReport::ContractCall {"""
+change = """
+        self.context.exec(execute_request).commit();
+        self.gas_report.push(DeployReport::ContractCall {"""
+
+[[mutations]]
+name = "call_no_gas_report"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.gas_report.push(DeployReport::ContractCall {
+            gas: self.last_call_contract_gas_cost(),
+            contract_address: *address,
+            call_def: call_def.clone()
+        });"""
+change = """
+        let _ = DeployReport::ContractCall {
+            gas: self.last_call_contract_gas_cost(),
+            contract_address: *address,
+            call_def: call_def.clone()
+        };"""
+
+[[mutations]]
+name = "call_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        });
+
+        self.collect_messages();
+
+        self.attached_value = U512::zero();"""
+change = """
+        });
+
+        self.attached_value = U512::zero();"""
+
+[[mutations]]
+name = "call_error_not_stored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            let odra_error = parse_error(error);
+            self.error = Some(odra_error.clone());
+            self.panic_with_error(odra_error, call_def.entry_point(), hash);"""
+change = """
+            let odra_error = parse_error(error);
+            self.panic_with_error(odra_error, call_def.entry_point(), hash);"""
+
+[[mutations]]
+name = "messages_one_entity"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            self.messages
+                .entry(*message.entity_addr())
+                .or_default()
+                .push(payload);"""
+change = "            self.messages.insert(*message.entity_addr(), vec![payload]);"
+
+[[mutations]]
+name = "native_events_last_version_only"
+file = "src/vm/casper_vm.rs"
+pattern = "                package.versions().contract_hashes().copied().collect()"
+change = "                package.versions().contract_hashes().copied().last().into_iter().collect()"
+
+[[mutations]]
+name = "native_event_index_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "            .nth(index as usize)"
+change = "            .nth(index as usize + 1)"
+
+[[mutations]]
+name = "native_event_string_payload_accepted"
+file = "src/vm/casper_vm.rs"
+pattern = "            MessagePayload::String(_) => Err(EventError::CouldntExtractEventData),"
+change = "            MessagePayload::String(s) => Ok(Bytes::from(s.as_bytes().to_vec())),"
+skip = "not reachable: the test VM deploys Odra wasm only, and odra-casper-wasm-env emits every native event as MessagePayload::Bytes (host_functions.rs emit_native_event)"
+
+[[mutations]]
+name = "event_index_shifted"
+file = "src/vm/casper_vm.rs"
+pattern = "            Some(uref) => Ok(self.get_dict_value(*uref.as_uref().unwrap(), &index.to_string()))"
+change = "            Some(uref) => Ok(self.get_dict_value(*uref.as_uref().unwrap(), &(index + 1).to_string()))"
+
+[[mutations]]
+name = "events_length_zero"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            None => 0,
+            Some(key) => self.get_value(key)"""
+change = """
+            None => 0,
+            Some(key) => self.get_value::<u32>(key).saturating_sub(1)"""
+
+[[mutations]]
+name = "deploy_error_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result {"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result.filter(|_| false) {"""
+
+[[mutations]]
+name = "deploy_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            let package_hash = self.package_hash_from_name(&package_hash_key_name);
+            self.collect_messages();"""
+change = "            let package_hash = self.package_hash_from_name(&package_hash_key_name);"
+
+[[mutations]]
+name = "deploy_error_not_stored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);
+            self.error = Some(odra_error.clone());"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);"""
+
+[[mutations]]
+name = "upgrade_error_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result {"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result.filter(|_| false) {"""
+
+[[mutations]]
+name = "upgrade_error_not_stored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);
+            self.error = Some(odra_error.clone());"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);"""
+
+[[mutations]]
+name = "upgrade_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        } else {
+            self.collect_messages();
+            contract_to_upgrade"""
+change = """
+        } else {
+            contract_to_upgrade"""
+skip = "not observable in this repo: no contract in examples or modules emits a native event from its upgrade or init during an upgrade, and the messages of an install are collected the same way (deploy_no_messages is killed)"
+
+[[mutations]]
+name = "deploy_wasm_error_not_cleared"
+file = "src/vm/casper_vm.rs"
+pattern = """
+    fn deploy_wasm(&mut self, wasm_path: &str, args: &RuntimeArgs) -> Option<engine_state::Error> {
+        self.error = None;"""
+change = "    fn deploy_wasm(&mut self, wasm_path: &str, args: &RuntimeArgs) -> Option<engine_state::Error> {"
+
+[[mutations]]
+name = "deploy_wasm_no_gas"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.context.exec(execute_request).commit();
+        self.collect_gas();"""
+change = "        let result = self.context.exec(execute_request).commit();"
+
+[[mutations]]
+name = "deploy_wasm_no_report"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.gas_report.push(DeployReport::WasmDeploy {"
+change = "        let _ = (DeployReport::WasmDeploy {"
+
+[[mutations]]
+name = "deploy_wasm_no_block_time"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_block_time(self.block_time)
+            .build();
+        let result = self.context.exec(execute_request).commit();"""
+change = """
+            .build();
+        let result = self.context.exec(execute_request).commit();"""
+
+[[mutations]]
+name = "balance_contract_zero"
+file = "src/vm/casper_vm.rs"
+pattern = "            Some(uref) => self.context.get_purse_balance(uref)"
+change = "            Some(uref) => U512::zero()"
+
+[[mutations]]
+name = "result_default_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get_account_value(active_account, RESULT_KEY)
+            .unwrap_or_default();"""
+change = """
+            .get_account_value(active_account, RESULT_KEY)
+            .map(|_: Bytes| Bytes::new())
+            .unwrap_or_default();"""
+
+[[mutations]]
+name = "storage_value_wrong_dictionary"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.get_dictionary_value(address, STATE_KEY, key)"
+change = "        self.get_dictionary_value(address, EVENTS, key)"
+
+[[mutations]]
+name = "stored_bytes_never_unwrapped"
+file = "src/vm/casper_vm.rs"
+pattern = "        if cl_value.cl_type() == &<Bytes as CLTyped>::cl_type() {"
+change = "        if false {"
+
+[[mutations]]
+name = "stored_bytes_always_unwrapped"
+file = "src/vm/casper_vm.rs"
+pattern = "        if cl_value.cl_type() == &<Bytes as CLTyped>::cl_type() {"
+change = "        if true {"
+
+[[mutations]]
+name = "has_contract_always"
+file = "src/vm/casper_vm.rs"
+pattern = ".is_some_and(|package_hash| self.context.get_package(package_hash).is_some())"
+change = ".is_some_and(|package_hash| true)"
+skip = "the only input that tells the two apart, a contract address with no package, panics in get_package today (bug reported in post 1576459301961072741), so no test can pass on the current code and fail here"
+
+[[mutations]]
+name = "events_count_account_ok"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        if package_hash.is_none() {
+            return Err(EventError::TriedToQueryEventForNonContract);
+        }"""
+change = """
+        if package_hash.is_none() {
+            return Ok(0);
+        }"""
+
+[[mutations]]
+name = "parse_mint_any"
+file = "src/vm/casper_vm.rs"
+pattern = "            execution::ExecError::Revert(ApiError::Mint(0)) => {"
+change = "            execution::ExecError::Revert(ApiError::Mint(_)) => {"
+
+[[mutations]]
+name = "parse_user_swapped_overflows"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::AdditionOverflow.code() => {
+                    OdraError::ExecutionError(ExecutionError::AdditionOverflow)"""
+change = """
+                x if x == ExecutionError::AdditionOverflow.code() => {
+                    OdraError::ExecutionError(ExecutionError::SubtractionOverflow)"""
+
+[[mutations]]
+name = "parse_user_reentrant_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::ReentrantCall.code() => {
+                    OdraError::ExecutionError(ExecutionError::ReentrantCall)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_generic_code_lost"
+file = "src/vm/casper_vm.rs"
+pattern = "                _ => OdraError::user(code, CASPER_ERROR_GENERIC_NAME)"
+change = "                _ => OdraError::user(0, CASPER_ERROR_GENERIC_NAME)"
+
+[[mutations]]
+name = "parse_missing_argument_other"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            execution::ExecError::MissingArgument { name } => {
+                OdraError::ExecutionError(ExecutionError::MissingArg)
+            }"""
+change = ""
+
+[[mutations]]
+name = "parse_no_such_method_other"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            execution::ExecError::NoSuchMethod(name) => {
+                OdraError::VmError(VmError::NoSuchMethod(name))
+            }"""
+change = ""

@@ -101,6 +101,20 @@ mod tests {
     use odra::prelude::*;
 
     #[test]
+    fn the_install_sees_the_block_time() {
+        let test_env = odra_test::env();
+        test_env.advance_block_time(Duration::from_millis(1234));
+        let party_contract = PartyContract::deploy(&test_env, NoArgs);
+        assert_eq!(
+            test_env.get_event(&party_contract, 0),
+            Ok(PartyStarted {
+                caller: test_env.get_account(0),
+                block_time: 1234
+            })
+        );
+    }
+
+    #[test]
     fn test_party() {
         let test_env = odra_test::env();
         let mut party_contract = PartyContract::deploy(&test_env, NoArgs);

@@ -216,6 +216,8 @@ fn transfer_moves_tokens_between_accounts() {
     assert_eq!(vm.balance_of(&to), U512::from(DEFAULT_BALANCE) + amount);
     // A native transfer goes to the mint directly: no payment, no gas recorded.
     assert_eq!(vm.total_gas_used(from), U512::zero());
+    // Every transfer takes the next id of the call counter, shared with the deploy hashes.
+    assert_eq!(vm.next_hash()[0], 1);
 }
 
 #[test]
@@ -283,6 +285,10 @@ fn a_snapshot_brings_back_balances_time_and_bookkeeping() {
     vm.remove_validator(validator);
     vm.collect_gas();
     vm.error = Some(OdraError::VmError(VmError::Panic));
+    vm.messages.insert(
+        EntityAddr::new_smart_contract([3; 32]),
+        vec![MessagePayload::Bytes(Bytes::from(vec![1u8]))]
+    );
 
     vm.restore_snapshot();
 
@@ -291,6 +297,7 @@ fn a_snapshot_brings_back_balances_time_and_bookkeeping() {
     assert!(vm.removed_validators.is_empty());
     assert_eq!(vm.total_gas_used(vm.get_account(0)), U512::zero());
     assert!(vm.error().is_none());
+    assert!(vm.messages.is_empty());
     assert_eq!(
         vm.total_delegated_amount(vm.get_validator(0)),
         U512::from(DEFAULT_BID_AMOUNT) * 2

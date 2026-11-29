@@ -7,7 +7,7 @@ use odra_core::casper_types::contracts::ContractPackageHash;
 use odra_core::casper_types::crypto;
 use odra_core::casper_types::Digest;
 use odra_core::entry_point_callback::EntryPoint;
-use odra_core::ExecutionEnv;
+use odra_core::{DeployReport, ExecutionEnv};
 
 const FAKE: Address = Address::Contract(ContractPackageHash::new([7; 32]));
 const OTHER: Address = Address::Contract(ContractPackageHash::new([8; 32]));
@@ -346,4 +346,112 @@ fn the_host_passes_through_to_the_vm() {
         host.vm.borrow().removed_validators_for_test(),
         &[host.get_validator(0)]
     );
+}
+
+/// The proxy caller session wasm of this crate, by absolute path: the wasm lookup joins the
+/// name to `wasm/`, and an absolute name replaces the whole path. As an install it runs and
+/// fails, as it misses its arguments, which is all a deploy test without a contract needs.
+fn proxy_caller_as_contract() -> String {
+    format!(
+        "{}/resources/proxy_caller_with_return",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
+fn deploy_args() -> RuntimeArgs {
+    runtime_args! { PACKAGE_HASH_KEY_NAME_ARG => "proxy".to_string() }
+}
+
+#[test]
+fn a_failed_install_reports_the_vm_error_and_charges_the_caller() {
+    let host = host();
+    let caller = host.get_account(2);
+    host.set_caller(caller);
+    let name = proxy_caller_as_contract();
+
+    let result = host.new_contract(
+        &name,
+        deploy_args(),
+        EntryPointsCaller::new(entry_points(), dispatch)
+    );
+
+    assert_eq!(
+        result,
+        Err(OdraError::ExecutionError(ExecutionError::MissingArg))
+    );
+    assert!(host.contract_register.borrow().is_empty());
+    assert_eq!(host.vm.borrow().total_gas_used(caller), *DEFAULT_PAYMENT);
+    let report: Vec<_> = host.gas_report().into_iter().collect();
+    assert_eq!(report.len(), 1);
+    assert!(
+        matches!(&report[0], DeployReport::WasmDeploy { file_name, gas }
+            if *file_name == format!("{name}.wasm") && !gas.is_zero()),
+        "{report:?}"
+    );
+    assert!(host.last_call_gas_cost() > 0);
+}
+
+#[test]
+fn a_failed_upgrade_reports_the_vm_error() {
+    let host = host();
+    let result = host.upgrade_contract(
+        &proxy_caller_as_contract(),
+        FAKE,
+        deploy_args(),
+        EntryPointsCaller::new(entry_points(), dispatch)
+    );
+    assert_eq!(
+        result,
+        Err(OdraError::ExecutionError(ExecutionError::MissingArg))
+    );
+    assert!(host.contract_register.borrow().is_empty());
+    assert_eq!(
+        host.vm.borrow().total_gas_used(host.get_account(0)),
+        *DEFAULT_PAYMENT
+    );
+}
+
+#[test]
+fn a_failed_call_is_charged_and_reported() {
+    let host = host();
+    let caller = host.get_account(4);
+    host.set_caller(caller);
+    let call_def = CallDef::new("anything", true, RuntimeArgs::new());
+
+    assert!(host.call_contract(&FAKE, call_def.clone(), false).is_err());
+    assert!(host.call_contract(&FAKE, call_def, true).is_err());
+
+    assert_eq!(
+        host.vm.borrow().total_gas_used(caller),
+        *DEFAULT_PAYMENT * 2
+    );
+    let report: Vec<_> = host.gas_report().into_iter().collect();
+    assert_eq!(report.len(), 2);
+    assert!(report.iter().all(|entry| matches!(entry,
+        DeployReport::ContractCall { contract_address, call_def, .. }
+            if *contract_address == FAKE && call_def.entry_point() == "anything")));
+}
+
+#[test]
+fn an_error_of_an_earlier_call_does_not_leak_into_a_later_panic() {
+    let host = host();
+    let call_def = CallDef::new("anything", true, RuntimeArgs::new());
+    assert!(host.call_contract(&FAKE, call_def.clone(), false).is_err());
+    assert!(host.vm.borrow().error().is_some());
+
+    // An account is not callable: the VM panics before it executes anything.
+    let account = host.get_account(1);
+    assert_eq!(
+        host.call_contract(&account, call_def.clone(), false),
+        Err(OdraError::VmError(VmError::Panic))
+    );
+
+    assert!(host.call_contract(&FAKE, call_def, false).is_err());
+    // A missing wasm file panics before the deploy executes.
+    let result = host.new_contract(
+        "NoSuchContract",
+        deploy_args(),
+        EntryPointsCaller::new(entry_points(), dispatch)
+    );
+    assert_eq!(result, Err(OdraError::VmError(VmError::Panic)));
 }
