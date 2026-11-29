@@ -305,6 +305,24 @@ fn an_onchain_entry_point_of_a_registered_contract_goes_to_the_vm() {
 }
 
 #[test]
+fn registering_again_replaces_the_entry_points() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    assert!(call(&host, FAKE, "whoami", RuntimeArgs::new()).is_ok());
+
+    // The new version has no offchain functions, so the call goes to the VM.
+    let onchain_only = vec![EntryPoint::new("whoami".to_string(), vec![])];
+    host.register_contract(
+        FAKE,
+        "Fake".to_string(),
+        EntryPointsCaller::new(onchain_only, dispatch)
+    );
+    let result = call(&host, FAKE, "whoami", RuntimeArgs::new());
+    assert!(result.is_err());
+    assert_ne!(result, Err(OdraError::VmError(VmError::Panic)));
+}
+
+#[test]
 fn an_unregistered_contract_goes_to_the_vm() {
     let host = host();
     let result = call(&host, FAKE, "whoami", RuntimeArgs::new());

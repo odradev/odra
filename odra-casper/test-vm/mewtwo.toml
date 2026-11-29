@@ -1620,6 +1620,117 @@ file = "src/casper_host.rs"
 pattern = "        self.vm.borrow().get_named_value(address, name)"
 change = "        self.vm.borrow().get_named_value(address, &name.to_uppercase())"
 
+[[mutations]]
+name = "auctions_count_rounded_up"
+file = "src/vm/casper_vm.rs"
+pattern = "        let num_auctions = time_diff_millis / time_between_auctions;"
+change = "        let num_auctions = time_diff_millis.div_ceil(time_between_auctions);"
+
+[[mutations]]
+name = "auctions_no_rewards"
+file = "src/vm/casper_vm.rs"
+pattern = "                rewards.insert(validator.public_key(), vec![U512::from(BLOCK_REWARD)]);"
+change = "                rewards.insert(validator.public_key(), vec![]);"
+
+[[mutations]]
+name = "events_count_plus_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        Ok(self.events_length(package_hash.unwrap()))"
+change = "        Ok(self.events_length(package_hash.unwrap()) + 1)"
+
+[[mutations]]
+name = "deploy_package_key_from_name"
+file = "src/vm/casper_vm.rs"
+pattern = "            let package_hash = self.package_hash_from_name(&package_hash_key_name);"
+change = "            let package_hash = self.package_hash_from_name(name);"
+
+[[mutations]]
+name = "transfer_amount_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        let transfer_request = TransferRequestBuilder::new(amount, target)"
+change = "        let transfer_request = TransferRequestBuilder::new(amount + 1, target)"
+
+[[mutations]]
+name = "delegated_amount_validators_bid"
+file = "src/vm/casper_vm.rs"
+pattern = ".find(|bid| bid.validator_public_key() == validator && bid.is_delegator());"
+change = ".find(|bid| bid.validator_public_key() == validator && !bid.is_delegator());"
+
+[[mutations]]
+name = "stored_bytes_not_unwrapped_as_bytes"
+file = "src/vm/casper_vm.rs"
+pattern = "            cl_value.into_t::<Bytes>().ok()"
+change = "            Some(Bytes::from(cl_value.inner_bytes().as_slice()))"
+
+[[mutations]]
+name = "native_events_dedup_versions"
+file = "src/vm/casper_vm.rs"
+pattern = "            .flat_map(|entity_addr| self.messages.get(&entity_addr).into_iter().flatten())"
+change = "            .flat_map(|entity_addr| self.messages.get(&entity_addr).into_iter().flatten().take(1))"
+
+[[mutations]]
+name = "result_unwrapped_as_error"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        } else {
+            self.get_active_account_result()
+        }"""
+change = """
+        } else {
+            Bytes::new()
+        }"""
+
+[[mutations]]
+name = "off_current_is_previous"
+file = "src/offchain_contract_env.rs"
+pattern = "        *self.callstack.borrow().current().address()"
+change = "        *self.callstack.borrow().previous().address()"
+
+[[mutations]]
+name = "off_named_arg_bytes_ignores_name"
+file = "src/offchain_contract_env.rs"
+pattern = "                .get(name)"
+change = '                .get("x")'
+
+[[mutations]]
+name = "host_offchain_with_wrong_entry_point_list"
+file = "src/casper_host.rs"
+pattern = "            .is_some_and(|c| c.is_offchain(entry_point))"
+change = '            .is_some_and(|c| c.is_offchain("whoami"))'
+
+[[mutations]]
+name = "host_offchain_stack_order"
+file = "src/casper_host.rs"
+pattern = """
+            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));
+            callstack.push(CallstackElement::new_contract_call(
+                contract_name,
+                *address,
+                call_def.clone()
+            ));"""
+change = """
+            callstack.push(CallstackElement::new_contract_call(
+                contract_name,
+                *address,
+                call_def.clone()
+            ));
+            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));"""
+
+[[mutations]]
+name = "host_new_contract_registered_under_name"
+file = "src/casper_host.rs"
+pattern = """
+    fn register(&self, address: Address, name: &str, entry_points_caller: EntryPointsCaller) {
+        self.contract_register
+            .borrow_mut()
+            .insert(address, OffchainContract::new(name, &entry_points_caller));"""
+change = """
+    fn register(&self, address: Address, name: &str, entry_points_caller: EntryPointsCaller) {
+        self.contract_register
+            .borrow_mut()
+            .entry(address)
+            .or_insert(OffchainContract::new(name, &entry_points_caller));"""
+
 [[multi-mutations]]
 name = "host_offchain_error_stale"
 mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]
