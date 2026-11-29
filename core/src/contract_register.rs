@@ -117,3 +117,102 @@ impl ContractRegister {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry_point_callback::{EntryPoint, EntryPointsCaller};
+    use crate::test_context::{contract, memory_env};
+    use casper_types::RuntimeArgs;
+
+    /// A contract with the entry points `init` and `ep`; `ep` tells the versions apart.
+    fn container(name: &str, ep: &str) -> ContractContainer {
+        let entry_points = vec![
+            EntryPoint::new(String::from("init"), vec![]),
+            EntryPoint::new(String::from(ep), vec![]),
+        ];
+        let caller = EntryPointsCaller::new(entry_points, |_, _| Ok(Bytes::new()));
+        ContractContainer::new(name, caller)
+    }
+
+    fn call(register: &ContractRegister, addr: Address, ep: &str) -> OdraResult<Bytes> {
+        let (env, _) = memory_env();
+        let call_def = CallDef::new(ep, true, RuntimeArgs::new());
+        register.call(&addr, (*env).clone(), call_def)
+    }
+
+    fn has(container: Option<&ContractContainer>, ep: &str) -> bool {
+        container.unwrap().entry_points_caller().has_entry_point(ep)
+    }
+
+    #[test]
+    fn the_latest_version_answers() {
+        let mut register = ContractRegister::default();
+        register.add(contract(1), container("A", "v0"));
+        register.add(contract(1), container("A2", "v1"));
+
+        assert_eq!(register.versions().get(&contract(1)), Some(&1));
+        assert!(has(register.get(&contract(1)), "v1"));
+        assert!(has(register.get_mut(&contract(1)).map(|c| &*c), "v1"));
+        assert!(has(register.get_shared(&contract(1)).as_deref(), "v1"));
+        assert_eq!(register.get_name(&contract(1)), Some("A2"));
+        assert!(call(&register, contract(1), "v1").is_ok());
+        assert!(call(&register, contract(1), "v0").is_err());
+    }
+
+    #[test]
+    fn every_version_and_address_is_found_by_name() {
+        let mut register = ContractRegister::default();
+        register.add(contract(1), container("A", "v0"));
+        register.add(contract(1), container("A2", "v1"));
+        register.add(contract(2), container("B", "v0"));
+
+        assert!(register.is_registered(&contract(1), "A"));
+        assert!(register.is_registered(&contract(1), "A2"));
+        assert!(!register.is_registered(&contract(1), "B"));
+        assert_eq!(register.get_address("A2"), Some(contract(1)));
+        assert_eq!(register.get_address("B"), Some(contract(2)));
+        assert_eq!(register.get_address("C"), None);
+    }
+
+    #[test]
+    fn a_call_to_an_unknown_address_fails() {
+        let register = ContractRegister::default();
+        assert_eq!(
+            call(&register, contract(1), "v0"),
+            Err(OdraError::VmError(VmError::InvalidContractAddress))
+        );
+    }
+
+    #[test]
+    fn revert_to_goes_back_to_the_versions_given() {
+        let mut register = ContractRegister::default();
+        register.add(contract(1), container("A", "v0"));
+        let versions = register.versions();
+        register.add(contract(1), container("A", "v1"));
+        register.add(contract(2), container("B", "v0"));
+
+        register.revert_to(&versions);
+
+        assert_eq!(register.versions(), versions);
+        assert!(has(register.get(&contract(1)), "v0"));
+        assert!(register.get(&contract(2)).is_none());
+        register.add(contract(1), container("A", "v2"));
+        assert_eq!(register.versions().get(&contract(1)), Some(&1));
+        assert!(has(register.get(&contract(1)), "v2"));
+    }
+
+    #[test]
+    fn post_install_ends_the_installation_of_the_latest_version() {
+        let mut register = ContractRegister::default();
+        register.add(contract(1), container("A", "v0"));
+        register.add(contract(1), container("A", "v1"));
+
+        register.post_install(&contract(1));
+
+        assert_eq!(
+            call(&register, contract(1), "init"),
+            Err(OdraError::VmError(VmError::InvalidContext))
+        );
+    }
+}

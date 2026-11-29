@@ -758,3 +758,249 @@ name = "err_collection_index_as_unwrap"
 file = "src/error.rs"
 pattern = "CollectionError::IndexOutOfBounds => Self::IndexOutOfBounds"
 change = "CollectionError::IndexOutOfBounds => Self::UnwrapError"
+
+[[mutations]]
+name = "cc_payable_check_inverted"
+file = "src/contract_container.rs"
+pattern = "if !ep.is_payable && call_def.amount() > U512::zero() {"
+change = "if ep.is_payable && call_def.amount() > U512::zero() {"
+
+[[mutations]]
+name = "cc_zero_amount_non_payable"
+file = "src/contract_container.rs"
+pattern = "if !ep.is_payable && call_def.amount() > U512::zero() {"
+change = "if !ep.is_payable && call_def.amount() >= U512::zero() {"
+
+[[mutations]]
+name = "cc_init_allowed_at_runtime"
+file = "src/contract_container.rs"
+pattern = 'if ep.name == "init" && self.ctx == ExecutionContext::Runtime {'
+change = 'if ep.name == "init" && self.ctx == ExecutionContext::Installation {'
+
+[[mutations]]
+name = "cc_post_install_noop"
+file = "src/contract_container.rs"
+pattern = "self.ctx = ExecutionContext::Runtime;"
+change = ""
+
+[[mutations]]
+name = "cc_find_other_entry_point"
+file = "src/contract_container.rs"
+pattern = ".find(|ep| ep.name == call_def.entry_point())"
+change = ".find(|ep| ep.name != call_def.entry_point())"
+
+[[mutations]]
+name = "reg_add_same_version"
+file = "src/contract_register.rs"
+pattern = "Some(version_number) => version_number + 1,"
+change = "Some(version_number) => *version_number,"
+
+[[mutations]]
+name = "reg_is_registered_first_version_only"
+file = "src/contract_register.rs"
+pattern = ".range((*addr, 0)..=(*addr, ContractVersion::MAX))"
+change = ".range((*addr, 0)..(*addr, 1))"
+
+[[mutations]]
+name = "reg_get_first_version"
+file = "src/contract_register.rs"
+pattern = """
+            .get(&(*addr, *latest_version))
+            .map(|container| &**container)"""
+change = """
+            .get(&(*addr, 0))
+            .map(|container| &**container)"""
+
+[[mutations]]
+name = "reg_get_name_first_version"
+file = "src/contract_register.rs"
+pattern = "match self.contracts.get(&(*addr, *latest_version)) {"
+change = "match self.contracts.get(&(*addr, 0)) {"
+
+[[mutations]]
+name = "reg_get_address_other_name"
+file = "src/contract_register.rs"
+pattern = ".find(|contract| contract.1.name() == name)"
+change = ".find(|contract| contract.1.name() != name)"
+
+[[mutations]]
+name = "reg_revert_drops_latest"
+file = "src/contract_register.rs"
+pattern = "versions.get(addr).is_some_and(|latest| version <= latest)"
+change = "versions.get(addr).is_some_and(|latest| version < latest)"
+
+[[mutations]]
+name = "reg_revert_keeps_unknown"
+file = "src/contract_register.rs"
+pattern = "versions.get(addr).is_some_and(|latest| version <= latest)"
+change = "versions.get(addr).is_none_or(|latest| version <= latest)"
+
+[[mutations]]
+name = "reg_revert_keeps_counts"
+file = "src/contract_register.rs"
+pattern = "self.versions_count = versions.clone();"
+change = ""
+
+[[mutations]]
+name = "reg_get_shared_first_version"
+file = "src/contract_register.rs"
+pattern = "self.contracts.get(&(*addr, *latest_version)).cloned()"
+change = "self.contracts.get(&(*addr, 0)).cloned()"
+
+[[mutations]]
+name = "reg_get_mut_first_version"
+file = "src/contract_register.rs"
+pattern = """
+            .get_mut(&(*addr, *latest_version))
+            .map(Rc::make_mut)"""
+change = """
+            .get_mut(&(*addr, 0))
+            .map(Rc::make_mut)"""
+
+[[mutations]]
+name = "cs_account_has_value"
+file = "src/callstack.rs"
+pattern = "CallstackElement::Account(_) => U512::zero(),"
+change = "CallstackElement::Account(_) => U512::one(),"
+
+[[mutations]]
+name = "cs_attach_value_noop"
+file = "src/callstack.rs"
+pattern = "*call_def = call_def.clone().with_amount(amount);"
+change = "let _ = (call_def, amount);"
+
+[[mutations]]
+name = "cs_previous_is_first"
+file = "src/callstack.rs"
+pattern = ".get(self.elements.len() - 2)"
+change = ".get(0)"
+
+[[mutations]]
+name = "cs_record_not_cleared"
+file = "src/callstack.rs"
+pattern = "self.stack_record.clear();"
+change = ""
+
+[[mutations]]
+name = "cs_record_oldest_first"
+file = "src/callstack.rs"
+pattern = "for element in self.elements.iter().rev() {"
+change = "for element in self.elements.iter() {"
+
+[[mutations]]
+name = "cs_record_joined_by_space"
+file = "src/callstack.rs"
+pattern = 'self.stack_record.join("\n")'
+change = 'self.stack_record.join(" ")'
+
+[[mutations]]
+name = "cd_with_amount_noop"
+file = "src/call_def.rs"
+pattern = "self.amount = amount;"
+change = "let _ = amount;"
+
+[[mutations]]
+name = "maybe_is_some_inverted"
+file = "src/args.rs"
+pattern = "matches!(self, Maybe::Some(_))"
+change = "matches!(self, Maybe::None)"
+
+[[mutations]]
+name = "maybe_none_to_bytes_not_empty"
+file = "src/args.rs"
+pattern = "Maybe::None => Ok(Vec::new())"
+change = "Maybe::None => Ok(vec![0])"
+
+[[mutations]]
+name = "maybe_none_serialized_length_one"
+file = "src/args.rs"
+pattern = "Maybe::None => 0"
+change = "Maybe::None => 1"
+
+[[mutations]]
+name = "maybe_none_from_bytes_eats_rest"
+file = "src/args.rs"
+pattern = "Ok((Maybe::None, bytes))"
+change = "Ok((Maybe::None, &bytes[bytes.len()..]))"
+
+[[mutations]]
+name = "maybe_is_required"
+file = "src/args.rs"
+pattern = """
+    fn is_required() -> bool {
+        false"""
+change = """
+    fn is_required() -> bool {
+        true"""
+
+[[mutations]]
+name = "maybe_unwrap_or_ignores_value"
+file = "src/args.rs"
+pattern = """
+            Maybe::Some(value) => value,
+            Maybe::None => default"""
+change = """
+            Maybe::Some(_) => default,
+            Maybe::None => default"""
+
+[[mutations]]
+name = "args_parameter_of_required_none"
+file = "src/args.rs"
+pattern = "true => Some(Parameter::new(name, T::cl_type())),"
+change = "true => None,"
+
+[[mutations]]
+name = "args_odra_argument_always_required"
+file = "src/args.rs"
+pattern = "is_required: T::is_required()"
+change = "is_required: true"
+
+[[mutations]]
+name = "ext_set_noop"
+file = "src/external.rs"
+pattern = "self.value.set(address);"
+change = "let _ = address;"
+
+[[mutations]]
+name = "ext_missing_address_as_unwrap"
+file = "src/external.rs"
+pattern = ".get_or_revert_with(ExecutionError::MissingAddress);"
+change = ".get_or_revert_with(ExecutionError::UnwrapError);"
+
+[[mutations]]
+name = "sub_module_ignores_index"
+file = "src/module.rs"
+pattern = ".get_or_init(|| T::new(Rc::new(self.env.child(self.index))))"
+change = ".get_or_init(|| T::new(Rc::new(self.env.child(0))))"
+
+[[mutations]]
+name = "epc_remove_keeps_only_named"
+file = "src/entry_point_callback.rs"
+pattern = "self.entry_points.retain(|ep| ep.name != name);"
+change = "self.entry_points.retain(|ep| ep.name == name);"
+
+[[mutations]]
+name = "epc_has_entry_point_inverted"
+file = "src/entry_point_callback.rs"
+pattern = "self.entry_points.iter().any(|ep| ep.name == name)"
+change = "self.entry_points.iter().any(|ep| ep.name != name)"
+
+[[mutations]]
+name = "epc_new_payable_not_payable"
+file = "src/entry_point_callback.rs"
+pattern = """
+            is_payable: true,
+            is_offchain: false"""
+change = """
+            is_payable: false,
+            is_offchain: false"""
+
+[[mutations]]
+name = "epc_new_offchain_not_offchain"
+file = "src/entry_point_callback.rs"
+pattern = """
+            is_payable: false,
+            is_offchain: true"""
+change = """
+            is_payable: false,
+            is_offchain: false"""

@@ -108,3 +108,49 @@ impl<T: ContractRef> DerefMut for External<T> {
         self.contract_ref_mut()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::casper_types::U512;
+    use crate::test_context::{contract, memory_env};
+
+    struct Ref {
+        address: Address
+    }
+
+    impl ContractRef for Ref {
+        fn new(_env: Rc<ContractEnv>, address: Address) -> Self {
+            Self { address }
+        }
+
+        fn address(&self) -> &Address {
+            &self.address
+        }
+
+        fn with_tokens(&self, _tokens: U512) -> Self {
+            Self {
+                address: self.address
+            }
+        }
+    }
+
+    #[test]
+    fn set_stores_the_address_of_the_contract_ref() {
+        let (env, _) = memory_env();
+        let mut external = External::<Ref>::instance(env.clone(), 1);
+        external.set(contract(4));
+
+        assert_eq!(*external.address(), contract(4));
+        let stored = External::<Ref>::instance(env, 1);
+        assert_eq!(*stored.address(), contract(4));
+    }
+
+    #[test]
+    #[should_panic(expected = "MissingAddress")]
+    fn an_unset_external_reverts_with_missing_address() {
+        let (env, _) = memory_env();
+        let external = External::<Ref>::instance(env, 1);
+        let _ = external.address();
+    }
+}

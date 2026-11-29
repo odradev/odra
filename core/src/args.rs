@@ -270,4 +270,45 @@ mod tests {
 
         assert_eq!(params.len(), 2);
     }
+
+    #[test]
+    fn maybe_none_is_no_bytes_at_all() {
+        let none: Maybe<u32> = Maybe::None;
+        assert_eq!(none.to_bytes().unwrap(), Vec::<u8>::new());
+        assert_eq!(none.serialized_length(), 0);
+
+        let some = Maybe::Some(5u32);
+        assert_eq!(some.to_bytes().unwrap(), 5u32.to_bytes().unwrap());
+        assert_eq!(some.serialized_length(), 4);
+    }
+
+    #[test]
+    fn maybe_from_bytes_that_do_not_parse_is_none_and_keeps_the_bytes() {
+        let (value, rest) = Maybe::<u32>::from_bytes(&[1]).unwrap();
+        assert!(value.is_none());
+        assert_eq!(rest, &[1]);
+
+        let (value, rest) = Maybe::<u32>::from_bytes(&[5, 0, 0, 0, 9]).unwrap();
+        assert_eq!(value.unwrap_or(0), 5);
+        assert_eq!(rest, &[9]);
+    }
+
+    #[test]
+    fn maybe_unwrap_or() {
+        assert_eq!(Maybe::Some(1).unwrap_or(2), 1);
+        assert_eq!(Maybe::None.unwrap_or(2), 2);
+    }
+
+    #[test]
+    fn a_maybe_argument_is_optional() {
+        assert!(!<Maybe<u32> as EntrypointArgument>::is_required());
+        assert!(!odra_argument::<Maybe<u32>>("a").is_required);
+        assert!(odra_argument::<u32>("b").is_required);
+        assert_eq!(odra_argument::<u32>("b").ty, CLType::U32);
+        assert_eq!(
+            parameter::<u32>("b"),
+            Some(Parameter::new("b", CLType::U32))
+        );
+        assert_eq!(parameter::<Maybe<u32>>("a"), None);
+    }
 }
