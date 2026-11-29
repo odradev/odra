@@ -376,3 +376,243 @@ name = "host_transfer_allows_contract"
 file = "src/host.rs"
 pattern = "if to.is_contract() {"
 change = "if false {"
+
+[[mutations]]
+name = "ev_set_captures_skips_init"
+file = "src/host/events.rs"
+pattern = """
+        if captures {
+            // Initialize"""
+change = """
+        if false {
+            // Initialize"""
+
+[[mutations]]
+name = "ev_get_event_counts_native"
+file = "src/host/events.rs"
+pattern = "let events_count = self.events_count(&contract_address);"
+change = "let events_count = self.native_events_count(&contract_address);"
+
+[[mutations]]
+name = "ev_get_native_event_counts_regular"
+file = "src/host/events.rs"
+pattern = "let events_count = self.native_events_count(&contract_address);"
+change = "let events_count = self.events_count(&contract_address);"
+
+[[mutations]]
+name = "ev_get_event_accepts_leftover"
+file = "src/host/events.rs"
+pattern = "if remainder.is_empty() {"
+change = "if true {"
+
+[[mutations]]
+name = "ev_get_native_event_reads_regular"
+file = "src/host/events.rs"
+pattern = "backend.get_native_event(&contract_address, event_absolute_position)?"
+change = "backend.get_event(&contract_address, event_absolute_position)?"
+
+[[mutations]]
+name = "ev_event_names_skip_first"
+file = "src/host/events.rs"
+pattern = """
+        (0..events_count)
+            .map(|event_id| {
+                backend
+                    .get_event(&addr.address(), event_id)"""
+change = """
+        (1..events_count)
+            .map(|event_id| {
+                backend
+                    .get_event(&addr.address(), event_id)"""
+
+[[mutations]]
+name = "ev_events_skip_last"
+file = "src/host/events.rs"
+pattern = """
+            .get_events_count(&contract_address)
+            .unwrap_or_default();"""
+change = """
+            .get_events_count(&contract_address)
+            .unwrap_or_default()
+            .saturating_sub(1);"""
+
+[[mutations]]
+name = "ev_emitted_event_any_differs"
+file = "src/host/events.rs"
+pattern = """
+                self.get_event_bytes(&contract_address, event_id)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "Couldn't get event at address {:?} with id {}: {:?}",
+                            &contract_address, event_id, e
+                        )
+                    })
+            })
+            .any(|bytes| bytes == event_bytes)"""
+change = """
+                self.get_event_bytes(&contract_address, event_id)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "Couldn't get event at address {:?} with id {}: {:?}",
+                            &contract_address, event_id, e
+                        )
+                    })
+            })
+            .any(|bytes| bytes != event_bytes)"""
+
+[[mutations]]
+name = "ev_emitted_native_event_needs_two"
+file = "src/host/events.rs"
+pattern = "if events_count > 0 {"
+change = "if events_count > 1 {"
+
+[[mutations]]
+name = "ev_emitted_native_event_reads_regular"
+file = "src/host/events.rs"
+pattern = "self.get_native_event_bytes(&contract_address, event_id)"
+change = "self.get_event_bytes(&contract_address, event_id)"
+
+[[mutations]]
+name = "ev_emitted_name_reads_native"
+file = "src/host/events.rs"
+pattern = "self.get_event_bytes(addr, event_id).unwrap_or_else(|e| {"
+change = "self.get_native_event_bytes(addr, event_id).unwrap_or_else(|e| {"
+
+[[mutations]]
+name = "ev_emitted_native_name_counts_regular"
+file = "src/host/events.rs"
+pattern = """
+        let events_count = self.native_events_count(addr);
+
+        (0..events_count)"""
+change = """
+        let events_count = self.events_count(addr);
+
+        (0..events_count)"""
+
+[[mutations]]
+name = "ev_last_events_count_not_updated"
+file = "src/host/events.rs"
+pattern = "contract.events_count = new_count;"
+change = ""
+
+[[mutations]]
+name = "ev_last_native_events_count_not_updated"
+file = "src/host/events.rs"
+pattern = "contract.native_events_count = new_count;"
+change = ""
+
+[[mutations]]
+name = "ev_last_events_from_zero"
+file = "src/host/events.rs"
+pattern = "let old_count = contract.events_count;"
+change = "let old_count = 0;"
+
+[[mutations]]
+name = "ev_last_native_events_from_zero"
+file = "src/host/events.rs"
+pattern = "let old_count = contract.native_events_count;"
+change = "let old_count = 0;"
+
+[[mutations]]
+name = "ev_init_needs_init_inverted"
+file = "src/host/events.rs"
+pattern = ".map(|contract| !contract.events_initialized)"
+change = ".map(|contract| contract.events_initialized)"
+
+[[mutations]]
+name = "ev_init_native_count_not_set"
+file = "src/host/events.rs"
+pattern = "contract.native_events_count = native_events_count;"
+change = ""
+
+[[mutations]]
+name = "utils_event_name_keeps_prefix"
+file = "src/utils.rs"
+pattern = 'name.strip_prefix("event_")'
+change = "Some(name.as_str())"
+
+[[mutations]]
+name = "utils_abs_pos_negative_bound"
+file = "src/utils.rs"
+pattern = "if abs_idx > len as i32 {"
+change = "if abs_idx >= len as i32 {"
+
+[[mutations]]
+name = "utils_hex_low_nibble"
+file = "src/utils.rs"
+pattern = "slots[1] = hex(*byte & 0xf);"
+change = "slots[1] = hex(*byte >> 4);"
+
+[[mutations]]
+name = "utils_preimage_drops_mapping_data"
+file = "src/utils.rs"
+pattern = "key.extend_from_slice(mapping_data);"
+change = "let _ = mapping_data;"
+
+[[mutations]]
+name = "utils_legacy_bound"
+file = "src/utils.rs"
+pattern = "if path.iter().all(|&idx| idx <= 15) {"
+change = "if path.iter().all(|&idx| idx < 15) {"
+
+[[mutations]]
+name = "cr_emitted_event_reads_native"
+file = "src/call_result.rs"
+pattern = """
+        self.contract_events(contract_address)
+            .contains("""
+change = """
+        self.contract_native_events(contract_address)
+            .contains("""
+
+[[mutations]]
+name = "cr_emitted_native_uses_regular_names"
+file = "src/call_result.rs"
+pattern = """
+        self.native_event_names(contract_address)
+            .contains("""
+change = """
+        self.event_names(contract_address)
+            .contains("""
+
+[[mutations]]
+name = "cr_native_event_names_reads_regular"
+file = "src/call_result.rs"
+pattern = """
+        self.native_events
+            .get(contract_address)
+            .unwrap_or(&vec![])
+            .iter()"""
+change = """
+        self.events
+            .get(contract_address)
+            .unwrap_or(&vec![])
+            .iter()"""
+
+[[mutations]]
+name = "cr_ccr_native_events_reads_regular"
+file = "src/call_result.rs"
+pattern = ".contract_native_events(&self.contract_address)"
+change = ".contract_events(&self.contract_address)"
+
+[[mutations]]
+name = "cr_ccr_emitted_native_uses_regular"
+file = "src/call_result.rs"
+pattern = ".emitted_native(&self.contract_address, event_name)"
+change = ".emitted(&self.contract_address, event_name)"
+
+[[mutations]]
+name = "cr_ccr_emitted_native_event_uses_regular"
+file = "src/call_result.rs"
+pattern = ".emitted_native_event(&self.contract_address, event)"
+change = ".emitted_event(&self.contract_address, event)"
+
+[[mutations]]
+name = "cr_error_of_ok_does_not_panic"
+file = "src/call_result.rs"
+pattern = """
+            Ok(_) => {
+                panic!("Last call result is not an error");
+            }"""
+change = "            Ok(_) => OdraError::VmError(crate::VmError::Panic),"

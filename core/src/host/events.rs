@@ -408,4 +408,148 @@ mod tests {
         assert!(env.emitted(&addr, "TestEv"));
         assert!(!env.emitted(&addr, "AnotherEvent"));
     }
+
+    use crate::entry_point_callback::EntryPointsCaller;
+    use crate::test_context::{bytes_of, contract, Burned, FakeHost, Minted};
+    use crate::CallDef;
+    use casper_types::RuntimeArgs;
+
+    /// Contract 1 has emitted `Minted { 1 }` and `Minted { 2 }`, and the native `Burned { 3 }`.
+    fn env_with_events() -> (HostEnv, Rc<FakeHost>) {
+        let host = Rc::new(FakeHost::default());
+        host.events.borrow_mut().insert(
+            contract(1),
+            vec![
+                bytes_of(&Minted { amount: 1 }),
+                bytes_of(&Minted { amount: 2 }),
+            ]
+        );
+        host.native_events
+            .borrow_mut()
+            .insert(contract(1), vec![bytes_of(&Burned { amount: 3 })]);
+        (HostEnv::new(host.clone()), host)
+    }
+
+    #[test]
+    fn get_event_and_get_native_event_count_their_own_events() {
+        let (env, _) = env_with_events();
+        let c = contract(1);
+
+        assert_eq!(env.get_event(&c, 1), Ok(Minted { amount: 2 }));
+        assert_eq!(env.get_event(&c, -2), Ok(Minted { amount: 1 }));
+        assert_eq!(env.get_native_event(&c, 0), Ok(Burned { amount: 3 }));
+        assert_eq!(env.get_native_event(&c, -1), Ok(Burned { amount: 3 }));
+        assert_eq!(
+            env.get_native_event::<Burned, _>(&c, 1),
+            Err(EventError::IndexOutOfBounds)
+        );
+    }
+
+    #[test]
+    fn get_event_rejects_bytes_left_over() {
+        let (env, host) = env_with_events();
+        let mut bytes = Minted { amount: 1 }.to_bytes().unwrap();
+        bytes.push(0);
+        host.events
+            .borrow_mut()
+            .insert(contract(2), vec![Bytes::from(bytes)]);
+
+        assert_eq!(
+            env.get_event::<Minted, _>(&contract(2), 0),
+            Err(EventError::Formatting)
+        );
+    }
+
+    #[test]
+    fn event_names_and_events_list_every_event() {
+        let (env, host) = env_with_events();
+        host.events
+            .borrow_mut()
+            .get_mut(&contract(1))
+            .unwrap()
+            .push(bytes_of(&Burned { amount: 4 }));
+
+        assert_eq!(
+            env.event_names(&contract(1)),
+            vec!["Minted", "Minted", "Burned"]
+        );
+        assert_eq!(env.events(&contract(1)).len(), 3);
+        assert_eq!(env.events_count(&contract(1)), 3);
+        assert_eq!(env.native_events_count(&contract(1)), 1);
+    }
+
+    #[test]
+    fn emitted_event_compares_the_whole_event() {
+        let (env, _) = env_with_events();
+        let c = contract(1);
+
+        assert!(env.emitted_event(&c, Minted { amount: 2 }));
+        assert!(!env.emitted_event(&c, Minted { amount: 3 }));
+        assert!(env.emitted_native_event(&c, Burned { amount: 3 }));
+        assert!(!env.emitted_native_event(&c, Burned { amount: 1 }));
+        assert!(!env.emitted_native_event(&contract(2), Burned { amount: 3 }));
+    }
+
+    #[test]
+    fn emitted_event_with_a_single_event() {
+        let (env, host) = env_with_events();
+        host.events
+            .borrow_mut()
+            .insert(contract(2), vec![bytes_of(&Minted { amount: 1 })]);
+
+        assert!(!env.emitted_event(&contract(2), Minted { amount: 2 }));
+    }
+
+    #[test]
+    fn emitted_and_emitted_native_check_their_own_events_by_name() {
+        let (env, _) = env_with_events();
+        let c = contract(1);
+
+        assert!(env.emitted(&c, "Minted"));
+        assert!(!env.emitted(&c, "Burned"));
+        assert!(env.emitted_native(&c, "Burned"));
+        assert!(!env.emitted_native(&c, "Minted"));
+    }
+
+    #[test]
+    fn each_call_has_only_its_own_events() {
+        let host = Rc::new(FakeHost::default());
+        let env = HostEnv::new(host.clone());
+        let ep = || EntryPointsCaller::new(vec![], |_, _| Ok(Bytes::default()));
+        let c = env.new_contract("C", RuntimeArgs::new(), ep()).unwrap();
+        let call = || {
+            env.call_contract::<()>(c, CallDef::new("run", true, RuntimeArgs::new()))
+                .unwrap()
+        };
+        let emit = |n: u32| {
+            let mut pending = host.pending_events.borrow_mut();
+            pending.push((c, bytes_of(&Minted { amount: n }), false));
+            pending.push((c, bytes_of(&Burned { amount: n }), true));
+        };
+
+        emit(1);
+        call();
+        emit(2);
+        call();
+        let last = env.last_call_result(c);
+        assert_eq!(last.events(), vec![bytes_of(&Minted { amount: 2 })]);
+        assert_eq!(last.native_events(), vec![bytes_of(&Burned { amount: 2 })]);
+
+        call();
+        let last = env.last_call_result(c);
+        assert!(last.events().is_empty());
+        assert!(last.native_events().is_empty());
+    }
+
+    #[test]
+    fn a_registered_contract_skips_its_old_native_events() {
+        let (env, _) = env_with_events();
+        let ep = EntryPointsCaller::new(vec![], |_, _| Ok(Bytes::default()));
+        env.register_contract(contract(1), "C".to_string(), ep);
+
+        env.call_contract::<()>(contract(1), CallDef::new("run", true, RuntimeArgs::new()))
+            .unwrap();
+
+        assert!(env.last_call_result(contract(1)).native_events().is_empty());
+    }
 }

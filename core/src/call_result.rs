@@ -308,3 +308,71 @@ impl ContractCallResult {
         self.call_result.clone()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_context::{account, bytes_of, contract, Burned, Minted};
+
+    fn last_call(result: OdraResult<Bytes>) -> ContractCallResult {
+        let c = contract(1);
+        let events = BTreeMap::from([(c, vec![bytes_of(&Minted { amount: 1 })])]);
+        let native_events = BTreeMap::from([(c, vec![bytes_of(&Burned { amount: 3 })])]);
+        CallResult::new(c, account(2), 5, result, events, native_events).contract_last_call(c)
+    }
+
+    #[test]
+    fn events_and_native_events_are_kept_apart() {
+        let last = last_call(Ok(Bytes::from(vec![7])));
+
+        assert_eq!(last.event_names(), vec!["Minted"]);
+        assert_eq!(last.native_event_names(), vec!["Burned"]);
+        assert_eq!(last.events(), vec![bytes_of(&Minted { amount: 1 })]);
+        assert_eq!(last.native_events(), vec![bytes_of(&Burned { amount: 3 })]);
+        assert!(last.emitted("Minted"));
+        assert!(!last.emitted("Burned"));
+        assert!(last.emitted_native("Burned"));
+        assert!(!last.emitted_native("Minted"));
+        assert!(last.emitted_event(Minted { amount: 1 }));
+        assert!(!last.emitted_event(Burned { amount: 3 }));
+        assert!(last.emitted_native_event(Burned { amount: 3 }));
+        assert!(!last.emitted_native_event(Minted { amount: 1 }));
+    }
+
+    #[test]
+    fn a_contract_without_events_has_none() {
+        let last = last_call(Ok(Bytes::new()))
+            .raw_call_result()
+            .contract_last_call(contract(2));
+
+        assert!(last.events().is_empty());
+        assert!(last.native_event_names().is_empty());
+        assert_eq!(last.callee_contract_address(), contract(1));
+        assert_eq!(last.contract_address(), contract(2));
+    }
+
+    #[test]
+    fn the_result_of_the_call() {
+        let last = last_call(Ok(Bytes::from(vec![7])));
+        assert_eq!(last.callee_contract_bytes(), Bytes::from(vec![7]));
+        assert_eq!(last.callee_contract_result(), Ok(Bytes::from(vec![7])));
+        assert_eq!(last.callee_contract_caller(), account(2));
+        assert_eq!(last.callee_contract_gas_used(), 5);
+
+        let error: OdraError = ExecutionError::UnwrapError.into();
+        let last = last_call(Err(error.clone()));
+        assert_eq!(last.callee_contract_error(), error);
+    }
+
+    #[test]
+    #[should_panic(expected = "Last call result is not an error")]
+    fn the_error_of_a_successful_call_panics() {
+        last_call(Ok(Bytes::new())).callee_contract_error();
+    }
+
+    #[test]
+    #[should_panic(expected = "Last call result is an error")]
+    fn the_bytes_of_a_failed_call_panic() {
+        last_call(Err(ExecutionError::UnwrapError.into())).callee_contract_bytes();
+    }
+}

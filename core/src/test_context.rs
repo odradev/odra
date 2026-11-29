@@ -452,3 +452,20 @@ impl crate::host::HostContext for FakeHost {
         unimplemented!()
     }
 }
+
+/// An event of the fake contracts.
+#[derive(Debug, casper_event_standard::Event, PartialEq)]
+pub(crate) struct Minted {
+    pub amount: u32
+}
+
+/// Another event, with the same fields as [Minted].
+#[derive(Debug, casper_event_standard::Event, PartialEq)]
+pub(crate) struct Burned {
+    pub amount: u32
+}
+
+/// The bytes of an event.
+pub(crate) fn bytes_of<T: casper_types::bytesrepr::ToBytes>(event: &T) -> Bytes {
+    Bytes::from(event.to_bytes().unwrap())
+}

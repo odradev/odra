@@ -185,4 +185,29 @@ mod tests {
         assert_eq!(event_absolute_position(10, -2), Some(8));
         assert_eq!(event_absolute_position(10, -10), Some(0));
     }
+
+    use super::*;
+    #[test]
+    fn extract_event_name_strips_the_prefix() {
+        let bytes = String::from("event_Minted").to_bytes().unwrap();
+        assert_eq!(extract_event_name(&bytes), Ok(String::from("Minted")));
+
+        let bytes = String::from("Minted").to_bytes().unwrap();
+        assert_eq!(
+            extract_event_name(&bytes),
+            Err(EventError::UnexpectedType(String::from("Minted")))
+        );
+    }
+
+    #[test]
+    fn hex_to_slice_writes_both_nibbles() {
+        let mut dst = [0u8; 4];
+        hex_to_slice(&[0xab, 0x01], &mut dst);
+        assert_eq!(&dst, b"ab01");
+    }
+
+    #[test]
+    fn storage_key_preimage_is_the_index_then_the_mapping_data() {
+        assert_eq!(storage_key_preimage(&[1, 2], &[9]), vec![0, 0, 0, 0x12, 9]);
+    }
 }
