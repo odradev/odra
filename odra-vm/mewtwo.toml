@@ -436,3 +436,221 @@ name = "vm_sign_with_other_key"
 file = "src/vm/odra_vm.rs"
 pattern = "            self.state.borrow().secret_key(address),"
 change = "            self.state.borrow().secret_key(&self.get_account(0)),"
+
+[[mutations]]
+name = "state_caller_is_callee"
+file = "src/vm/odra_vm_state.rs"
+pattern = "*self.callstack.previous().address()"
+change = "*self.callstack.current().address()"
+
+[[mutations]]
+name = "state_snapshot_restore_skips_block_time"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.block_time = snapshot.block_time;
+"""
+change = ""
+
+[[mutations]]
+name = "state_snapshot_restore_skips_delegations"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.delegations = snapshot.delegations;
+"""
+change = ""
+
+[[mutations]]
+name = "state_snapshot_restore_skips_counter"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.contract_counter = snapshot.contract_counter;
+"""
+change = ""
+
+[[mutations]]
+name = "state_snapshot_restore_skips_awaiting"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.awaiting_transfers = snapshot.awaiting_transfers;
+"""
+change = ""
+
+[[mutations]]
+name = "state_snapshot_restore_keeps_error"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.awaiting_transfers = snapshot.awaiting_transfers;
+        self.error = None;"""
+change = "        self.awaiting_transfers = snapshot.awaiting_transfers;"
+
+[[mutations]]
+name = "state_snapshot_restore_skips_removed_validators"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.removed_validators = snapshot.removed_validators;
+"""
+change = ""
+
+[[mutations]]
+name = "state_set_caller_pushes"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn set_caller(&mut self, address: Address) {
+        self.pop_callstack_element();"""
+change = "    pub fn set_caller(&mut self, address: Address) {"
+
+[[mutations]]
+name = "state_delegated_removed_validator_counts"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn delegated_amount(&self, validator: PublicKey, delegator: Address) -> U512 {
+        if self.removed_validators.contains(&validator) {"""
+change = """
+    pub fn delegated_amount(&self, validator: PublicKey, delegator: Address) -> U512 {
+        if false {"""
+skip = "equivalent: remove_validator undelegates every delegation in full, which drops the entry (0 is below the minimum), and delegate panics on a removed validator, so a removed validator has no delegation to report"
+
+[[mutations]]
+name = "state_remove_validator_keeps_delegations"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        for (delegator, amount) in delegations_to_remove {
+            self.undelegate(validator.clone(), delegator, amount);
+        }"""
+change = ""
+
+[[mutations]]
+name = "state_remove_validator_not_disabled"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.removed_validators.push(validator.clone());
+"""
+change = ""
+
+[[mutations]]
+name = "state_delegate_to_removed_allowed"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn delegate(&mut self, validator: PublicKey, delegator: Address, amount: U512) {
+        if self.removed_validators.contains(&validator) {"""
+change = """
+    pub fn delegate(&mut self, validator: PublicKey, delegator: Address, amount: U512) {
+        if false {"""
+
+[[mutations]]
+name = "state_delegate_overwrites"
+file = "src/vm/odra_vm_state.rs"
+pattern = "validators_delegations.insert(delegator, delegation + amount);"
+change = "validators_delegations.insert(delegator, amount);"
+
+[[mutations]]
+name = "state_delegate_no_stake"
+file = "src/vm/odra_vm_state.rs"
+pattern = "validator_info.set_staked_amount(validator_info.staked_amount + amount);"
+change = "validator_info.set_staked_amount(validator_info.staked_amount);"
+
+[[mutations]]
+name = "state_delegate_no_transfer"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.transfer(&delegator, &validator_account, &amount)
+            .unwrap();"""
+change = "        let _ = validator_account;"
+
+[[mutations]]
+name = "state_undelegate_unlock_now"
+file = "src/vm/odra_vm_state.rs"
+pattern = "let transfer_unlock = self.block_time + self.unbonding_period();"
+change = "let transfer_unlock = self.block_time;"
+
+[[mutations]]
+name = "state_undelegate_no_stake_change"
+file = "src/vm/odra_vm_state.rs"
+pattern = "validator_info.set_staked_amount(validator_info.staked_amount.checked_sub(amount).unwrap());"
+change = "validator_info.set_staked_amount(validator_info.staked_amount);"
+
+[[mutations]]
+name = "state_undelegate_min_inclusive"
+file = "src/vm/odra_vm_state.rs"
+pattern = "if new_delegation < validator_info.minimum_delegation_amount.into() {"
+change = "if new_delegation <= validator_info.minimum_delegation_amount.into() {"
+
+[[mutations]]
+name = "state_undelegate_below_min_keeps_rest"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+            validators_delegations.remove(&delegator);
+"""
+change = ""
+
+[[mutations]]
+name = "state_auctions_off_by_one"
+file = "src/vm/odra_vm_state.rs"
+pattern = "for _ in 0..num_auctions {"
+change = "for _ in 0..=num_auctions {"
+
+[[mutations]]
+name = "state_auction_reward_whole_to_each"
+file = "src/vm/odra_vm_state.rs"
+pattern = "(validator_info.staked_amount * auction_total_reward) / total_staked;"
+change = "auction_total_reward.into();"
+
+[[mutations]]
+name = "state_auction_delegators_no_reward"
+file = "src/vm/odra_vm_state.rs"
+pattern = "*delegator_amount += delegator_reward;"
+change = "let _ = delegator_reward;"
+
+[[mutations]]
+name = "state_auction_validator_no_reward"
+file = "src/vm/odra_vm_state.rs"
+pattern = "validator_info.staked_amount += validator_reward;"
+change = "let _ = validator_reward;"
+
+[[mutations]]
+name = "state_auction_no_time"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        // Update the block time
+        self.block_time += milliseconds;"""
+change = ""
+
+[[mutations]]
+name = "state_awaiting_unlock_strict"
+file = "src/vm/odra_vm_state.rs"
+pattern = "if self.block_time >= transfer.transfer_unlock {"
+change = "if self.block_time > transfer.transfer_unlock {"
+
+[[mutations]]
+name = "state_awaiting_never_removed"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.awaiting_transfers
+            .retain(|transfer| self.block_time < transfer.transfer_unlock);"""
+change = ""
+
+[[mutations]]
+name = "state_clear_callstack_empties"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+            if new_element.is_none() {
+                self.callstack.push(element.unwrap());
+                return;
+            }"""
+change = """
+            if new_element.is_none() {
+                return;
+            }"""
+
+[[mutations]]
+name = "state_validators_first_five"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let validators = key_pairs
+            .iter()
+            .clone()
+            .rev()"""
+change = """
+        let validators = key_pairs
+            .iter()
+            .clone()"""

@@ -703,4 +703,221 @@ mod tests {
         );
         assert_eq!(state.get_native_events_count(&contract), Ok(1));
     }
+
+    fn first_validator(state: &OdraVmState) -> PublicKey {
+        state.validators.keys().next().unwrap().clone()
+    }
+
+    fn min_delegation() -> U512 {
+        U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT)
+    }
+
+    #[test]
+    fn the_caller_is_the_frame_below_the_callee() {
+        let mut state = OdraVmState::default();
+        let account = state.accounts[0];
+        let contract = utils::contract_address_from_u32(1);
+        state.push_callstack_element(CallstackElement::new_account(contract));
+        assert_eq!(state.callee(), contract);
+        assert_eq!(state.caller(), account);
+        assert_eq!(state.call_stack(), vec![account, contract]);
+    }
+
+    #[test]
+    fn setting_the_caller_replaces_the_account() {
+        let mut state = OdraVmState::default();
+        let other = state.accounts[3];
+        state.set_caller(other);
+        assert_eq!(state.call_stack(), vec![other]);
+    }
+
+    #[test]
+    fn clearing_the_callstack_keeps_the_account() {
+        let mut state = OdraVmState::default();
+        let account = state.accounts[0];
+        for i in 1..=3 {
+            let contract = utils::contract_address_from_u32(i);
+            state.push_callstack_element(CallstackElement::new_account(contract));
+        }
+        state.clear_callstack();
+        assert_eq!(state.call_stack(), vec![account]);
+    }
+
+    #[test]
+    fn the_validators_are_the_last_five_accounts() {
+        let state = OdraVmState::default();
+        let mut validator_accounts: Vec<Address> =
+            state.validator_account.values().copied().collect();
+        validator_accounts.sort();
+        assert_eq!(validator_accounts, state.accounts[15..].to_vec());
+        for (key, account) in &state.validator_account {
+            assert!(state.validators.contains_key(key));
+            assert_eq!(&state.public_key(account), key);
+        }
+    }
+
+    #[test]
+    fn delegating_moves_tokens_to_the_validator_and_adds_up() {
+        let mut state = OdraVmState::default();
+        let validator = first_validator(&state);
+        let delegator = state.accounts[0];
+        let validator_account = state.validator_account[&validator];
+        let balance = state.balance_of(&delegator);
+        let validator_balance = state.balance_of(&validator_account);
+        let stake = state.validators[&validator].staked_amount;
+
+        state.delegate(validator.clone(), delegator, min_delegation());
+        state.delegate(validator.clone(), delegator, min_delegation());
+
+        let twice = min_delegation() * 2;
+        assert_eq!(state.delegated_amount(validator.clone(), delegator), twice);
+        assert_eq!(state.validators[&validator].staked_amount, stake + twice);
+        assert_eq!(state.balance_of(&delegator), balance - twice);
+        assert_eq!(
+            state.balance_of(&validator_account),
+            validator_balance + twice
+        );
+    }
+
+    #[test]
+    fn undelegated_tokens_come_back_after_the_unbonding_period() {
+        // given a delegation of twice the minimum, half of it undelegated
+        let mut state = OdraVmState::default();
+        let validator = first_validator(&state);
+        let delegator = state.accounts[0];
+        let balance = state.balance_of(&delegator);
+        let stake = state.validators[&validator].staked_amount;
+        state.delegate(validator.clone(), delegator, min_delegation() * 2);
+        state.undelegate(validator.clone(), delegator, min_delegation());
+
+        // then the rest stays delegated and staked
+        assert_eq!(
+            state.delegated_amount(validator.clone(), delegator),
+            min_delegation()
+        );
+        assert_eq!(
+            state.validators[&validator].staked_amount,
+            stake + min_delegation()
+        );
+
+        // and the tokens wait for the unbonding period, to the millisecond
+        let period = state.unbonding_period();
+        state.advance_with_auctions(period - 1);
+        assert_eq!(state.block_time(), period - 1);
+        assert_eq!(state.balance_of(&delegator), balance - min_delegation() * 2);
+        state.advance_with_auctions(1);
+        assert_eq!(state.balance_of(&delegator), balance - min_delegation());
+        assert!(state.awaiting_transfers.is_empty());
+
+        // and they come back once
+        state.advance_with_auctions(period);
+        assert_eq!(state.balance_of(&delegator), balance - min_delegation());
+    }
+
+    #[test]
+    fn undelegating_below_the_minimum_undelegates_everything() {
+        let mut state = OdraVmState::default();
+        let validator = first_validator(&state);
+        let delegator = state.accounts[0];
+        let balance = state.balance_of(&delegator);
+        let ten = U512::from(10);
+        state.delegate(validator.clone(), delegator, min_delegation() + ten);
+        state.undelegate(validator.clone(), delegator, ten * 2);
+
+        assert_eq!(
+            state.delegated_amount(validator.clone(), delegator),
+            U512::zero()
+        );
+        let amounts: Vec<U512> = state.awaiting_transfers.iter().map(|t| t.amount).collect();
+        assert_eq!(amounts, vec![ten * 2, min_delegation() - ten]);
+        state.advance_with_auctions(state.unbonding_period());
+        assert_eq!(state.balance_of(&delegator), balance);
+    }
+
+    #[test]
+    fn a_removed_validator_returns_its_delegations_and_takes_no_more() {
+        let mut state = OdraVmState::default();
+        let validator = first_validator(&state);
+        let delegator = state.accounts[0];
+        let balance = state.balance_of(&delegator);
+        state.delegate(validator.clone(), delegator, min_delegation() * 2);
+
+        state.remove_validator(validator.clone());
+
+        assert_eq!(
+            state.delegated_amount(validator.clone(), delegator),
+            U512::zero()
+        );
+        state.advance_with_auctions(state.unbonding_period());
+        assert_eq!(state.balance_of(&delegator), balance);
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            state.delegate(validator.clone(), delegator, min_delegation())
+        }));
+        assert!(again.is_err());
+    }
+
+    #[test]
+    fn an_auction_rewards_the_validator_and_its_delegators_in_proportion() {
+        // given one delegation
+        let mut state = OdraVmState::default();
+        let validator = first_validator(&state);
+        let delegator = state.accounts[0];
+        state.delegate(validator.clone(), delegator, min_delegation());
+        let stake = state.validators[&validator].staked_amount;
+        let total: U512 = state
+            .validators
+            .values()
+            .fold(U512::zero(), |acc, info| acc + info.staked_amount);
+        let delay = state.auction_delay();
+
+        // when less than an auction delay passes, nothing is paid
+        state.advance_with_auctions(delay - 1);
+        assert_eq!(
+            state.delegated_amount(validator.clone(), delegator),
+            min_delegation()
+        );
+
+        // when one more millisecond completes it, one auction pays
+        let mut fresh = OdraVmState::default();
+        fresh.delegate(validator.clone(), delegator, min_delegation());
+        fresh.advance_with_auctions(delay);
+        let reward = stake * U512::from(DEFAULT_REWARD_AMOUNT) / total;
+        let delegator_reward = min_delegation() * reward / stake;
+        assert_eq!(fresh.block_time(), delay);
+        assert_eq!(fresh.validators[&validator].staked_amount, stake + reward);
+        assert_eq!(
+            fresh.delegated_amount(validator.clone(), delegator),
+            min_delegation() + delegator_reward
+        );
+    }
+
+    #[test]
+    fn restoring_a_snapshot_brings_back_everything_a_call_can_change() {
+        let mut state = OdraVmState::default();
+        let validator = first_validator(&state);
+        let other = state.validators.keys().nth(1).unwrap().clone();
+        let delegator = state.accounts[0];
+        let snapshot = state.snapshot();
+        let first_address = utils::contract_address_from_u32(1);
+
+        state.advance_block_time_by(5);
+        state.delegate(validator.clone(), delegator, min_delegation() * 2);
+        state.undelegate(validator.clone(), delegator, min_delegation());
+        state.remove_validator(other.clone());
+        state.next_contract_address();
+        state.set_error(OdraError::user(1, "boom"));
+
+        state.restore(&snapshot);
+
+        assert_eq!(state.block_time(), 0);
+        assert_eq!(
+            state.delegated_amount(validator.clone(), delegator),
+            U512::zero()
+        );
+        assert!(state.delegations.is_empty());
+        assert!(state.awaiting_transfers.is_empty());
+        assert!(state.removed_validators.is_empty());
+        assert_eq!(state.error(), None);
+        assert_eq!(state.next_contract_address(), first_address);
+    }
 }
