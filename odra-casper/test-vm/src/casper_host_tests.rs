@@ -5,7 +5,7 @@ use super::*;
 use odra_core::casper_types::bytesrepr::FromBytes;
 use odra_core::casper_types::contracts::ContractPackageHash;
 use odra_core::casper_types::crypto;
-use odra_core::casper_types::Digest;
+use odra_core::casper_types::{CLValue, Digest};
 use odra_core::entry_point_callback::EntryPoint;
 use odra_core::{DeployReport, ExecutionEnv};
 
@@ -522,4 +522,125 @@ fn an_error_of_an_earlier_call_does_not_leak_into_a_later_panic() {
         EntryPointsCaller::new(entry_points(), dispatch)
     );
     assert_eq!(result, Err(OdraError::VmError(VmError::Panic)));
+}
+
+fn offchain_env() -> Rc<RefCell<CasperOffchainContractEnv>> {
+    CasperOffchainContractEnv::new(
+        CasperVm::new(),
+        Default::default(),
+        Default::default(),
+        Default::default()
+    )
+}
+
+type Refusal = Box<dyn FnOnce(&CasperOffchainContractEnv)>;
+
+fn refusal(f: impl FnOnce(&CasperOffchainContractEnv)) -> String {
+    let env = offchain_env();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&env.borrow())));
+    let payload = result.expect_err("an offchain write must panic");
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default()
+}
+
+#[test]
+fn an_offchain_function_cannot_change_anything() {
+    use odra_core::ContractContext;
+    let value = || CLValue::from_t(1u32).unwrap();
+    let validator = || host().get_validator(0);
+    let to = Address::Contract(ContractPackageHash::new([1; 32]));
+    let cases: Vec<(&str, Refusal)> = vec![
+        (
+            "write the state",
+            Box::new(|e| e.set_value(b"k", Bytes::new()))
+        ),
+        (
+            "write a named key",
+            Box::new(move |e| e.set_named_value("n", value()))
+        ),
+        (
+            "write a dictionary",
+            Box::new(move |e| e.set_dictionary_value("d", b"k", value()))
+        ),
+        (
+            "remove a dictionary",
+            Box::new(|e| e.remove_dictionary("d"))
+        ),
+        ("create a dictionary", Box::new(|e| e.init_dictionary("d"))),
+        ("emit an event", Box::new(|e| e.emit_event(&Bytes::new()))),
+        (
+            "emit a native event",
+            Box::new(|e| e.emit_native_event(&Bytes::new()))
+        ),
+        (
+            "transfer tokens",
+            Box::new(move |e| e.transfer_tokens(&to, &U512::one()))
+        ),
+        (
+            "cannot delegate",
+            Box::new(move |e| e.delegate(validator(), U512::one()))
+        ),
+        (
+            "cannot undelegate",
+            Box::new(move |e| e.undelegate(validator(), U512::one()))
+        ),
+        (
+            "no transaction to seed it",
+            Box::new(|e| {
+                e.pseudorandom_bytes();
+            })
+        ),
+    ];
+    for (expected, case) in cases {
+        let message = refusal(case);
+        assert!(
+            message.contains(expected),
+            "{message:?} should say {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn an_offchain_function_sees_no_validator_info() {
+    use odra_core::ContractContext;
+    let env = offchain_env();
+    let validator = host().get_validator(0);
+    assert!(env.borrow().get_validator_info(validator).is_none());
+}
+
+#[test]
+fn an_offchain_revert_names_the_error_and_the_entry_point() {
+    use odra_core::ContractContext;
+    let callstack: Rc<RefCell<Callstack>> = Default::default();
+    let error: Rc<RefCell<Option<OdraError>>> = Default::default();
+    let env = CasperOffchainContractEnv::new(
+        CasperVm::new(),
+        callstack.clone(),
+        Default::default(),
+        error.clone()
+    );
+    callstack
+        .borrow_mut()
+        .push(CallstackElement::new_contract_call(
+            "Fake".to_string(),
+            FAKE,
+            CallDef::new("spend", false, RuntimeArgs::new())
+        ));
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        env.borrow()
+            .revert(OdraError::ExecutionError(ExecutionError::NonPayable))
+    }));
+
+    let payload = result.unwrap_err();
+    let message = payload.downcast_ref::<String>().unwrap();
+    assert!(message.contains("NonPayable"), "{message}");
+    assert!(message.ends_with("::spend"), "{message}");
+    assert_eq!(
+        *error.borrow(),
+        Some(OdraError::ExecutionError(ExecutionError::NonPayable))
+    );
 }

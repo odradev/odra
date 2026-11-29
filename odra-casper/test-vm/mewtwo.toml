@@ -1388,6 +1388,100 @@ pattern = "            CallstackElement::Account(_) => None,"
 change = "            CallstackElement::Account(_) => Some(Bytes::new()),"
 skip = "not reachable: call_offchain pushes the contract frame on top of the account frame before the function runs, and a nested call pushes its own, so the current frame is never an account while arguments are read"
 
+[[mutations]]
+name = "off_set_named_value_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn set_named_value(&self, _name: &str, _value: CLValue) {
+        Self::cannot_write("write a named key")"""
+change = "    fn set_named_value(&self, _name: &str, _value: CLValue) {"
+
+[[mutations]]
+name = "off_set_dictionary_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn set_dictionary_value(&self, _dictionary_name: &str, _key: &[u8], _value: CLValue) {
+        Self::cannot_write("write a dictionary")"""
+change = "    fn set_dictionary_value(&self, _dictionary_name: &str, _key: &[u8], _value: CLValue) {"
+
+[[mutations]]
+name = "off_remove_dictionary_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn remove_dictionary(&self, _dictionary_name: &str) {
+        Self::cannot_write("remove a dictionary")"""
+change = "    fn remove_dictionary(&self, _dictionary_name: &str) {"
+
+[[mutations]]
+name = "off_init_dictionary_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn init_dictionary(&self, _dictionary_name: &str) {
+        Self::cannot_write("create a dictionary")"""
+change = "    fn init_dictionary(&self, _dictionary_name: &str) {"
+
+[[mutations]]
+name = "off_emit_event_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn emit_event(&self, _event: &Bytes) {
+        Self::cannot_write("emit an event")"""
+change = "    fn emit_event(&self, _event: &Bytes) {"
+
+[[mutations]]
+name = "off_emit_native_event_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn emit_native_event(&self, _event: &Bytes) {
+        Self::cannot_write("emit a native event")"""
+change = "    fn emit_native_event(&self, _event: &Bytes) {"
+
+[[mutations]]
+name = "off_transfer_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn transfer_tokens(&self, _to: &Address, _amount: &U512) {
+        Self::cannot_write("transfer tokens")"""
+change = "    fn transfer_tokens(&self, _to: &Address, _amount: &U512) {"
+
+[[mutations]]
+name = "off_delegate_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn delegate(&self, _validator: PublicKey, _amount: U512) {
+        Self::cannot_write("delegate")"""
+change = "    fn delegate(&self, _validator: PublicKey, _amount: U512) {"
+
+[[mutations]]
+name = "off_undelegate_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn undelegate(&self, _validator: PublicKey, _amount: U512) {
+        Self::cannot_write("undelegate")"""
+change = "    fn undelegate(&self, _validator: PublicKey, _amount: U512) {"
+
+[[mutations]]
+name = "off_validator_info_some"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn get_validator_info(&self, _validator: PublicKey) -> Option<ValidatorInfo> {
+        None"""
+change = """
+    fn get_validator_info(&self, _validator: PublicKey) -> Option<ValidatorInfo> {
+        Some(ValidatorInfo::new(U512::zero(), 0))"""
+
+[[mutations]]
+name = "off_pseudorandom_zero"
+file = "src/offchain_contract_env.rs"
+pattern = '        panic!("pseudorandom_bytes is not available to an offchain function: there is no transaction to seed it")'
+change = "        [0u8; 32]"
+
+[[mutations]]
+name = "off_revert_message_dropped_error"
+file = "src/offchain_contract_env.rs"
+pattern = '        panic!("Revert: {:?} - {}", error, revert_msg);'
+change = '        panic!("Revert: {}", revert_msg);'
+
 [[multi-mutations]]
 name = "host_offchain_error_stale"
 mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]
