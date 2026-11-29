@@ -1348,3 +1348,126 @@ name = "uint_to_u512_big_endian"
 file = "src/uints.rs"
 pattern = "U512::from_little_endian(&bytes)"
 change = "U512::from_big_endian(&bytes)"
+
+[[mutations]]
+name = "conc_workers_ignore_limit"
+file = "src/host/concurrently.rs"
+pattern = "let workers = items.len().min(max_threads.max(1));"
+change = "let workers = items.len().max(max_threads.max(1));"
+
+[[mutations]]
+name = "conc_zero_threads_kept"
+file = "src/host/concurrently.rs"
+pattern = "let workers = items.len().min(max_threads.max(1));"
+change = "let workers = items.len().min(max_threads);"
+
+[[mutations]]
+name = "conc_blank_env_is_error"
+file = "src/host/concurrently.rs"
+pattern = "Some(value) if value.trim().is_empty() => MAX_CONCURRENT_THREADS,"
+change = "Some(value) if value.is_empty() => MAX_CONCURRENT_THREADS,"
+
+[[mutations]]
+name = "conc_results_out_of_order"
+file = "src/host/concurrently.rs"
+pattern = '*results[index].lock().expect("result slot poisoned") = Some(result);'
+change = '*results[items.len() - 1 - index].lock().expect("result slot poisoned") = Some(result);'
+
+[[mutations]]
+name = "hook_reporter_result_ignored"
+file = "src/host/revert_hook.rs"
+pattern = "Some(report) if report(panic_info) => {}"
+change = "Some(report) => { let _ = report(panic_info); }"
+
+[[mutations]]
+name = "uor_option_with_ignores_error"
+file = "src/unwrap_or_revert.rs"
+pattern = "self.unwrap_or_else(|| rev.revert(err))"
+change = "self.unwrap_or_else(|| { let _ = err; rev.revert(ExecutionError::UnwrapError) })"
+
+[[mutations]]
+name = "uor_result_with_ignores_error"
+file = "src/unwrap_or_revert.rs"
+pattern = "self.unwrap_or_else(|_| rev.revert(err))"
+change = "self.unwrap_or_else(|e| { let _ = err; rev.revert(e) })"
+
+[[mutations]]
+name = "uor_option_other_error"
+file = "src/unwrap_or_revert.rs"
+pattern = "self.unwrap_or_else(|| rev.revert(ExecutionError::UnwrapError))"
+change = "self.unwrap_or_else(|| rev.revert(ExecutionError::UnexpectedError))"
+
+[[mutations]]
+name = "crypto_keys_from_shifted_seed"
+file = "src/crypto.rs"
+pattern = "let secret_key = SecretKey::ed25519_from_bytes([i; 32])"
+change = "let secret_key = SecretKey::ed25519_from_bytes([i.wrapping_add(1); 32])"
+
+[[mutations]]
+name = "ctx_default_call_stack_reversed"
+file = "src/contract_context.rs"
+pattern = "vec![self.caller(), self.self_address()]"
+change = "vec![self.self_address(), self.caller()]"
+skip = "not reachable in this repo: every ContractContext (odra-vm, wasm-env, livenet-env, the test-vm offchain env, test_context) overrides call_stack, and a mockall mock replaces the default too; only an outside backend gets the default"
+
+[[mutations]]
+name = "validator_set_staked_noop"
+file = "src/validator.rs"
+pattern = "self.staked_amount = staked_amount;"
+change = "let _ = staked_amount;"
+
+[[mutations]]
+name = "cdef_blueprint_no_entrypoints"
+file = "src/contract_def.rs"
+pattern = "entrypoints: T::entrypoints()"
+change = "entrypoints: Vec::new()"
+
+[[mutations]]
+name = "cdef_into_event_args_optional"
+file = "src/contract_def.rs"
+pattern = """
+                is_required: true
+            })
+            .collect::<Vec<_>>();
+        Event { name, args }"""
+change = """
+                is_required: false
+            })
+            .collect::<Vec<_>>();
+        Event { name, args }"""
+
+[[mutations]]
+name = "gas_call_shows_no_entry_point"
+file = "src/gas_report.rs"
+pattern = "call_def.entry_point(),"
+change = '{ let _ = call_def; "" },'
+
+[[mutations]]
+name = "sub_module_mut_skips_init"
+file = "src/module.rs"
+pattern = "if self.module.get().is_none() {"
+change = "if false {"
+
+[[mutations]]
+name = "ext_ref_mut_skips_init"
+file = "src/external.rs"
+pattern = "if self.contract_ref.get().is_none() {"
+change = "if false {"
+
+[[mutations]]
+name = "nk_base64_key_raw"
+file = "src/named_keys.rs"
+pattern = "BASE64_STANDARD.encode(preimage)"
+change = "{ let _ = BASE64_STANDARD; String::from_utf8_lossy(&preimage).into_owned() }"
+
+[[mutations]]
+name = "nk_compound_get_default"
+file = "src/named_keys.rs"
+pattern = "env.get_dictionary_value($dict, &key).unwrap_or_default()"
+change = "{ let _ = key; <$value_type>::default() }"
+
+[[mutations]]
+name = "nk_single_value_missing_none"
+file = "src/named_keys.rs"
+pattern = ".unwrap_or_revert_with(self, $err)"
+change = ".unwrap_or_default()"

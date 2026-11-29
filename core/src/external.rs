@@ -153,4 +153,15 @@ mod tests {
         let external = External::<Ref>::instance(env, 1);
         let _ = external.address();
     }
+
+    #[test]
+    fn the_first_access_can_be_mutable() {
+        let (env, _) = memory_env();
+        let mut external = External::<Ref>::instance(env, 1);
+        external.set(contract(4));
+
+        let contract_ref: &mut Ref = &mut external;
+
+        assert_eq!(*contract_ref.address(), contract(4));
+    }
 }

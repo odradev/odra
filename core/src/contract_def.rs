@@ -494,4 +494,47 @@ mod tests {
         assert!(cl_type_has_any(&CLType::Tuple3([any(), u8(), u8()])));
         assert!(cl_type_has_any(&CLType::Tuple3([u8(), any(), u8()])));
     }
+
+    struct Good;
+
+    impl HasIdent for Good {
+        fn ident() -> String {
+            String::from("Good")
+        }
+    }
+
+    impl HasEvents for Good {
+        fn events() -> Vec<Event> {
+            vec![event(vec![arg("a", CLType::U8)])]
+        }
+    }
+
+    impl HasEntrypoints for Good {
+        fn entrypoints() -> Vec<Entrypoint> {
+            vec![Entrypoint {
+                name: String::from("run"),
+                args: vec![],
+                is_mutable: true,
+                return_ty: CLType::Unit,
+                ty: EntrypointType::Public,
+                attributes: vec![]
+            }]
+        }
+    }
+
+    #[test]
+    fn a_blueprint_has_the_name_events_and_entry_points_of_the_contract() {
+        let blueprint = ContractBlueprint::new::<Good>();
+        assert_eq!(blueprint.name, "Good");
+        assert_eq!(blueprint.events.len(), 1);
+        assert_eq!(blueprint.entrypoints.len(), 1);
+        assert_eq!(blueprint.entrypoints[0].name, "run");
+    }
+
+    #[test]
+    fn into_event_describes_the_event_and_its_required_fields() {
+        let event = crate::test_context::Minted::into_event();
+        assert_eq!(event.name, "Minted");
+        assert_eq!(event.args, vec![arg("amount", CLType::U32)]);
+    }
 }

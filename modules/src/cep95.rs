@@ -1240,4 +1240,25 @@ mod tests {
         );
         assert!(env.emitted(&cep95, "MetadataUpdate"));
     }
+
+    /// Reads the name storage of CEP-95 without ever setting it.
+    #[odra::module]
+    struct UnsetName {
+        name: SubModule<Cep95Name>
+    }
+
+    #[odra::module]
+    impl UnsetName {
+        pub fn name(&self) -> String {
+            self.name.get()
+        }
+    }
+
+    /// `single_value_storage!` with an error reverts with it when the value was never set.
+    #[test]
+    fn an_unset_name_reverts_with_value_not_set() {
+        let env = odra_test::env();
+        let contract = UnsetName::deploy(&env, NoArgs);
+        assert_eq!(contract.try_name(), Err(Error::ValueNotSet.into()));
+    }
 }

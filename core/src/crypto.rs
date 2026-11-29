@@ -34,3 +34,22 @@ pub fn generate_key_pairs(amount: u8) -> BTreeMap<Address, (SecretKey, PublicKey
     }
     accounts
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The keys are ed25519 keys made of the repeated bytes 0, 1, ...: the test accounts of
+    /// every host backend depend on them.
+    #[test]
+    fn key_pairs_come_from_repeated_bytes() {
+        let accounts = generate_key_pairs(2);
+
+        assert_eq!(accounts.len(), 2);
+        for i in 0..2u8 {
+            let public_key = PublicKey::from(&SecretKey::ed25519_from_bytes([i; 32]).unwrap());
+            let address: Address = AccountHash::from(&public_key).into();
+            assert_eq!(accounts.get(&address).unwrap().1, public_key);
+        }
+    }
+}

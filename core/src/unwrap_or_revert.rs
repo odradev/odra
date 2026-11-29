@@ -32,3 +32,43 @@ impl<T> UnwrapOrRevert<T> for Option<T> {
         self.unwrap_or_else(|| rev.revert(ExecutionError::UnwrapError))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_context::memory_env;
+
+    #[test]
+    #[should_panic(expected = "ZeroAddress")]
+    fn an_error_reverts_with_the_error_given() {
+        let (env, _) = memory_env();
+        let result: Result<u32, ExecutionError> = Err(ExecutionError::UnwrapError);
+        result.unwrap_or_revert_with(&env, ExecutionError::ZeroAddress);
+    }
+
+    #[test]
+    #[should_panic(expected = "MissingArg")]
+    fn an_error_reverts_with_itself() {
+        let (env, _) = memory_env();
+        let result: Result<u32, ExecutionError> = Err(ExecutionError::MissingArg);
+        result.unwrap_or_revert(&env);
+    }
+
+    #[test]
+    #[should_panic(expected = "UnwrapError")]
+    fn none_reverts_with_unwrap_error() {
+        let (env, _) = memory_env();
+        None::<u32>.unwrap_or_revert(&env);
+    }
+
+    #[test]
+    fn a_value_is_returned() {
+        let (env, _) = memory_env();
+        assert_eq!(Some(1).unwrap_or_revert(&env), 1);
+        assert_eq!(Ok::<u32, ExecutionError>(2).unwrap_or_revert(&env), 2);
+        assert_eq!(
+            Some(3).unwrap_or_revert_with(&env, ExecutionError::ZeroAddress),
+            3
+        );
+    }
+}
