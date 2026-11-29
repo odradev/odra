@@ -210,6 +210,7 @@ mod tests {
         assert_eq!(list.get(1), Some(20));
         assert_eq!(list.get(2), None);
         assert_eq!(list.get_or_default(2), 0);
+        assert_eq!(list.get_or_default(1), 20);
     }
 
     /// Storage layout: the length is field 1 and the values field 0 of the list's own path,

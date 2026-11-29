@@ -281,6 +281,7 @@ mod tests {
         assert_eq!(def.ty, EntrypointType::Public);
         assert_eq!(def.args.len(), 1);
         assert_eq!(def.args[0].name, "x");
+        assert!(def.args[0].is_required);
     }
 
     #[test]

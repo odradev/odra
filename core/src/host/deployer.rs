@@ -637,4 +637,17 @@ mod tests {
         assert!(result.is_err());
         assert!(host.installs.borrow().is_empty());
     }
+
+    #[test]
+    fn load_registers_the_contract_under_its_name() {
+        let (env, host) = fake_env();
+
+        let probe = Probe::load(&env, contract(3));
+
+        assert_eq!(probe.contract_address(), contract(3));
+        assert_eq!(
+            *host.registered.borrow(),
+            vec![(contract(3), String::from("Probe"))]
+        );
+    }
 }

@@ -1591,3 +1591,143 @@ name = "dc_initial_version_one"
 file = "src/host/deployed_contracts.rs"
 pattern = "current_version: 0,"
 change = "current_version: 1,"
+
+[[mutations]]
+name = "list_get_or_default_always_default"
+file = "src/list.rs"
+pattern = "self.get(index).unwrap_or_default()"
+change = "{ let _ = index; T::default() }"
+
+[[mutations]]
+name = "var_get_reads_parent_key"
+file = "src/var.rs"
+pattern = "env.get_value(&env.current_key())"
+change = "{ let _ = env; self.env.get_value(&self.env.current_key()) }"
+
+[[mutations]]
+name = "mapping_set_index_zero"
+file = "src/mapping.rs"
+pattern = "Var::<V>::instance(Rc::new(env), self.index).set(value)"
+change = "Var::<V>::instance(Rc::new(env), 0).set(value)"
+
+[[mutations]]
+name = "host_native_events_dropped"
+file = "src/host.rs"
+pattern = "native_events_map.insert(*contract_address, native_events);"
+change = "{ let _ = native_events; native_events_map.insert(*contract_address, Vec::new()); }"
+
+[[mutations]]
+name = "err_user_message_dropped"
+file = "src/error.rs"
+pattern = "message: msg.to_string()"
+change = "message: { let _ = msg; String::new() }"
+
+[[mutations]]
+name = "cs_addresses_reversed"
+file = "src/callstack.rs"
+pattern = "self.elements.iter().map(|e| *e.address()).collect()"
+change = "self.elements.iter().rev().map(|e| *e.address()).collect()"
+
+[[mutations]]
+name = "cc_name_lost"
+file = "src/contract_container.rs"
+pattern = "contract_name: name.to_string(),"
+change = "contract_name: { let _ = name; String::new() },"
+
+[[mutations]]
+name = "reg_is_registered_every_version"
+file = "src/contract_register.rs"
+pattern = ".any(|(_, contract)| contract.name() == name)"
+change = ".all(|(_, contract)| contract.name() == name)"
+
+[[mutations]]
+name = "ep_converted_args_optional"
+file = "src/entry_point.rs"
+pattern = """
+            ty: p.cl_type().clone(),
+            is_ref: false,
+            is_slice: false,
+            is_required: true"""
+change = """
+            ty: p.cl_type().clone(),
+            is_ref: false,
+            is_slice: false,
+            is_required: false"""
+
+[[mutations]]
+name = "seq_current_value_zero"
+file = "src/sequence.rs"
+pattern = "self.value.get().unwrap_or_default()"
+change = "T::zero()"
+
+[[mutations]]
+name = "fac_new_contract_drops_init_args"
+file = "src/host/factory.rs"
+pattern = "env.new_child_contract(&name, call_def.args().clone(), child)?"
+change = "env.new_child_contract(&name, { let _ = call_def; RuntimeArgs::new() }, child)?"
+
+[[mutations]]
+name = "ev_get_event_out_of_bounds_reads_first"
+file = "src/host/events.rs"
+pattern = """
+        let events_count = self.events_count(&contract_address);
+        let event_absolute_position = crate::utils::event_absolute_position(events_count, index)
+            .ok_or(EventError::IndexOutOfBounds)?;"""
+change = """
+        let events_count = self.events_count(&contract_address);
+        let event_absolute_position = crate::utils::event_absolute_position(events_count, index)
+            .unwrap_or(0);"""
+
+[[mutations]]
+name = "addr_from_bytes_hash_as_account"
+file = "src/address.rs"
+pattern = "Address::Contract(ContractPackageHash::new(raw_contract_package_hash))"
+change = "Address::Account(AccountHash::new(raw_contract_package_hash))"
+
+[[mutations]]
+name = "env_named_value_stored_under_empty_name"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().set_named_value(key, cl_value);"
+change = 'self.backend.borrow().set_named_value({ let _ = key; "" }, cl_value);'
+
+[[mutations]]
+name = "cdef_validate_field_names_unquoted"
+file = "src/contract_def.rs"
+pattern = '.map(|arg| format!("`{}`", arg.name))'
+change = ".map(|arg| arg.name.clone())"
+
+[[mutations]]
+name = "dep_load_skips_register"
+file = "src/host/deployer.rs"
+pattern = "env.register_contract(address, contract_name, caller);"
+change = "let _ = (contract_name, caller);"
+
+[[mutations]]
+name = "arith_sub_reports_add_error"
+file = "src/arithmetic.rs"
+pattern = "true => Err(ArithmeticsError::SubtractingOverflow.into()),"
+change = "true => Err(ArithmeticsError::AdditionOverflow.into()),"
+
+[[mutations]]
+name = "utils_abs_pos_positive_bound"
+file = "src/utils.rs"
+pattern = "if index >= len as i32 {"
+change = "if index > len as i32 {"
+
+[[mutations]]
+name = "cr_emitted_any_name"
+file = "src/call_result.rs"
+pattern = """
+        self.event_names(contract_address)
+            .contains(&event_name.to_string())"""
+change = "        { let _ = event_name; !self.event_names(contract_address).is_empty() }"
+
+[[mutations]]
+name = "gas_wasm_deploy_name_lost"
+file = "src/gas_report.rs"
+pattern = """
+                    "Wasm deploy: {} - {} CSPR",
+                    file_name,"""
+change = """
+                    "Wasm deploy: {} - {} CSPR",
+                    { let _ = file_name; "" },"""
