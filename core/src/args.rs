@@ -339,4 +339,14 @@ mod tests {
             )])
         );
     }
+
+    #[test]
+    fn only_maybe_some_becomes_a_runtime_arg() {
+        let mut args = RuntimeArgs::new();
+        Maybe::Some(5u32).insert_runtime_arg("a", &mut args);
+        Maybe::<u32>::None.insert_runtime_arg("b", &mut args);
+
+        assert_eq!(args.get("a").unwrap().clone().into_t::<u32>().unwrap(), 5);
+        assert!(args.get("b").is_none());
+    }
 }

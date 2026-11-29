@@ -345,4 +345,15 @@ mod tests {
         assert!(lines[2].starts_with("      ↳ arg: \"x\" - "), "{record}");
         assert!(lines[3].starts_with("  ↳ caller: Account("), "{record}");
     }
+
+    #[test]
+    fn pop_takes_the_top_off() {
+        let mut stack = Callstack::default();
+        stack.push(mock_account_element());
+        stack.push(mock_contract_element());
+
+        assert_eq!(stack.pop(), Some(mock_contract_element()));
+        assert_eq!(stack.size(), 1);
+        assert_eq!(stack.current(), &mock_account_element());
+    }
 }

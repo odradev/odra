@@ -552,4 +552,21 @@ mod tests {
 
         assert!(env.last_call_result(contract(1)).native_events().is_empty());
     }
+
+    #[test]
+    fn a_call_while_events_are_not_captured_has_no_events() {
+        let host = Rc::new(FakeHost::default());
+        let env = HostEnv::new(host.clone());
+        let ep = EntryPointsCaller::new(vec![], |_, _| Ok(Bytes::default()));
+        let c = env.new_contract("C", RuntimeArgs::new(), ep).unwrap();
+        env.set_captures_events(false);
+        host.pending_events
+            .borrow_mut()
+            .push((c, bytes_of(&Minted { amount: 1 }), false));
+
+        env.call_contract::<()>(c, CallDef::new("run", true, RuntimeArgs::new()))
+            .unwrap();
+
+        assert!(env.last_call_result(c).events().is_empty());
+    }
 }

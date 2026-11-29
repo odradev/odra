@@ -1731,3 +1731,111 @@ pattern = """
 change = """
                     "Wasm deploy: {} - {} CSPR",
                     { let _ = file_name; "" },"""
+
+[[mutations]]
+name = "host_register_ref_other_name_unknown"
+file = "src/host.rs"
+pattern = "Some(_) => true,"
+change = "Some(_) => false,"
+
+[[mutations]]
+name = "host_children_not_inserted"
+file = "src/host.rs"
+pattern = "contracts.insert(address, contract);"
+change = "let _ = (address, contract);"
+
+[[mutations]]
+name = "host_set_caller_not_passed"
+file = "src/host.rs"
+pattern = "backend.set_caller(address)"
+change = "{ let _ = address; backend.set_caller(backend.caller()) }"
+
+[[mutations]]
+name = "ev_captures_always_on"
+file = "src/host/events.rs"
+pattern = "*self.captures_events.borrow_mut() = captures;"
+change = "*self.captures_events.borrow_mut() = true;"
+
+[[mutations]]
+name = "env_random_number_byte_count_floor"
+file = "src/contract_env.rs"
+pattern = "let bytes_len = bits.div_ceil(8);"
+change = "let bytes_len = bits / 8;"
+
+[[mutations]]
+name = "env_reentrancy_guard_not_set"
+file = "src/contract_env.rs"
+pattern = ".set_value(consts::REENTRANCY_GUARD.as_slice(), true);"
+change = ".set_value(consts::REENTRANCY_GUARD.as_slice(), false);"
+
+[[mutations]]
+name = "addr_new_package_as_account"
+file = "src/address.rs"
+pattern = "PACKAGE_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),"
+change = "PACKAGE_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),"
+
+[[mutations]]
+name = "reg_first_version_one"
+file = "src/contract_register.rs"
+pattern = "None => 0"
+change = "None => 1"
+
+[[mutations]]
+name = "maybe_some_not_inserted"
+file = "src/args.rs"
+pattern = "let _ = args.insert(name, v);"
+change = "let _ = (name, v, &args);"
+
+[[mutations]]
+name = "conc_first_item_skipped"
+file = "src/host/concurrently.rs"
+pattern = "let next = AtomicUsize::new(0);"
+change = "let next = AtomicUsize::new(1);"
+
+[[mutations]]
+name = "cdef_validate_fields_joined_without_space"
+file = "src/contract_def.rs"
+pattern = 'fields.join(", "),'
+change = 'fields.join(","),'
+
+[[mutations]]
+name = "utils_hex_high_nibble"
+file = "src/utils.rs"
+pattern = "slots[0] = hex((*byte >> 4) & 0xf);"
+change = "slots[0] = hex(*byte & 0xf);"
+
+[[mutations]]
+name = "mapping_get_index_zero"
+file = "src/mapping.rs"
+pattern = "Var::<V>::instance(Rc::new(env), self.index).get()"
+change = "Var::<V>::instance(Rc::new(env), 0).get()"
+
+[[mutations]]
+name = "var_set_parent_key"
+file = "src/var.rs"
+pattern = "env.set_value(&env.current_key(), value);"
+change = "{ let _ = env; self.env.set_value(&self.env.current_key(), value); }"
+
+[[mutations]]
+name = "fac_batch_args_name"
+file = "src/host/factory.rs"
+pattern = "let args: BTreeMap<String, Bytes> = execution_env(env).get_named_arg(BATCH_ARGS_ARG);"
+change = "let args: BTreeMap<String, Bytes> = execution_env(env).get_named_arg(CONTRACT_NAME_ARG);"
+
+[[mutations]]
+name = "cs_pop_keeps_top"
+file = "src/callstack.rs"
+pattern = "self.elements.pop()"
+change = "self.elements.last().cloned()"
+
+[[mutations]]
+name = "cr_contract_events_empty"
+file = "src/call_result.rs"
+pattern = "self.events.get(contract_address).unwrap_or(&vec![]).clone()"
+change = "{ let _ = contract_address; vec![] }"
+
+[[mutations]]
+name = "epc_call_ignores_call_def"
+file = "src/entry_point_callback.rs"
+pattern = "(self.f)(contract_env, call_def)"
+change = '{ let _ = call_def; (self.f)(contract_env, CallDef::new("", false, Default::default())) }'

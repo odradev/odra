@@ -848,6 +848,20 @@ mod tests {
     }
 
     #[test]
+    fn pseudorandom_number_depends_on_the_seed() {
+        let numbers: BTreeSet<U512> = (0..32u8)
+            .map(|n| {
+                let (env, _) = with_context(MemoryContext {
+                    random_seed: [n; 32],
+                    ..Default::default()
+                });
+                env.pseudorandom_number(U512::from(10))
+            })
+            .collect();
+        assert!(numbers.len() > 1, "{numbers:?}");
+    }
+
+    #[test]
     fn pseudorandom_number_is_below_the_bound() {
         for n in 0..32u8 {
             let (env, _) = with_context(MemoryContext {
