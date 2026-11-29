@@ -785,7 +785,7 @@ mod tests {
     use std::rc::{Rc, Weak};
 
     use odra_core::casper_types::bytesrepr::FromBytes;
-    use odra_core::casper_types::{CLValue, RuntimeArgs, U512};
+    use odra_core::casper_types::{CLValue, RuntimeArgs, Signature, U512};
     use odra_core::{prelude::*, CallDef, VmError};
 
     use crate::vm::utils;
@@ -1195,8 +1195,300 @@ mod tests {
         assert!(vm.get_native_events_count(&child).is_err());
     }
 
+    #[test]
+    fn factory_children_are_handed_over_and_recorded_by_name() {
+        // given a factory
+        let (vm, env) = setup_env();
+        let factory = deploy_kids_factory(&env);
+        assert!(vm.take_child_contracts().is_empty());
+
+        // when it deploys a child (called on the VM: the host takes the children itself)
+        let call_def = CallDef::new("new_child", true, RuntimeArgs::new());
+        let child = Address::from_bytes(&vm.call_contract(factory, call_def))
+            .unwrap()
+            .0;
+
+        // then the host gets the child once, and the factory knows it by name
+        assert_eq!(vm.take_child_contracts(), vec![child]);
+        assert!(vm.take_child_contracts().is_empty());
+        assert_eq!(
+            vm.get_dictionary_value(&factory, super::FACTORY_CHILDREN_DICT, b"Kid"),
+            Some(Bytes::from(child.to_bytes().unwrap()))
+        );
+    }
+
+    #[test]
+    fn a_child_is_initialized_once_by_the_caller_of_its_factory() {
+        // given a factory
+        let (_vm, env) = setup_env();
+        let factory = deploy_kids_factory(&env);
+        let account = env.caller();
+
+        // when it deploys a child
+        let child = new_kid(&env, factory);
+
+        // then the child's `init` ran once, seeing the account, not the factory, as its caller
+        assert_eq!(kid_log(), [(String::from("init"), account)]);
+        assert_eq!(
+            call(&env, child, "init"),
+            Err(OdraError::VmError(VmError::InvalidContext))
+        );
+        // and a child cannot be upgraded on its own
+        assert_eq!(
+            call(&env, child, "upgrade"),
+            Err(OdraError::VmError(VmError::NoSuchMethod(String::from(
+                "upgrade"
+            ))))
+        );
+        assert_eq!(call(&env, child, "ping"), Ok(Bytes::new()));
+    }
+
+    #[test]
+    fn upgrading_a_child_runs_its_upgrader_and_drops_init() {
+        // given a factory with a child
+        let (_vm, env) = setup_env();
+        let factory = deploy_kids_factory(&env);
+        assert_eq!(upgrade_kid(&env, factory), Ok(None));
+        let child = new_kid(&env, factory);
+        let account = env.caller();
+        kid_log();
+
+        // when the deployer of the factory upgrades the child
+        assert_eq!(upgrade_kid(&env, factory), Ok(Some(child)));
+
+        // then the child's upgrader ran with the account as the caller, and `init` is gone
+        assert_eq!(kid_log(), [(String::from("upgrade"), account)]);
+        assert_eq!(
+            call(&env, child, "init"),
+            Err(OdraError::VmError(VmError::NoSuchMethod(String::from(
+                "init"
+            ))))
+        );
+    }
+
+    #[test]
+    fn only_the_deployer_of_a_factory_upgrades_its_children() {
+        // given a factory with a child
+        let (_vm, env) = setup_env();
+        let factory = deploy_kids_factory(&env);
+        new_kid(&env, factory);
+        kid_log();
+
+        // when another account asks the factory to upgrade the child
+        env.set_caller(env.get_account(1));
+
+        // then the factory is refused and the child untouched
+        assert_eq!(
+            upgrade_kid(&env, factory),
+            Err(OdraError::VmError(VmError::InvalidContext))
+        );
+        assert!(kid_log().is_empty());
+    }
+
+    #[test]
+    fn registering_leaves_a_deployed_contract_as_it_is() {
+        let (vm, env) = setup_env();
+        let address = env
+            .new_contract("Plain", RuntimeArgs::new(), no_entry_points())
+            .unwrap();
+        vm.register_contract(address, "Other", no_entry_points());
+        let register = vm.contract_register.borrow();
+        assert_eq!(register.get(&address).map(|c| c.name()), Some("Plain"));
+    }
+
+    #[test]
+    fn a_registered_contract_can_receive_tokens() {
+        let (vm, env) = setup_env();
+        let address = utils::contract_address_from_u32(9);
+        vm.register_contract(address, "Loaded", no_entry_points());
+        assert!(vm.has_contract(&address));
+        let account = env.caller();
+        assert_eq!(
+            vm.checked_transfer_tokens(&account, &address, &U512::from(10)),
+            Ok(())
+        );
+        assert_eq!(vm.balance_of(&address), U512::from(10));
+    }
+
+    #[test]
+    fn named_keys_and_variables_do_not_collide() {
+        let instance = OdraVm::new();
+        let variable = serialize(&1u8);
+        instance.set_var(b"name", variable.clone());
+        instance.set_named_key("name", CLValue::from_t(2u8).unwrap());
+        assert_eq!(instance.get_var(b"name"), Some(variable));
+        assert_eq!(instance.get_named_key("name"), Some(serialize(&2u8)));
+    }
+
+    #[test]
+    fn dictionaries_of_a_contract_are_read_apart() {
+        let instance = OdraVm::new();
+        let contract = utils::contract_address_from_u32(5);
+        push_address(&instance, &contract);
+        instance.set_dict_value("a", b"key", CLValue::from_t(1u8).unwrap());
+        instance.set_dict_value("b", b"key", CLValue::from_t(2u8).unwrap());
+        assert_eq!(
+            instance.get_dictionary_value(&contract, "a", b"key"),
+            Some(serialize(&1u8))
+        );
+        assert_eq!(
+            instance.get_dictionary_value(&contract, "b", b"key"),
+            Some(serialize(&2u8))
+        );
+    }
+
+    #[test]
+    fn a_zero_transfer_needs_no_balance() {
+        // given a callee that holds no balance at all
+        let instance = OdraVm::new();
+        push_address(&instance, &utils::account_address_from_str("abc"));
+        let to = instance.get_account(1);
+        let before = instance.balance_of(&to);
+
+        // when it transfers nothing, nothing happens, and nothing reverts
+        instance.transfer_tokens(&to, &U512::zero());
+        assert_eq!(instance.balance_of(&to), before);
+        assert_eq!(instance.error(), None);
+    }
+
+    #[test]
+    fn a_missing_named_arg_is_a_missing_arg_error() {
+        let instance = OdraVm::new();
+        let mut args = RuntimeArgs::new();
+        args.insert("present", 7u32).unwrap();
+        let call_def = CallDef::new(TEST_ENTRY_POINT, false, args);
+        let element = CallstackElement::new_contract_call(
+            String::from("contract"),
+            utils::contract_address_from_u32(1),
+            call_def
+        );
+        instance.state.borrow_mut().push_callstack_element(element);
+        assert_eq!(
+            instance.get_named_arg("present"),
+            Ok(7u32.to_bytes().unwrap())
+        );
+        assert_eq!(
+            instance.get_named_arg("missing"),
+            Err(OdraError::ExecutionError(ExecutionError::MissingArg))
+        );
+    }
+
+    #[test]
+    fn a_successful_call_clears_the_error_of_a_failed_one() {
+        let instance = OdraVm::new();
+        let contract_address = setup_contract(&instance, TEST_ENTRY_POINT);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            instance.call_contract(
+                contract_address,
+                CallDef::new("aaa", false, RuntimeArgs::new())
+            )
+        }));
+        assert!(instance.error().is_some());
+        instance.call_contract(
+            contract_address,
+            CallDef::new(TEST_ENTRY_POINT, false, RuntimeArgs::new())
+        );
+        assert_eq!(instance.error(), None);
+    }
+
+    #[test]
+    fn validators_are_listed_in_order() {
+        let instance = OdraVm::new();
+        let keys: Vec<_> = instance.state.borrow().validators.keys().cloned().collect();
+        assert_eq!(keys.len(), 5);
+        let listed: Vec<_> = (0..5).map(|n| instance.get_validator(n)).collect();
+        assert_eq!(listed, keys);
+    }
+
+    #[test]
+    fn the_unbonding_delay_is_the_period_undelegated_tokens_wait() {
+        let instance = OdraVm::new();
+        assert_eq!(
+            instance.unbonding_delay(),
+            instance.state.borrow().unbonding_period()
+        );
+    }
+
+    #[test]
+    fn a_message_is_signed_with_the_key_of_the_given_account() {
+        let instance = OdraVm::new();
+        let account = instance.get_account(1);
+        let message = Bytes::from(b"hello".to_vec());
+        let signature = instance.sign_message(&message, &account);
+        let (signature, rest) = Signature::from_bytes(&signature).unwrap();
+        assert!(rest.is_empty());
+        let verify = |address: &Address| {
+            odra_core::casper_types::crypto::verify(
+                &message,
+                &signature,
+                &instance.public_key(address)
+            )
+        };
+        assert!(verify(&account).is_ok());
+        assert!(verify(&instance.get_account(0)).is_err());
+    }
+
     thread_local! {
         static VM: RefCell<Option<Rc<OdraVm>>> = const { RefCell::new(None) };
+        /// The entry points called on a [kid], with the caller each one saw.
+        static KID_LOG: RefCell<Vec<(String, Address)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Takes the calls logged by [kid] so far.
+    fn kid_log() -> Vec<(String, Address)> {
+        KID_LOG.with(|log| log.take())
+    }
+
+    /// A factory whose `new_child` deploys a [kid] named `Kid` and `upgrade_child` upgrades it.
+    fn kids_factory() -> EntryPointsCaller {
+        let entry_points = vec![
+            EntryPoint::new(String::from("new_child"), vec![]),
+            EntryPoint::new(String::from("upgrade_child"), vec![]),
+        ];
+        EntryPointsCaller::new(entry_points, |env, call_def| {
+            if call_def.entry_point() == "new_child" {
+                let (address, _) = env.new_child_contract("Kid", RuntimeArgs::new(), kid)?;
+                Ok(serialize(&address))
+            } else {
+                let address = env.upgrade_child_contract("Kid", RuntimeArgs::new(), kid)?;
+                Ok(serialize(&address))
+            }
+        })
+    }
+
+    /// A child with `init`, `upgrade` and `ping`, each logged with its caller in [KID_LOG].
+    fn kid() -> EntryPointsCaller {
+        let entry_points = ["init", "upgrade", "ping"]
+            .map(|name| EntryPoint::new(String::from(name), vec![]))
+            .to_vec();
+        EntryPointsCaller::new(entry_points, |env, call_def| {
+            let entry = (call_def.entry_point().to_string(), env.caller());
+            KID_LOG.with(|log| log.borrow_mut().push(entry));
+            Ok(Bytes::new())
+        })
+    }
+
+    fn deploy_kids_factory(env: &HostEnv) -> Address {
+        let factory = env
+            .new_contract("Factory", RuntimeArgs::new(), kids_factory())
+            .unwrap();
+        kid_log();
+        factory
+    }
+
+    fn call(env: &HostEnv, address: Address, entry_point: &str) -> OdraResult<Bytes> {
+        let call_def = CallDef::new(entry_point, true, RuntimeArgs::new());
+        env.raw_call_contract(address, call_def, false)
+    }
+
+    fn new_kid(env: &HostEnv, factory: Address) -> Address {
+        let bytes = call(env, factory, "new_child").unwrap();
+        Address::from_bytes(&bytes).unwrap().0
+    }
+
+    fn upgrade_kid(env: &HostEnv, factory: Address) -> OdraResult<Option<Address>> {
+        let bytes = call(env, factory, "upgrade_child")?;
+        Ok(Option::<Address>::from_bytes(&bytes).unwrap().0)
     }
 
     fn setup_env() -> (Rc<OdraVm>, HostEnv) {

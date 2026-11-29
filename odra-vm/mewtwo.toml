@@ -207,3 +207,232 @@ name = "state_next_address_reuses"
 file = "src/vm/odra_vm_state.rs"
 pattern = "self.contract_counter += 1;"
 change = "self.contract_counter += 0;"
+
+[[mutations]]
+name = "vm_new_contract_no_zero_balance"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            contract_register.add(address, contract);
+            self.state.borrow_mut().set_balance(address, U512::zero());"""
+change = "            contract_register.add(address, contract);"
+
+[[mutations]]
+name = "vm_register_overrides_deployed"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if contract_register.get(&address).is_some() {
+            return;
+        }"""
+change = ""
+
+[[mutations]]
+name = "vm_register_no_balance"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        contract_register.add(address, ContractContainer::new(name, entry_points_caller));
+        self.state.borrow_mut().set_balance(address, U512::zero());"""
+change = "        contract_register.add(address, ContractContainer::new(name, entry_points_caller));"
+
+[[mutations]]
+name = "vm_install_keeps_code_on_error"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if result.is_err() {
+            self.restore_code(&code);
+        }"""
+change = ""
+
+[[mutations]]
+name = "vm_child_keeps_upgrade_entry_point"
+file = "src/vm/odra_vm.rs"
+pattern = '        entry_points_caller.remove_entry_point("upgrade");'
+change = ""
+
+[[mutations]]
+name = "vm_child_not_tracked"
+file = "src/vm/odra_vm.rs"
+pattern = "self.child_contracts.borrow_mut().push(address);"
+change = "let _ = &self.child_contracts;"
+
+[[mutations]]
+name = "vm_child_not_in_factory_dict"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        self.set_dict_value(
+            FACTORY_CHILDREN_DICT,
+            name.as_bytes(),
+            CLValue::from_t(address)?
+        );"""
+change = ""
+
+[[mutations]]
+name = "vm_child_no_post_install"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            self.call_factory_child(address, CallDef::new("init", true, init_args))?;
+            self.post_install(address);"""
+change = '            self.call_factory_child(address, CallDef::new("init", true, init_args))?;'
+
+[[mutations]]
+name = "vm_upgrade_child_anyone"
+file = "src/vm/odra_vm.rs"
+pattern = "if self.deployer(&factory) != Some(self.caller()) {"
+change = "if false {"
+
+[[mutations]]
+name = "vm_upgrade_child_keeps_init"
+file = "src/vm/odra_vm.rs"
+pattern = '        entry_points_caller.remove_entry_point("init");'
+change = ""
+
+[[mutations]]
+name = "vm_upgrade_child_skips_upgrader"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if has_upgrade {
+            self.call_factory_child"""
+change = """
+        if false {
+            self.call_factory_child"""
+
+[[mutations]]
+name = "vm_call_amount_not_transferred"
+file = "src/vm/odra_vm.rs"
+pattern = "if call_def.amount() > U512::zero() {"
+change = "if false {"
+
+[[mutations]]
+name = "vm_call_amount_failure_ignored"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            if let Err(err) = status {
+                self.revert(err);
+            }"""
+change = "            let _ = status;"
+
+[[mutations]]
+name = "vm_revert_outer_keeps_state"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if state.is_in_caller_context() {
+            state.restore_snapshot();"""
+change = """
+        if false {
+            state.restore_snapshot();"""
+
+[[mutations]]
+name = "vm_revert_keeps_code"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            if let Some(code) = self.call_snapshot.take() {
+                self.restore_code(&code);
+            }"""
+change = ""
+
+[[mutations]]
+name = "vm_restore_snapshot_keeps_code"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        self.state.borrow_mut().restore(snapshot);
+        self.restore_code(code);"""
+change = "        self.state.borrow_mut().restore(snapshot);"
+
+[[mutations]]
+name = "vm_named_arg_missing_error"
+file = "src/vm/odra_vm.rs"
+pattern = ".ok_or(OdraError::ExecutionError(ExecutionError::MissingArg))"
+change = ".ok_or(OdraError::ExecutionError(ExecutionError::UnwrapError))"
+
+[[mutations]]
+name = "vm_named_key_no_prefix"
+file = "src/vm/odra_vm.rs"
+pattern = 'let key = format!("{}_{}", NAMED_KEY_PREFIX, name);'
+change = "let key = name.to_string();"
+
+[[mutations]]
+name = "vm_get_dictionary_value_ignores_dict"
+file = "src/vm/odra_vm.rs"
+pattern = "            .get_dict_value_of(address, dict.as_bytes(), key)"
+change = '            .get_dict_value_of(address, b"", key)'
+
+[[mutations]]
+name = "vm_transfer_tokens_zero_reverts"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if amount.is_zero() {
+            return;
+        }"""
+change = ""
+
+[[mutations]]
+name = "vm_transfer_tokens_failure_ignored"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if let Some(result) = transfer_error {
+            self.revert(result);
+        }"""
+change = ""
+
+[[mutations]]
+name = "vm_checked_transfer_failure_ok"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if state.transfer(from, to, amount).is_err() {
+            return Err(OdraError::VmError(VmError::BalanceExceeded));
+        }"""
+change = "        let _ = state.transfer(from, to, amount);"
+
+[[mutations]]
+name = "vm_get_validator_off_by_one"
+file = "src/vm/odra_vm.rs"
+pattern = ".nth(n)"
+change = ".nth(n + 1)"
+
+[[mutations]]
+name = "vm_unbonding_delay_wrong"
+file = "src/vm/odra_vm.rs"
+pattern = """
+    pub fn unbonding_delay(&self) -> u64 {
+        self.auction_delay() * 7"""
+change = """
+    pub fn unbonding_delay(&self) -> u64 {
+        self.auction_delay() * 6"""
+
+[[mutations]]
+name = "vm_prepare_call_no_clear_error"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            state.take_snapshot();
+            state.clear_error();"""
+change = "            state.take_snapshot();"
+
+[[mutations]]
+name = "vm_handle_result_keeps_frame"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        // Drop the address from stack.
+        state.pop_callstack_element();"""
+change = ""
+
+[[mutations]]
+name = "vm_factory_child_sees_factory"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            let mut state = self.state.borrow_mut();
+            state.pop_callstack_element();
+            state.push_callstack_element(CallstackElement::new_contract_call("""
+change = """
+            let mut state = self.state.borrow_mut();
+            state.push_callstack_element(CallstackElement::new_contract_call("""
+
+[[mutations]]
+name = "vm_restore_code_keeps_deployers"
+file = "src/vm/odra_vm.rs"
+pattern = "*self.deployers.borrow_mut() = code.deployers.clone();"
+change = "let _ = &code.deployers;"
+
+[[mutations]]
+name = "vm_sign_with_other_key"
+file = "src/vm/odra_vm.rs"
+pattern = "            self.state.borrow().secret_key(address),"
+change = "            self.state.borrow().secret_key(&self.get_account(0)),"
