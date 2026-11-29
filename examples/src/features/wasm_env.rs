@@ -114,7 +114,7 @@ mod install_tests {
     };
     use odra::casper_event_standard::{EventInstance, Schemas};
     use odra::casper_types::bytesrepr::FromBytes;
-    use odra::casper_types::RuntimeArgs;
+    use odra::casper_types::{runtime_args, RuntimeArgs};
     use odra::host::{Deployer, HostEnv, HostRef, InstallConfig, NoArgs, UpgradeConfig};
     use odra::prelude::*;
     use odra::CallDef;
@@ -229,13 +229,14 @@ mod install_tests {
     fn init_and_upgrade_cannot_be_called_after_install() {
         let env = odra_test::env();
         let counter = CounterV1::deploy_with_cfg(&env, NoArgs, install_config("Counter", true));
-        let call = |entry_point: &str| {
+        let call_with = |entry_point: &str, args: RuntimeArgs| {
             env.raw_call_contract(
                 counter.address(),
-                CallDef::new(entry_point, true, RuntimeArgs::new()),
+                CallDef::new(entry_point, true, args),
                 false
             )
         };
+        let call = |entry_point: &str| call_with(entry_point, RuntimeArgs::new());
         assert!(call("init").is_err());
         CounterV2::try_upgrade(
             &env,
@@ -244,7 +245,15 @@ mod install_tests {
         )
         .unwrap();
         assert!(call("upgrade").is_err());
-        assert!(call("migrate_events").is_err());
+        // The upgrader entry points refuse a call with valid arguments too.
+        let schemas = runtime_args! { "schemas" => Schemas::new() };
+        assert!(call_with("migrate_events", schemas).is_err());
+        let schema = runtime_args! { "contract_schema" => String::from("{}") };
+        assert!(call_with("migrate_contract_schema", schema).is_err());
+        if on_casper_vm() {
+            assert!(named_string(&env, &counter.address(), "__contract_schema")
+                .contains("\"contract_name\":\"CounterV2\""));
+        }
     }
 
     /// A factory installed and never upgraded can still upgrade its children: the installer

@@ -538,3 +538,73 @@ name = "validator_info_wrong_delegation_limit"
 file = "src/host_functions.rs"
 pattern = "                validator_bid.minimum_delegation_amount()"
 change = "                validator_bid.maximum_delegation_amount()"
+
+[[mutations]]
+name = "migrate_events_ep_public"
+file = "src/host_functions.rs"
+pattern = """
+        Parameters::from([Parameter::new("schemas", CLType::Any)]),
+        CLType::Unit,
+        EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
+"""
+change = """
+        Parameters::from([Parameter::new("schemas", CLType::Any)]),
+        CLType::Unit,
+        EntryPointAccess::Public,
+"""
+
+[[mutations]]
+name = "migrate_schema_ep_public"
+file = "src/host_functions.rs"
+pattern = """
+            Parameters::from([Parameter::new(CONTRACT_SCHEMA_ARG, CLType::String)]),
+            CLType::Unit,
+            EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
+"""
+change = """
+            Parameters::from([Parameter::new(CONTRACT_SCHEMA_ARG, CLType::String)]),
+            CLType::Unit,
+            EntryPointAccess::Public,
+"""
+
+[[mutations]]
+name = "hash_constant"
+file = "src/wasm_contract_env.rs"
+pattern = "        host_functions::blake2b(bytes)"
+change = "        [0u8; BLAKE2B_DIGEST_LENGTH]"
+
+[[mutations]]
+name = "call_attaches_one_mote_more"
+file = "src/host_functions.rs"
+pattern = "        transfer_from_purse_to_purse(main_purse, cargo_purse, call_def.amount(), None)"
+change = "        transfer_from_purse_to_purse(main_purse, cargo_purse, call_def.amount() + U512::one(), None)"
+
+[[mutations]]
+name = "self_balance_of_a_new_purse"
+file = "src/host_functions.rs"
+pattern = """
+    let main_purse = get_or_create_main_purse();
+    get_purse_balance(main_purse).unwrap_or_revert()
+"""
+change = """
+    let main_purse = create_purse();
+    get_purse_balance(main_purse).unwrap_or_revert()
+"""
+
+[[mutations]]
+name = "install_has_init_inverted"
+file = "src/host_functions.rs"
+pattern = "        .map(|ep| *ep.access() != EntryPointAccess::Template)"
+change = "        .map(|ep| *ep.access() == EntryPointAccess::Template)"
+
+[[mutations]]
+name = "upgrade_has_upgrade_inverted"
+file = "src/host_functions.rs"
+pattern = "        .map(|e| *e.access() != EntryPointAccess::Template)"
+change = "        .map(|e| *e.access() == EntryPointAccess::Template)"
+
+[[mutations]]
+name = "install_factory_not_detected"
+file = "src/host_functions.rs"
+pattern = '    let is_factory = entry_points.has_entry_point("new_contract");'
+change = "    let is_factory = false;"
