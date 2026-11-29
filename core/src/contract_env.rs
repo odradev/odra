@@ -991,4 +991,53 @@ mod tests {
         let (env, _) = with_context(MemoryContext::default());
         assert_eq!(env.hash(b"abc"), casper_types::Digest::hash(b"abc").value());
     }
+
+    #[test]
+    fn the_backend_queries_get_their_arguments() {
+        let (env, ctx) = with_context(MemoryContext {
+            call_stack: vec![address(1), address(2)],
+            ..Default::default()
+        });
+        let key = PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap());
+        let key_byte = U512::from(key.to_account_hash().value()[0]);
+
+        let result: u32 =
+            env.call_contract(address(6), CallDef::new("run", true, RuntimeArgs::new()));
+        assert_eq!(result, 6);
+        assert_eq!(env.attached_value(), U512::from(3));
+        assert_eq!(env.self_balance(), U512::from(4));
+        assert_eq!(env.delegated_amount(key.clone()), key_byte);
+        assert_eq!(env.get_validator_info(key).unwrap().staked_amount, key_byte);
+        assert_eq!(env.call_stack(), vec![address(1), address(2)]);
+        assert_eq!(*ctx.borrow().log.borrow(), vec!["call 6 run"]);
+    }
+
+    #[test]
+    fn the_backend_commands_get_their_arguments() {
+        let (env, ctx) = with_context(MemoryContext::default());
+
+        env.transfer_tokens(&address(5), &U512::from(9));
+        env.debug("hello");
+        env.set_dictionary_value("d", b"k", 1u32);
+        env.init_dictionary("d");
+
+        assert_eq!(
+            *ctx.borrow().log.borrow(),
+            vec!["transfer 9 to 5", "debug hello", "init_dictionary d"]
+        );
+        assert_eq!(env.get_dictionary_value::<u32, _>("d", b"k"), Some(1));
+    }
+
+    #[test]
+    fn verify_signature_checks_a_signature_made_with_the_key() {
+        let (env, _) = with_context(MemoryContext::default());
+        let secret = casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap();
+        let key = PublicKey::from(&secret);
+        let message = Bytes::from(b"hello".to_vec());
+        let signature = casper_types::crypto::sign(&message, &secret, &key);
+        let signature = Bytes::from(signature.to_bytes().unwrap());
+
+        assert!(env.verify_signature(&message, &signature, &key));
+        assert!(!env.verify_signature(&Bytes::from(b"other".to_vec()), &signature, &key));
+    }
 }

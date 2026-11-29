@@ -2167,3 +2167,87 @@ name = "hp_delegated_amount_of_caller"
 file = "src/host.rs"
 pattern = "backend.delegated_amount(delegator, validator)"
 change = "{ let _ = delegator; backend.delegated_amount(backend.caller(), validator) }"
+
+[[mutations]]
+name = "envp_call_contract_self"
+file = "src/contract_env.rs"
+pattern = "let bytes = backend.call_contract(address, call);"
+change = "let bytes = { let _ = address; backend.call_contract(backend.self_address(), call) };"
+
+[[mutations]]
+name = "envp_attached_value_is_balance"
+file = "src/contract_env.rs"
+pattern = "backend.attached_value()"
+change = "backend.self_balance()"
+
+[[mutations]]
+name = "envp_self_balance_is_attached"
+file = "src/contract_env.rs"
+pattern = "backend.self_balance()"
+change = "backend.attached_value()"
+
+[[mutations]]
+name = "envp_transfer_zero"
+file = "src/contract_env.rs"
+pattern = "backend.transfer_tokens(to, amount)"
+change = "{ let _ = amount; backend.transfer_tokens(to, &U512::zero()) }"
+
+[[mutations]]
+name = "envp_delegated_amount_zero"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().delegated_amount(validator)"
+change = "{ let _ = validator; U512::zero() }"
+
+[[mutations]]
+name = "envp_validator_info_none"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().get_validator_info(validator)"
+change = "{ let _ = validator; None }"
+
+[[mutations]]
+name = "envp_debug_empty"
+file = "src/contract_env.rs"
+pattern = "backend.debug(message.as_ref())"
+change = '{ let _ = message; backend.debug("") }'
+
+[[mutations]]
+name = "envp_verify_empty_message"
+file = "src/contract_env.rs"
+pattern = ".verify_signature(message, &signature, public_key)"
+change = ".verify_signature({ let _ = message; &[] }, &signature, public_key)"
+
+[[mutations]]
+name = "envp_call_stack_empty"
+file = "src/contract_env.rs"
+pattern = "backend.call_stack()"
+change = "{ let _ = backend; Vec::new() }"
+
+[[mutations]]
+name = "envp_init_dictionary_removes"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().init_dictionary(dictionary_name);"
+change = "self.backend.borrow().remove_dictionary(dictionary_name);"
+
+[[mutations]]
+name = "envp_block_time_millis_in_secs"
+file = "src/contract_env.rs"
+pattern = """
+    pub fn get_block_time_millis(&self) -> u64 {
+        let backend = self.backend.borrow();
+        backend.get_block_time()"""
+change = """
+    pub fn get_block_time_millis(&self) -> u64 {
+        let backend = self.backend.borrow();
+        backend.get_block_time() / 1000"""
+
+[[mutations]]
+name = "envp_new_child_unnamed"
+file = "src/contract_env.rs"
+pattern = "backend.new_child_contract(name, init_args, entry_points_caller)"
+change = '{ let _ = name; backend.new_child_contract("", init_args, entry_points_caller) }'
+
+[[mutations]]
+name = "envp_upgrade_child_unnamed"
+file = "src/contract_env.rs"
+pattern = "backend.upgrade_child_contract(name, upgrade_args, entry_points_caller)"
+change = '{ let _ = name; backend.upgrade_child_contract("", upgrade_args, entry_points_caller) }'

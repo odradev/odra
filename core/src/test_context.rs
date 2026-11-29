@@ -45,7 +45,9 @@ pub(crate) struct MemoryContext {
     /// `handle_attached_value` and `clear_attached_value` calls, in order.
     pub attached_value_calls: RefCell<Vec<&'static str>>,
     /// `delegate` and `undelegate` calls with their amounts, in order.
-    pub delegations: RefCell<Vec<(&'static str, U512)>>
+    pub delegations: RefCell<Vec<(&'static str, U512)>>,
+    /// The calls that only pass a value on to the backend, as text.
+    pub log: RefCell<Vec<String>>
 }
 
 /// A fresh [ContractEnv] on an empty [MemoryContext], and the context to inspect it.
@@ -106,7 +108,11 @@ impl ContractContext for MemoryContext {
             .retain(|(name, _), _| name != dictionary_name);
     }
 
-    fn init_dictionary(&self, _dictionary_name: &str) {}
+    fn init_dictionary(&self, dictionary_name: &str) {
+        self.log
+            .borrow_mut()
+            .push(format!("init_dictionary {dictionary_name}"));
+    }
 
     fn caller(&self) -> Address {
         let len = self.call_stack.len();
@@ -121,8 +127,13 @@ impl ContractContext for MemoryContext {
         *self.call_stack.last().unwrap()
     }
 
-    fn call_contract(&self, _address: Address, _call_def: CallDef) -> Bytes {
-        unimplemented!()
+    fn call_contract(&self, address: Address, call_def: CallDef) -> Bytes {
+        self.log.borrow_mut().push(format!(
+            "call {} {}",
+            address.value()[0],
+            call_def.entry_point()
+        ));
+        Bytes::from(u32::from(address.value()[0]).to_le_bytes().to_vec())
     }
 
     fn get_block_time(&self) -> u64 {
@@ -130,11 +141,11 @@ impl ContractContext for MemoryContext {
     }
 
     fn attached_value(&self) -> U512 {
-        unimplemented!()
+        U512::from(3)
     }
 
     fn self_balance(&self) -> U512 {
-        unimplemented!()
+        U512::from(4)
     }
 
     fn emit_event(&self, event: &Bytes) {
@@ -145,8 +156,14 @@ impl ContractContext for MemoryContext {
         self.native_events.borrow_mut().push(event.clone());
     }
 
-    fn transfer_tokens(&self, _to: &Address, _amount: &U512) {
-        unimplemented!()
+    fn transfer_tokens(&self, to: &Address, amount: &U512) {
+        self.log
+            .borrow_mut()
+            .push(format!("transfer {} to {}", amount, to.value()[0]));
+    }
+
+    fn debug(&self, message: &str) {
+        self.log.borrow_mut().push(format!("debug {message}"));
     }
 
     fn revert(&self, error: OdraError) -> ! {
@@ -182,12 +199,13 @@ impl ContractContext for MemoryContext {
         self.delegations.borrow_mut().push(("undelegate", amount));
     }
 
-    fn delegated_amount(&self, _validator: PublicKey) -> U512 {
-        unimplemented!()
+    fn delegated_amount(&self, validator: PublicKey) -> U512 {
+        U512::from(validator.to_account_hash().value()[0])
     }
 
-    fn get_validator_info(&self, _validator: PublicKey) -> Option<ValidatorInfo> {
-        unimplemented!()
+    fn get_validator_info(&self, validator: PublicKey) -> Option<ValidatorInfo> {
+        let staked = U512::from(validator.to_account_hash().value()[0]);
+        Some(ValidatorInfo::new(staked, 7))
     }
 
     fn pseudorandom_bytes(&self) -> [u8; RANDOM_BYTES_COUNT] {
@@ -196,11 +214,11 @@ impl ContractContext for MemoryContext {
 
     fn verify_signature(
         &self,
-        _message: &[u8],
-        _signature: &Signature,
-        _public_key: &PublicKey
+        message: &[u8],
+        signature: &Signature,
+        public_key: &PublicKey
     ) -> bool {
-        unimplemented!()
+        casper_types::crypto::verify(message, signature, public_key).is_ok()
     }
 
     fn new_child_contract(
