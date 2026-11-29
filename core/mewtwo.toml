@@ -2019,3 +2019,79 @@ pattern = """
             DeployedContract::with_name(contract_address, name)
         );"""
 change = ""
+
+[[mutations]]
+name = "maybe_from_vec_drops_rest"
+file = "src/args.rs"
+pattern = "Self::from_bytes(bytes.as_slice()).map(|(x, remainder)| (x, Vec::from(remainder)))"
+change = "Self::from_bytes(bytes.as_slice()).map(|(x, _)| (x, Vec::new()))"
+
+[[mutations]]
+name = "env_dict_set_empty_key"
+file = "src/contract_env.rs"
+pattern = ".set_dictionary_value(dictionary_name, key, cl_value);"
+change = ".set_dictionary_value(dictionary_name, { let _ = key; &[] }, cl_value);"
+
+[[mutations]]
+name = "gas_report_lines_run_together"
+file = "src/gas_report.rs"
+pattern = 'writeln!(f, "{}", report)?;'
+change = 'write!(f, "{}", report)?;'
+
+[[mutations]]
+name = "ev_events_count_reads_native"
+file = "src/host/events.rs"
+pattern = ".get_events_count(&addr.address())"
+change = ".get_native_events_count(&addr.address())"
+
+[[mutations]]
+name = "list_nth_one_further"
+file = "src/list.rs"
+pattern = "let index = self.range.nth(n)?;"
+change = "let index = self.range.nth(n + 1)?;"
+
+[[mutations]]
+name = "mapping_add_noop"
+file = "src/mapping.rs"
+pattern = "var.add(value);"
+change = "let _ = (&mut var, value);"
+
+[[mutations]]
+name = "ext_address_at_field_zero"
+file = "src/external.rs"
+pattern = "value: Var::instance(env, index),"
+change = "value: Var::instance(env, { let _ = index; 0 }),"
+
+[[mutations]]
+name = "seq_value_at_own_path"
+file = "src/sequence.rs"
+pattern = "value: Var::instance(env.child(index).into(), 0)"
+change = "value: Var::instance(env.clone(), index)"
+
+[[mutations]]
+name = "list_values_at_list_path"
+file = "src/list.rs"
+pattern = "values: Mapping::instance(env.child(index).into(), 0),"
+change = "values: Mapping::instance(env.clone(), index),"
+
+[[mutations]]
+name = "cd_entry_point_empty"
+file = "src/call_def.rs"
+pattern = "entry_point: method.to_string(),"
+change = "entry_point: { let _ = method; String::new() },"
+
+[[mutations]]
+name = "err_user_error_code_offset"
+file = "src/error.rs"
+pattern = "ExecutionError::User(UserError { code, .. }) => *code,"
+change = "ExecutionError::User(UserError { code, .. }) => *code + 1,"
+
+[[mutations]]
+name = "maybe_unwrap_or_default_ignores_value"
+file = "src/args.rs"
+pattern = """
+            Maybe::Some(value) => value,
+            Maybe::None => T::default()"""
+change = """
+            Maybe::Some(_) => T::default(),
+            Maybe::None => T::default()"""

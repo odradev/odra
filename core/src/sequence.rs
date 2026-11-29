@@ -83,7 +83,7 @@ impl<T: Num + One + Zero + Default + Copy + ToBytes + FromBytes + CLTyped> Modul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_context::memory_env;
+    use crate::test_context::{key_of, memory_env};
 
     #[test]
     fn counts_from_zero() {
@@ -103,5 +103,21 @@ mod tests {
         let (env, _) = memory_env();
         let seq = Sequence::<u32>::instance(env, 1);
         assert_eq!(seq.env().index_bytes(), vec![0, 0, 0, 1]);
+    }
+
+    /// Storage layout: the value is field 0 under the sequence's own path. Written out
+    /// literally, so a layout change fails here.
+    #[test]
+    fn storage_layout_is_stable() {
+        let (env, ctx) = memory_env();
+        let mut seq = Sequence::<u32>::instance(env, 1);
+        seq.next_value();
+
+        let values = ctx.borrow().values.borrow().clone();
+        // path [1, 0] packs to 0x10
+        assert_eq!(
+            values.keys().collect::<Vec<_>>(),
+            vec![&key_of(&[0, 0, 0, 0x10])]
+        );
     }
 }

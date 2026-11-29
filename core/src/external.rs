@@ -113,7 +113,7 @@ impl<T: ContractRef> DerefMut for External<T> {
 mod tests {
     use super::*;
     use crate::casper_types::U512;
-    use crate::test_context::{contract, memory_env};
+    use crate::test_context::{contract, key_of, memory_env};
 
     struct Ref {
         address: Address
@@ -163,5 +163,19 @@ mod tests {
         let contract_ref: &mut Ref = &mut external;
 
         assert_eq!(*contract_ref.address(), contract(4));
+    }
+
+    /// Storage layout: the address is stored like a Var at the field's own index.
+    #[test]
+    fn storage_layout_is_stable() {
+        let (env, ctx) = memory_env();
+        let mut external = External::<Ref>::instance(env, 1);
+        external.set(contract(4));
+
+        let values = ctx.borrow().values.borrow().clone();
+        assert_eq!(
+            values.keys().collect::<Vec<_>>(),
+            vec![&key_of(&[0, 0, 0, 1])]
+        );
     }
 }

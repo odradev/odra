@@ -636,4 +636,10 @@ mod tests {
             OdraError::VmError(VmError::Other("boom".to_string()))
         );
     }
+
+    #[test]
+    fn a_user_error_has_its_own_code() {
+        assert_eq!(OdraError::user(5, "x").code(), 5);
+        assert_eq!(OdraError::user(0, "x").code(), 0);
+    }
 }

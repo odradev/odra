@@ -360,4 +360,11 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn maybe_from_vec_keeps_the_rest() {
+        let (value, rest) = Maybe::<u32>::from_vec(vec![5, 0, 0, 0, 9]).unwrap();
+        assert_eq!(value.unwrap_or(0), 5);
+        assert_eq!(rest, vec![9]);
+    }
 }
