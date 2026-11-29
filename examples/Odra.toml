@@ -95,6 +95,12 @@ fqn = "features::upgrade::CounterV2"
 fqn = "features::upgrade::CounterV3"
 
 [[contracts]]
+fqn = "features::wasm_env::EnvProbe"
+
+[[contracts]]
+fqn = "features::wasm_env::StackProbeFactory"
+
+[[contracts]]
 fqn = "factory::CounterFactory"
 
 [[contracts]]

@@ -24,3 +24,4 @@ pub mod storage;
 pub mod testing;
 pub mod upgrade;
 pub mod validators;
+pub mod wasm_env;
