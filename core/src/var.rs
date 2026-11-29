@@ -101,3 +101,82 @@ impl<V: ToBytes + FromBytes + CLTyped + OverflowingSub + Default> Var<V> {
         env.set_value(&key, new_value);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_context::{key_of, memory_env};
+
+    #[test]
+    fn set_then_get() {
+        let (env, _) = memory_env();
+        let mut var = Var::<u32>::instance(env, 2);
+        assert_eq!(var.get(), None);
+        assert_eq!(var.get_or_default(), 0);
+
+        var.set(9);
+
+        assert_eq!(var.get(), Some(9));
+        assert_eq!(var.get_or_default(), 9);
+        assert_eq!(var.get_or_revert_with(ExecutionError::UnwrapError), 9);
+    }
+
+    /// Storage layout: a var at field 2 of the root is stored under the hash of the
+    /// packed path. Written out literally, so a layout change fails here.
+    #[test]
+    fn storage_layout_is_stable() {
+        let (env, ctx) = memory_env();
+        let mut var = Var::<u32>::instance(env, 2);
+        var.set(9);
+
+        let values = ctx.borrow().values.borrow().clone();
+        assert_eq!(values.len(), 1);
+        let stored = values.get(&key_of(&[0, 0, 0, 2])).unwrap();
+        assert_eq!(stored.as_slice(), &9u32.to_le_bytes());
+    }
+
+    #[test]
+    fn vars_at_different_indexes_do_not_share_a_value() {
+        let (env, _) = memory_env();
+        let mut first = Var::<u32>::instance(env.clone(), 1);
+        let mut second = Var::<u32>::instance(env, 2);
+
+        first.set(1);
+        second.set(2);
+
+        assert_eq!(first.get(), Some(1));
+        assert_eq!(second.get(), Some(2));
+    }
+
+    #[test]
+    fn add_accumulates() {
+        let (env, _) = memory_env();
+        let mut var = Var::<u32>::instance(env, 0);
+
+        var.add(2);
+        var.add(3);
+
+        assert_eq!(var.get(), Some(5));
+    }
+
+    #[test]
+    fn subtract_takes_the_value_from_the_current_one() {
+        let (env, _) = memory_env();
+        let mut var = Var::<u32>::instance(env, 0);
+        var.set(10);
+
+        var.subtract(3);
+
+        assert_eq!(var.get(), Some(7));
+    }
+
+    #[test]
+    #[should_panic(expected = "SubtractionOverflow")]
+    fn subtract_below_zero_reverts() {
+        let (env, _) = memory_env();
+        let mut var = Var::<u32>::instance(env, 0);
+        var.set(1);
+
+        var.subtract(2);
+    }
+}

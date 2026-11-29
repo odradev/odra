@@ -724,4 +724,92 @@ mod tests {
         let path_key = env.child(1).child(20).current_key();
         assert_ne!(small_key, path_key);
     }
+
+    use crate::casper_types::CLType;
+    use crate::test_context::{with_context, MemoryContext};
+
+    fn address(n: u8) -> Address {
+        Address::Account(casper_types::account::AccountHash::new([n; 32]))
+    }
+
+    fn schema(ty: CLType) -> Schema {
+        let mut schema = Schema::new();
+        schema.with_elem("value", ty);
+        schema
+    }
+
+    fn stored_schemas(env: &ContractEnv) -> Schemas {
+        env.get_named_value(EVENTS_SCHEMA).unwrap()
+    }
+
+    #[test]
+    fn nth_caller_counts_back_from_the_caller() {
+        let (env, _) = with_context(MemoryContext {
+            call_stack: vec![address(1), address(2), address(3)],
+            ..Default::default()
+        });
+
+        assert_eq!(env.nth_caller(0), Some(address(2)));
+        assert_eq!(env.nth_caller(1), Some(address(1)));
+        assert_eq!(env.nth_caller(2), None);
+    }
+
+    #[test]
+    fn block_time_in_millis_and_seconds() {
+        let (env, _) = with_context(MemoryContext {
+            block_time: 5_500,
+            ..Default::default()
+        });
+
+        assert_eq!(env.get_block_time(), 5_500);
+        assert_eq!(env.get_block_time_millis(), 5_500);
+        assert_eq!(env.get_block_time_secs(), 5);
+    }
+
+    #[test]
+    fn non_reentrant_guard_is_released_after_the_call() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.non_reentrant_before();
+        exec.non_reentrant_after();
+        exec.non_reentrant_before();
+    }
+
+    #[test]
+    #[should_panic(expected = "ReentrantCall")]
+    fn non_reentrant_guard_rejects_a_nested_call() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.non_reentrant_before();
+        exec.non_reentrant_before();
+    }
+
+    #[test]
+    fn migrate_schemas_adds_new_and_keeps_equal_ones() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env.clone());
+
+        exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::U32))]));
+        exec.migrate_schemas(BTreeMap::from([
+            ("A".to_string(), schema(CLType::U32)),
+            ("B".to_string(), schema(CLType::Bool))
+        ]));
+
+        let schemas = stored_schemas(&env);
+        assert_eq!(schemas.0.len(), 2);
+        assert_eq!(schemas.0["A"], schema(CLType::U32));
+        assert_eq!(schemas.0["B"], schema(CLType::Bool));
+    }
+
+    #[test]
+    #[should_panic(expected = "SchemaMismatch")]
+    fn migrate_schemas_rejects_a_changed_schema() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::U32))]));
+        exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::Bool))]));
+    }
 }

@@ -1,0 +1,206 @@
+# Mutation testing of odra-core with mewtwo (cargo mewtwo skill).
+# Tier 1 is the crate's own tests; tier 2 runs the OdraVM suites above it
+# (odra-vm, odra-modules, the examples), only on a mutant that tier 1 lets through.
+[mewtwo]
+build-command = "cargo build -p odra-core"
+test-all-command = [
+    "cargo test -p odra-core",
+    "cargo test -p odra-vm && cargo test -p odra-modules --lib && cargo test -p odra-examples --lib",
+]
+test-one-command = "cargo test -p odra-core -- --exact TEST_NAME"
+
+[[mutations]]
+name = "arith_add_reports_sub_error"
+file = "src/arithmetic.rs"
+pattern = "true => Err(ArithmeticsError::AdditionOverflow.into()),"
+change = "true => Err(ArithmeticsError::SubtractingOverflow.into()),"
+
+[[mutations]]
+name = "arith_u256_drops_high_limb"
+file = "src/arithmetic.rs"
+pattern = "U256([n as u64, (n >> 64) as u64, 0, 0])"
+change = "U256([n as u64, 0, 0, 0])"
+
+[[mutations]]
+name = "list_push_keeps_len"
+file = "src/list.rs"
+pattern = "self.current_index.set(next_index + 1);"
+change = "self.current_index.set(next_index);"
+
+[[mutations]]
+name = "list_replace_bound_off_by_one"
+file = "src/list.rs"
+pattern = "if index >= self.len() {"
+change = "if index > self.len() {"
+
+[[mutations]]
+name = "list_replace_not_stored"
+file = "src/list.rs"
+pattern = """
+        self.values.set(&index, value);
+        prev_value"""
+change = """
+        let _ = value;
+        prev_value"""
+
+[[mutations]]
+name = "list_pop_keeps_len"
+file = "src/list.rs"
+pattern = "self.current_index.set(last);"
+change = ""
+
+[[mutations]]
+name = "list_pop_takes_first"
+file = "src/list.rs"
+pattern = "let last = next_index - 1;"
+change = "let last = 0;"
+
+[[mutations]]
+name = "list_iter_skips_last"
+file = "src/list.rs"
+pattern = "end: list.len()"
+change = "end: list.len().saturating_sub(1)"
+
+[[mutations]]
+name = "list_next_back_from_front"
+file = "src/list.rs"
+pattern = "let index = self.range.nth_back(0)?;"
+change = "let index = self.range.nth(0)?;"
+
+[[mutations]]
+name = "list_len_slot_moved"
+file = "src/list.rs"
+pattern = "current_index: Var::instance(env.child(index).into(), 1)"
+change = "current_index: Var::instance(env.child(index).into(), 2)"
+
+[[mutations]]
+name = "list_size_hint_no_upper"
+file = "src/list.rs"
+pattern = "(remaining, Some(remaining))"
+change = "(remaining, None)"
+
+[[mutations]]
+name = "list_count_zero"
+file = "src/list.rs"
+pattern = """
+    fn count(self) -> usize {
+        self.remaining()"""
+change = """
+    fn count(self) -> usize {
+        0"""
+
+[[mutations]]
+name = "list_is_empty_inverted"
+file = "src/list.rs"
+pattern = "self.len() == 0"
+change = "self.len() != 0"
+
+[[mutations]]
+name = "var_add_forgets_current"
+file = "src/var.rs"
+pattern = "let new_value = current_value.overflowing_add(value).unwrap_or_revert(self);"
+change = "let new_value = { let _ = current_value; value };"
+
+[[mutations]]
+name = "var_subtract_swapped"
+file = "src/var.rs"
+pattern = "current_value.overflowing_sub(value)"
+change = "value.overflowing_sub(current_value)"
+
+[[mutations]]
+name = "var_env_ignores_index"
+file = "src/var.rs"
+pattern = "self.env.child(self.index)"
+change = "self.env.child(0)"
+
+[[mutations]]
+name = "mapping_key_ignored"
+file = "src/mapping.rs"
+pattern = "env.add_to_mapping_data(&key);"
+change = "let _ = key;"
+
+[[mutations]]
+name = "mapping_get_or_default_index_zero"
+file = "src/mapping.rs"
+pattern = "Var::<V>::instance(Rc::new(env), self.index).get_or_default()"
+change = "Var::<V>::instance(Rc::new(env), 0).get_or_default()"
+
+[[mutations]]
+name = "mapping_module_index_zero"
+file = "src/mapping.rs"
+pattern = "SubModule::instance(Rc::new(env), self.index)"
+change = "SubModule::instance(Rc::new(env), 0)"
+
+[[mutations]]
+name = "seq_first_is_one"
+file = "src/sequence.rs"
+pattern = """
+                self.value.set(T::zero());
+                T::zero()"""
+change = """
+                self.value.set(T::zero());
+                T::one()"""
+
+[[mutations]]
+name = "seq_next_not_stored"
+file = "src/sequence.rs"
+pattern = "self.value.set(next);"
+change = ""
+
+[[mutations]]
+name = "env_child_keeps_depth"
+file = "src/contract_env.rs"
+pattern = "path_len: self.path_len + 1,"
+change = "path_len: self.path_len,"
+
+[[mutations]]
+name = "env_child_drops_mapping_data"
+file = "src/contract_env.rs"
+pattern = "mapping_data: self.mapping_data.clone(),"
+change = "mapping_data: Vec::new(),"
+
+[[mutations]]
+name = "env_key_ignores_mapping_data"
+file = "src/contract_env.rs"
+pattern = "key.extend_from_slice(&self.mapping_data);"
+change = ""
+
+[[mutations]]
+name = "env_nth_caller_off_by_one"
+file = "src/contract_env.rs"
+pattern = ".checked_sub(n + 2)"
+change = ".checked_sub(n + 1)"
+
+[[mutations]]
+name = "env_block_time_secs_in_millis"
+file = "src/contract_env.rs"
+pattern = "backend.get_block_time() / 1000"
+change = "backend.get_block_time()"
+
+[[mutations]]
+name = "env_reentrancy_check_inverted"
+file = "src/contract_env.rs"
+pattern = """
+        if status {
+            // Revert execution with ReentrantCall error"""
+change = """
+        if !status {
+            // Revert execution with ReentrantCall error"""
+
+[[mutations]]
+name = "env_reentrancy_never_released"
+file = "src/contract_env.rs"
+pattern = "            .set_value(consts::REENTRANCY_GUARD.as_slice(), false);"
+change = "            .set_value(consts::REENTRANCY_GUARD.as_slice(), true);"
+
+[[mutations]]
+name = "env_migrate_schemas_check_inverted"
+file = "src/contract_env.rs"
+pattern = "if *old_schema != new_schema {"
+change = "if *old_schema == new_schema {"
+
+[[mutations]]
+name = "env_migrate_schemas_not_added"
+file = "src/contract_env.rs"
+pattern = "old_schemas.0.insert(name, new_schema);"
+change = "let _ = (name, new_schema);"

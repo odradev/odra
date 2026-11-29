@@ -79,3 +79,22 @@ impl<T: Num + One + Zero + Default + Copy + ToBytes + FromBytes + CLTyped> Modul
     for Sequence<T>
 {
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_context::memory_env;
+
+    #[test]
+    fn counts_from_zero() {
+        let (env, _) = memory_env();
+        let mut seq = Sequence::<u32>::instance(env, 1);
+        assert_eq!(seq.get_current_value(), 0);
+
+        assert_eq!(seq.next_value(), 0);
+        assert_eq!(seq.next_value(), 1);
+        assert_eq!(seq.next_value(), 2);
+
+        assert_eq!(seq.get_current_value(), 2);
+    }
+}
