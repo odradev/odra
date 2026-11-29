@@ -1,12 +1,15 @@
 //! An in-memory [ContractContext] for the unit tests of the storage primitives and of
 //! [ContractEnv]: values, named values and dictionaries live in maps, a revert panics with
-//! the error's `Debug` output, and the key hash is blake2b, as on Casper and in OdraVM.
+//! the error's `Debug` output, and the key hash is blake2b, as on Casper and in OdraVM. And
+//! [FakeHost], a host backend that records what a [HostEnv](crate::host::HostEnv) asks of it.
 use crate::call_def::CallDef;
 use crate::casper_types::bytesrepr::Bytes;
-use crate::casper_types::{CLValue, Digest, PublicKey, Signature, U512};
+use crate::casper_types::{CLValue, Digest, PublicKey, RuntimeArgs, Signature, U512};
 use crate::consts::RANDOM_BYTES_COUNT;
+use crate::entry_point_callback::EntryPointsCaller;
 use crate::prelude::*;
 use crate::validator::ValidatorInfo;
+use crate::EventError;
 use crate::{ContractContext, ContractEnv};
 use std::collections::BTreeMap;
 
@@ -180,6 +183,272 @@ impl ContractContext for MemoryContext {
         _signature: &Signature,
         _public_key: &PublicKey
     ) -> bool {
+        unimplemented!()
+    }
+}
+
+/// A [HostContext](crate::host::HostContext) that records what the [HostEnv](crate::host::HostEnv)
+/// asks of it. Contracts are addresses only: a call or a deploy emits the `pending_events` and
+/// deploys the `pending_children`, and returns `call_result` (or empty bytes).
+#[derive(Default)]
+pub(crate) struct FakeHost {
+    /// The caller, or account [9; 32].
+    pub caller: RefCell<Option<Address>>,
+    /// The block time in milliseconds.
+    pub block_time: RefCell<u64>,
+    /// Events by contract.
+    pub events: RefCell<BTreeMap<Address, Vec<Bytes>>>,
+    /// Native events by contract.
+    pub native_events: RefCell<BTreeMap<Address, Vec<Bytes>>>,
+    /// Emitted (event, native event) by the next call or deploy.
+    pub pending_events: RefCell<Vec<(Address, Bytes, bool)>>,
+    /// Deployed by the next call, reported by `take_child_contracts`.
+    pub pending_children: RefCell<Vec<Address>>,
+    /// Children deployed and not taken yet.
+    pub children: RefCell<Vec<Address>>,
+    /// What the next calls return; `Ok(empty)` when `None`.
+    pub call_result: RefCell<Option<OdraResult<Bytes>>>,
+    /// Every call: address, entry point, attached amount, use_proxy.
+    pub calls: RefCell<Vec<(Address, String, U512, bool)>>,
+    /// Every deploy and upgrade: name and the entry points it was given.
+    pub installs: RefCell<Vec<(String, Vec<String>)>>,
+    /// Every registration: address and name.
+    pub registered: RefCell<Vec<(Address, String)>>,
+    /// What `has_contract` answers; `true` when `None`.
+    pub has_contract: RefCell<Option<bool>>,
+    /// The number of deploys so far, for the next address.
+    pub deployed: RefCell<u8>,
+    /// Snapshots taken and restored.
+    pub snapshots: RefCell<(u32, u32)>
+}
+
+impl FakeHost {
+    fn run_pending(&self) {
+        for (address, event, native) in self.pending_events.borrow_mut().drain(..) {
+            let events = if native {
+                &self.native_events
+            } else {
+                &self.events
+            };
+            events.borrow_mut().entry(address).or_default().push(event);
+        }
+        let children: Vec<Address> = self.pending_children.borrow_mut().drain(..).collect();
+        self.children.borrow_mut().extend(children);
+    }
+
+    fn entry_point_names(caller: &EntryPointsCaller) -> Vec<String> {
+        caller
+            .entry_points()
+            .iter()
+            .map(|ep| ep.name.clone())
+            .collect()
+    }
+}
+
+/// A contract address made of one repeated byte.
+pub(crate) fn contract(n: u8) -> Address {
+    Address::Contract(casper_types::contracts::ContractPackageHash::new([n; 32]))
+}
+
+/// An account address made of one repeated byte.
+pub(crate) fn account(n: u8) -> Address {
+    Address::Account(casper_types::account::AccountHash::new([n; 32]))
+}
+
+impl crate::host::HostContext for FakeHost {
+    fn set_caller(&self, caller: Address) {
+        *self.caller.borrow_mut() = Some(caller);
+    }
+
+    fn set_gas(&self, _gas: u64) {}
+
+    fn caller(&self) -> Address {
+        self.caller.borrow().unwrap_or(account(9))
+    }
+
+    fn get_account(&self, index: usize) -> Address {
+        account(index as u8)
+    }
+
+    fn get_validator(&self, _index: usize) -> PublicKey {
+        unimplemented!()
+    }
+
+    fn remove_validator(&self, _index: usize) {
+        unimplemented!()
+    }
+
+    fn balance_of(&self, _address: &Address) -> U512 {
+        unimplemented!()
+    }
+
+    fn advance_block_time(&self, time_diff: u64) {
+        *self.block_time.borrow_mut() += time_diff;
+    }
+
+    fn advance_with_auctions(&self, time_diff: u64) {
+        *self.block_time.borrow_mut() += time_diff;
+    }
+
+    fn auction_delay(&self) -> u64 {
+        unimplemented!()
+    }
+
+    fn unbonding_delay(&self) -> u64 {
+        unimplemented!()
+    }
+
+    fn delegated_amount(&self, _delegator: Address, _validator: PublicKey) -> U512 {
+        unimplemented!()
+    }
+
+    fn block_time(&self) -> u64 {
+        *self.block_time.borrow()
+    }
+
+    fn take_snapshot(&self) {
+        self.snapshots.borrow_mut().0 += 1;
+    }
+
+    fn restore_snapshot(&self) {
+        self.snapshots.borrow_mut().1 += 1;
+    }
+
+    fn get_event(&self, contract_address: &Address, index: u32) -> Result<Bytes, EventError> {
+        self.events
+            .borrow()
+            .get(contract_address)
+            .and_then(|events| events.get(index as usize).cloned())
+            .ok_or(EventError::IndexOutOfBounds)
+    }
+
+    fn get_native_event(
+        &self,
+        contract_address: &Address,
+        index: u32
+    ) -> Result<Bytes, EventError> {
+        self.native_events
+            .borrow()
+            .get(contract_address)
+            .and_then(|events| events.get(index as usize).cloned())
+            .ok_or(EventError::IndexOutOfBounds)
+    }
+
+    fn get_events_count(&self, contract_address: &Address) -> Result<u32, EventError> {
+        let events = self.events.borrow();
+        Ok(events.get(contract_address).map_or(0, |e| e.len() as u32))
+    }
+
+    fn get_native_events_count(&self, contract_address: &Address) -> Result<u32, EventError> {
+        let events = self.native_events.borrow();
+        Ok(events.get(contract_address).map_or(0, |e| e.len() as u32))
+    }
+
+    fn call_contract(
+        &self,
+        address: &Address,
+        call_def: CallDef,
+        use_proxy: bool
+    ) -> OdraResult<Bytes> {
+        self.calls.borrow_mut().push((
+            *address,
+            call_def.entry_point().to_string(),
+            call_def.amount(),
+            use_proxy
+        ));
+        self.run_pending();
+        self.call_result
+            .borrow()
+            .clone()
+            .unwrap_or(Ok(Bytes::new()))
+    }
+
+    fn new_contract(
+        &self,
+        name: &str,
+        _init_args: RuntimeArgs,
+        entry_points_caller: EntryPointsCaller
+    ) -> OdraResult<Address> {
+        self.installs.borrow_mut().push((
+            name.to_string(),
+            Self::entry_point_names(&entry_points_caller)
+        ));
+        *self.deployed.borrow_mut() += 1;
+        let address = contract(*self.deployed.borrow());
+        self.run_pending();
+        Ok(address)
+    }
+
+    fn upgrade_contract(
+        &self,
+        name: &str,
+        contract_to_upgrade: Address,
+        _upgrade_args: RuntimeArgs,
+        entry_points_caller: EntryPointsCaller
+    ) -> OdraResult<Address> {
+        self.installs.borrow_mut().push((
+            name.to_string(),
+            Self::entry_point_names(&entry_points_caller)
+        ));
+        self.run_pending();
+        Ok(contract_to_upgrade)
+    }
+
+    fn register_contract(
+        &self,
+        address: Address,
+        contract_name: String,
+        _entry_points_caller: EntryPointsCaller
+    ) {
+        self.registered.borrow_mut().push((address, contract_name));
+    }
+
+    fn has_contract(&self, _address: &Address) -> bool {
+        self.has_contract.borrow().unwrap_or(true)
+    }
+
+    fn take_child_contracts(&self) -> Vec<Address> {
+        self.children.borrow_mut().drain(..).collect()
+    }
+
+    fn contract_env(&self) -> ContractEnv {
+        unimplemented!()
+    }
+
+    fn gas_report(&self) -> crate::GasReport {
+        unimplemented!()
+    }
+
+    fn last_call_gas_cost(&self) -> u64 {
+        7
+    }
+
+    fn sign_message(&self, _message: &Bytes, _address: &Address) -> Bytes {
+        unimplemented!()
+    }
+
+    fn public_key(&self, _address: &Address) -> PublicKey {
+        unimplemented!()
+    }
+
+    fn transfer(&self, _to: Address, _amount: U512) -> OdraResult<()> {
+        Ok(())
+    }
+
+    fn get_storage_value(&self, _address: &Address, _key: &[u8]) -> Option<Bytes> {
+        unimplemented!()
+    }
+
+    fn get_named_value(&self, _address: &Address, _name: &str) -> Option<Bytes> {
+        unimplemented!()
+    }
+
+    fn get_dictionary_value(
+        &self,
+        _address: &Address,
+        _dictionary_name: &str,
+        _key: &[u8]
+    ) -> Option<Bytes> {
         unimplemented!()
     }
 }

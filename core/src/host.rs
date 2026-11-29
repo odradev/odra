@@ -723,4 +723,237 @@ mod test {
         assert_eq!(contract.events_count, 2);
         assert_eq!(contract.current_version, 1);
     }
+
+    use crate::entry_point_callback::EntryPoint as Ep;
+    use crate::test_context::{account, contract, FakeHost};
+    use casper_types::bytesrepr::ToBytes;
+
+    fn fake_env() -> (HostEnv, Rc<FakeHost>) {
+        let host = Rc::new(FakeHost::default());
+        (HostEnv::new(host.clone()), host)
+    }
+
+    fn entry_points(names: &[&str]) -> EntryPointsCaller {
+        let eps = names
+            .iter()
+            .map(|name| Ep::new(name.to_string(), vec![]))
+            .collect();
+        EntryPointsCaller::new(eps, |_, _| Ok(Bytes::default()))
+    }
+
+    fn event(n: u8) -> Bytes {
+        Bytes::from(vec![n])
+    }
+
+    /// The next call or deploy emits `event(n)` from `address`.
+    fn emit_next(host: &FakeHost, address: Address, n: u8, native: bool) {
+        host.pending_events
+            .borrow_mut()
+            .push((address, event(n), native));
+    }
+
+    fn deploy(env: &HostEnv, name: &str) -> Address {
+        env.new_contract(name, RuntimeArgs::new(), entry_points(&["init", "run"]))
+            .unwrap()
+    }
+
+    fn call(env: &HostEnv, address: Address) -> OdraResult<()> {
+        env.call_contract::<()>(address, CallDef::new("run", true, RuntimeArgs::new()))
+    }
+
+    #[test]
+    fn set_caller_passes_an_account_on() {
+        let (env, host) = fake_env();
+        env.set_caller(account(3));
+        assert_eq!(*host.caller.borrow(), Some(account(3)));
+    }
+
+    #[test]
+    #[should_panic(expected = "Caller cannot be a contract")]
+    fn set_caller_rejects_a_contract() {
+        let (env, _) = fake_env();
+        env.set_caller(contract(3));
+    }
+
+    #[test]
+    fn block_time_in_millis_and_seconds() {
+        let (env, _) = fake_env();
+        env.advance_block_time(5_500u64);
+        assert_eq!(env.block_time(), 5_500);
+        assert_eq!(env.block_time_millis(), 5_500);
+        assert_eq!(env.block_time_secs(), 5);
+
+        env.advance_block_time(Duration::from_secs(2));
+        assert_eq!(env.block_time(), 7_500);
+    }
+
+    #[test]
+    fn restore_snapshot_forgets_the_contracts_deployed_since() {
+        let (env, host) = fake_env();
+        let first = deploy(&env, "First");
+        env.take_snapshot();
+        deploy(&env, "Second");
+
+        env.restore_snapshot();
+
+        let known: Vec<Address> = env.deployed_contracts.borrow().keys().copied().collect();
+        assert_eq!(known, vec![first]);
+        assert_eq!(*host.snapshots.borrow(), (1, 1));
+    }
+
+    #[test]
+    fn a_deploy_drops_upgrade_and_an_upgrade_drops_init() {
+        let (env, host) = fake_env();
+        let all = || entry_points(&["init", "upgrade", "run"]);
+
+        let address = env.new_contract("C", RuntimeArgs::new(), all()).unwrap();
+        env.upgrade_contract("C", address, RuntimeArgs::new(), all())
+            .unwrap();
+
+        let installs = host.installs.borrow();
+        assert_eq!(installs[0].1, vec!["init", "run"]);
+        assert_eq!(installs[1].1, vec!["upgrade", "run"]);
+    }
+
+    #[test]
+    fn the_events_of_init_belong_to_the_deploy() {
+        let (env, host) = fake_env();
+        emit_next(&host, contract(1), 1, false);
+        let address = deploy(&env, "C");
+        assert_eq!(address, contract(1));
+
+        call(&env, address).unwrap();
+        assert!(env.last_call_result(address).events().is_empty());
+
+        emit_next(&host, address, 2, false);
+        call(&env, address).unwrap();
+        assert_eq!(env.last_call_result(address).events(), vec![event(2)]);
+    }
+
+    #[test]
+    fn an_upgrade_of_a_known_contract_bumps_its_version_and_renames_it() {
+        let (env, _) = fake_env();
+        let address = deploy(&env, "C");
+
+        env.upgrade_contract("D", address, RuntimeArgs::new(), entry_points(&[]))
+            .unwrap();
+
+        let contracts = env.deployed_contracts.borrow();
+        let contract = contracts.get(&address).unwrap();
+        assert_eq!(contract.name.as_deref(), Some("D"));
+        assert_eq!(contract.current_version, 1);
+    }
+
+    #[test]
+    fn a_deployed_contract_is_known_by_its_name() {
+        let (env, _) = fake_env();
+        let address = deploy(&env, "C");
+        let contracts = env.deployed_contracts.borrow();
+        assert_eq!(contracts.get(&address).unwrap().name.as_deref(), Some("C"));
+    }
+
+    #[test]
+    fn a_registered_contract_is_named_and_its_old_events_are_skipped() {
+        let (env, host) = fake_env();
+        host.events
+            .borrow_mut()
+            .insert(contract(5), vec![event(1), event(2)]);
+
+        env.register_contract(contract(5), "R".to_string(), entry_points(&[]));
+        call(&env, contract(5)).unwrap();
+
+        let contracts = env.deployed_contracts.borrow().clone();
+        assert_eq!(
+            contracts.get(&contract(5)).unwrap().name.as_deref(),
+            Some("R")
+        );
+        assert!(env.last_call_result(contract(5)).events().is_empty());
+    }
+
+    #[test]
+    fn register_contract_ref_registers_a_known_contract_the_backend_does_not_report() {
+        let (env, host) = fake_env();
+        let address = deploy(&env, "A");
+        *host.has_contract.borrow_mut() = Some(false);
+
+        env.register_contract_ref(address, "A".to_string(), || entry_points(&[]));
+        assert!(host.registered.borrow().is_empty());
+
+        env.register_contract_ref(address, "B".to_string(), || entry_points(&[]));
+        assert_eq!(*host.registered.borrow(), vec![(address, "B".to_string())]);
+    }
+
+    #[test]
+    fn call_contract_uses_the_proxy_for_a_return_value_or_tokens() {
+        let (env, host) = fake_env();
+        let address = contract(1);
+        let run = || CallDef::new("run", true, RuntimeArgs::new());
+
+        env.call_contract::<()>(address, run()).unwrap();
+        *host.call_result.borrow_mut() = Some(Ok(Bytes::from(5u32.to_bytes().unwrap())));
+        assert_eq!(env.call_contract::<u32>(address, run()), Ok(5));
+        *host.call_result.borrow_mut() = None;
+        env.call_contract::<()>(address, run().with_amount(10.into()))
+            .unwrap();
+
+        let proxies: Vec<bool> = host.calls.borrow().iter().map(|c| c.3).collect();
+        assert_eq!(proxies, vec![false, true, true]);
+    }
+
+    #[test]
+    fn the_children_of_a_failed_call_are_not_tracked() {
+        let (env, host) = fake_env();
+        host.pending_children.borrow_mut().push(contract(7));
+        *host.call_result.borrow_mut() = Some(Err(ExecutionError::UnwrapError.into()));
+        assert!(call(&env, contract(1)).is_err());
+        assert!(!env.deployed_contracts.borrow().contains_key(&contract(7)));
+
+        host.pending_children.borrow_mut().push(contract(8));
+        *host.call_result.borrow_mut() = None;
+        call(&env, contract(1)).unwrap();
+        assert!(env.deployed_contracts.borrow().contains_key(&contract(8)));
+    }
+
+    #[test]
+    fn the_events_of_a_child_belong_to_the_call_that_deployed_it() {
+        let (env, host) = fake_env();
+        host.pending_children.borrow_mut().push(contract(7));
+        emit_next(&host, contract(7), 1, false);
+
+        call(&env, contract(1)).unwrap();
+
+        assert_eq!(env.last_call_result(contract(7)).events(), vec![event(1)]);
+    }
+
+    #[test]
+    fn a_child_deployed_while_events_are_not_captured_starts_from_its_current_events() {
+        let (env, host) = fake_env();
+        env.set_captures_events(false);
+        host.pending_children.borrow_mut().push(contract(7));
+        emit_next(&host, contract(7), 1, false);
+        call(&env, contract(1)).unwrap();
+
+        env.set_captures_events(true);
+        call(&env, contract(1)).unwrap();
+
+        assert!(env.last_call_result(contract(7)).events().is_empty());
+    }
+
+    #[test]
+    fn last_call_has_the_events_and_native_events_of_the_call() {
+        let (env, host) = fake_env();
+        let address = deploy(&env, "C");
+        emit_next(&host, address, 1, false);
+        emit_next(&host, address, 2, true);
+        env.set_caller(account(3));
+
+        call(&env, address).unwrap();
+
+        let last = env.last_call_result(address);
+        assert_eq!(last.events(), vec![event(1)]);
+        assert_eq!(last.native_events(), vec![event(2)]);
+        assert_eq!(last.callee_contract_address(), address);
+        assert_eq!(last.callee_contract_caller(), account(3));
+        assert_eq!(last.callee_contract_gas_used(), 7);
+    }
 }

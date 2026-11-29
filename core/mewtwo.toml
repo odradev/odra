@@ -204,3 +204,175 @@ name = "env_migrate_schemas_not_added"
 file = "src/contract_env.rs"
 pattern = "old_schemas.0.insert(name, new_schema);"
 change = "let _ = (name, new_schema);"
+
+[[mutations]]
+name = "host_set_caller_allows_contract"
+file = "src/host.rs"
+pattern = "if address.is_contract() {"
+change = "if false {"
+
+[[mutations]]
+name = "host_block_time_secs_in_millis"
+file = "src/host.rs"
+pattern = "backend.block_time() / 1000"
+change = "backend.block_time()"
+
+[[mutations]]
+name = "host_snapshot_not_saved"
+file = "src/host.rs"
+pattern = "*self.deployed_contracts_snapshot.borrow_mut() = Some(deployed_contracts);"
+change = "let _ = deployed_contracts;"
+
+[[mutations]]
+name = "host_restore_keeps_contracts"
+file = "src/host.rs"
+pattern = "*self.deployed_contracts.borrow_mut() = deployed_contracts.clone();"
+change = "let _ = deployed_contracts;"
+
+[[mutations]]
+name = "host_restore_skips_backend"
+file = "src/host.rs"
+pattern = "backend.restore_snapshot();"
+change = "let _ = backend;"
+
+[[mutations]]
+name = "host_new_contract_keeps_upgrade_ep"
+file = "src/host.rs"
+pattern = 'entry_points_caller.remove_entry_point("upgrade");'
+change = ""
+
+[[mutations]]
+name = "host_upgrade_keeps_init_ep"
+file = "src/host.rs"
+pattern = 'entry_points_caller.remove_entry_point("init");'
+change = ""
+
+[[mutations]]
+name = "host_new_contract_skips_init_events"
+file = "src/host.rs"
+pattern = """
+        if *self.captures_events.borrow() {
+            self.init_events(&contract_address);"""
+change = """
+        if false {
+            self.init_events(&contract_address);"""
+
+[[mutations]]
+name = "host_new_contract_loses_name"
+file = "src/host.rs"
+pattern = "DeployedContract::with_name(contract_address, name)"
+change = "DeployedContract::new(contract_address)"
+
+[[mutations]]
+name = "host_upgrade_version_not_bumped"
+file = "src/host.rs"
+pattern = "contract.current_version += 1;"
+change = ""
+
+[[mutations]]
+name = "host_upgrade_name_not_set"
+file = "src/host.rs"
+pattern = "contract.name = Some(String::from(name));"
+change = ""
+
+[[mutations]]
+name = "host_upgrade_newly_known_inverted"
+file = "src/host.rs"
+pattern = "let newly_known = !contracts.contains_key(&upgraded_contract);"
+change = "let newly_known = contracts.contains_key(&upgraded_contract);"
+
+[[mutations]]
+name = "host_register_name_not_set"
+file = "src/host.rs"
+pattern = ".name = Some(contract_name);"
+change = ".name = { let _ = contract_name; None };"
+
+[[mutations]]
+name = "host_register_skips_init_events"
+file = "src/host.rs"
+pattern = """
+        if *self.captures_events.borrow() {
+            self.init_events(&address);"""
+change = """
+        if false {
+            self.init_events(&address);"""
+
+[[mutations]]
+name = "host_register_ref_name_check_inverted"
+file = "src/host.rs"
+pattern = "Some(contract) if contract.name.as_ref() == Some(&contract_name) => return,"
+change = "Some(contract) if contract.name.as_ref() != Some(&contract_name) => return,"
+
+[[mutations]]
+name = "host_register_ref_needs_both"
+file = "src/host.rs"
+pattern = "if known || self.backend.has_contract(&address) {"
+change = "if known && self.backend.has_contract(&address) {"
+
+[[mutations]]
+name = "host_call_proxy_ignores_amount"
+file = "src/host.rs"
+pattern = "let use_proxy = T::cl_type() != <()>::cl_type() || !call_def.amount().is_zero();"
+change = "let use_proxy = T::cl_type() != <()>::cl_type();"
+
+[[mutations]]
+name = "host_call_proxy_ignores_return_type"
+file = "src/host.rs"
+pattern = "let use_proxy = T::cl_type() != <()>::cl_type() || !call_def.amount().is_zero();"
+change = "let use_proxy = !call_def.amount().is_zero();"
+
+[[mutations]]
+name = "host_call_tracks_children_of_failed_call"
+file = "src/host.rs"
+pattern = "self.track_child_contracts(call_result.is_ok());"
+change = "self.track_child_contracts(true);"
+
+[[mutations]]
+name = "host_track_children_ignores_failure"
+file = "src/host.rs"
+pattern = """
+        if !succeeded {
+            return;"""
+change = """
+        if false {
+            return;"""
+
+[[mutations]]
+name = "host_child_always_initialized"
+file = "src/host.rs"
+pattern = "contract.events_initialized = captures_events;"
+change = "contract.events_initialized = true;"
+
+[[mutations]]
+name = "host_raw_call_capture_inverted"
+file = "src/host.rs"
+pattern = "if captures_events {"
+change = "if !captures_events {"
+
+[[mutations]]
+name = "host_raw_call_native_as_events"
+file = "src/host.rs"
+pattern = "events_map.insert(*contract_address, events);"
+change = "events_map.insert(*contract_address, native_events.clone());"
+
+[[mutations]]
+name = "host_last_call_caller_is_callee"
+file = "src/host.rs"
+pattern = """
+            backend.caller(),
+            last_call_gas_cost,"""
+change = """
+            address,
+            last_call_gas_cost,"""
+
+[[mutations]]
+name = "host_duration_in_secs"
+file = "src/host.rs"
+pattern = "u64::try_from(self.as_millis())"
+change = "u64::try_from(self.as_secs() as u128)"
+
+[[mutations]]
+name = "host_transfer_allows_contract"
+file = "src/host.rs"
+pattern = "if to.is_contract() {"
+change = "if false {"
