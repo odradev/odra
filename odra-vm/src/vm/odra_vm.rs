@@ -1805,6 +1805,21 @@ mod tests {
     }
 
     #[test]
+    fn the_contract_env_sees_the_call_stack_and_the_attached_value() {
+        let instance = OdraVm::new();
+        let account = instance.get_account(0);
+        let contract = utils::contract_address_from_u32(1);
+        let call_def =
+            CallDef::new(TEST_ENTRY_POINT, true, RuntimeArgs::new()).with_amount(U512::from(5));
+        let element = CallstackElement::new_contract_call(String::from("C"), contract, call_def);
+        instance.state.borrow_mut().push_callstack_element(element);
+        let env = OdraVmContractEnv::new(instance.clone());
+        let env = env.borrow();
+        assert_eq!(env.call_stack(), vec![account, contract]);
+        assert_eq!(env.attached_value(), U512::from(5));
+    }
+
+    #[test]
     fn the_host_reads_accounts_and_their_keys() {
         let vm = OdraVm::new();
         let host = OdraVmHost::new(vm.clone());

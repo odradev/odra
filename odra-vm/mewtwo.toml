@@ -1410,3 +1410,127 @@ pattern = """
 change = """
     fn block_time(&self) -> u64 {
         0"""
+
+[[mutations]]
+name = "b8_storage_restore_drops_state"
+file = "src/vm/storage.rs"
+pattern = """
+        if let Some(snapshot) = self.state_snapshot.clone() {
+            self.state = snapshot;"""
+change = """
+        if let Some(snapshot) = self.state_snapshot.clone() {
+            self.state = Default::default();"""
+
+[[mutations]]
+name = "b8_storage_take_snapshot_skips_state"
+file = "src/vm/storage.rs"
+pattern = "self.state_snapshot = Some(self.state.clone());"
+change = "self.state_snapshot = None;"
+
+[[mutations]]
+name = "b8_vm_revert_nested_restores"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        state.set_error(error.clone());
+        state.clear_callstack();"""
+change = "        state.set_error(error.clone());"
+
+[[mutations]]
+name = "b8_vm_call_result_not_returned"
+file = "src/vm/odra_vm.rs"
+pattern = "Ok(bytes) => self.handle_call_result(bytes)"
+change = "Ok(bytes) => { self.handle_call_result(bytes); Bytes::new() }"
+
+[[mutations]]
+name = "b8_vm_upgrade_contract_other_address"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        contract_register.add(contract_to_upgrade, contract);
+        contract_to_upgrade"""
+change = """
+        contract_register.add(contract_to_upgrade, contract);
+        super::utils::contract_address_from_u32(0)"""
+
+[[mutations]]
+name = "b8_vm_has_contract_inverted"
+file = "src/vm/odra_vm.rs"
+pattern = "self.contract_register.borrow().get(address).is_some()"
+change = "self.contract_register.borrow().get(address).is_none()"
+
+[[mutations]]
+name = "b8_state_undelegate_returns_to_validator"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let transfer = AwaitingTransfer {
+            from: self.validator_account[&validator],
+            to: delegator,
+            amount,
+            transfer_unlock
+        };"""
+change = """
+        let transfer = AwaitingTransfer {
+            from: self.validator_account[&validator],
+            to: self.validator_account[&validator],
+            amount,
+            transfer_unlock
+        };"""
+
+[[mutations]]
+name = "b8_state_auction_total_one_validator"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+                .fold(U512::zero(), |acc, validator_info| {
+                    acc + validator_info.staked_amount
+                });"""
+change = """
+                .fold(U512::zero(), |acc, validator_info| {
+                    acc.max(validator_info.staked_amount)
+                });"""
+
+[[mutations]]
+name = "b8_state_events_count_off"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+            return Err(EventError::CouldntExtractEventData);
+        }
+        Ok(events.unwrap().len() as u32)
+    }
+
+    pub fn get_native_events_count"""
+change = """
+            return Err(EventError::CouldntExtractEventData);
+        }
+        Ok(events.unwrap().len() as u32 - 1)
+    }
+
+    pub fn get_native_events_count"""
+
+[[mutations]]
+name = "b8_env_call_stack_reversed"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.call_stack()"
+change = "self.vm.call_stack().into_iter().rev().collect()"
+
+[[mutations]]
+name = "b8_env_attached_value_zero"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.attached_value()"
+change = "U512::zero()"
+
+[[mutations]]
+name = "b8_host_storage_dict_none"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.get_dictionary_value(address, dictionary_name, key)"
+change = "{ let _ = (address, dictionary_name, key); None }"
+
+[[mutations]]
+name = "b8_host_events_count_native"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.get_events_count(contract_address)"
+change = "self.vm.get_native_events_count(contract_address)"
+
+[[mutations]]
+name = "b8_hook_contract_from_prefix_end"
+file = "src/panic_hook.rs"
+pattern = "let contract_part = &panic_message[contract_idx..];"
+change = "let contract_part = &panic_message[contract_idx + 1..];"
