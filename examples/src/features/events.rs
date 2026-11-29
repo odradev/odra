@@ -237,6 +237,31 @@ mod tests {
     }
 
     #[test]
+    fn native_events_keep_their_order_across_an_upgrade() {
+        let test_env = odra_test::env();
+        let mut party = PartyContract::deploy_with_cfg(
+            &test_env,
+            NoArgs,
+            InstallConfig::upgradable::<PartyContract>()
+        );
+        test_env.advance_block_time(Duration::from_millis(10));
+        party.emit();
+        let mut party = PartyContract::try_upgrade(&test_env, party.address(), NoArgs).unwrap();
+        test_env.advance_block_time(Duration::from_millis(10));
+        party.emit();
+
+        let times: Vec<u64> = (0..3)
+            .map(|i| {
+                test_env
+                    .get_native_event::<NativePartyStarted, _>(&party, i)
+                    .unwrap()
+                    .block_time
+            })
+            .collect();
+        assert_eq!(times, vec![0, 10, 20]);
+    }
+
+    #[test]
     fn nested_reverted_call_emits_nothing() {
         let test_env = odra_test::env();
         let mut party = PartyContract::deploy(&test_env, NoArgs);

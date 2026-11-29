@@ -1731,6 +1731,83 @@ change = """
             .entry(address)
             .or_insert(OffchainContract::new(name, &entry_points_caller));"""
 
+[[mutations]]
+name = "host_auctions_only_time"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow_mut().advance_with_auctions(time_diff)"
+change = "        self.vm.borrow_mut().advance_block_time(time_diff)"
+
+[[mutations]]
+name = "host_caller_first_account"
+file = "src/casper_host.rs"
+pattern = """
+    fn caller(&self) -> Address {
+        self.vm.borrow().get_caller()"""
+change = """
+    fn caller(&self) -> Address {
+        self.vm.borrow().get_account(0)"""
+
+[[mutations]]
+name = "native_events_newest_version_first"
+file = "src/vm/casper_vm.rs"
+pattern = "                package.versions().contract_hashes().copied().collect()"
+change = "                package.versions().contract_hashes().copied().collect::<Vec<_>>().into_iter().rev().collect()"
+
+[[mutations]]
+name = "gas_used_of_active_account"
+file = "src/vm/casper_vm.rs"
+pattern = "            Address::Account(address) => self.gas_used.get(address).cloned().unwrap_or_default(),"
+change = "            Address::Account(address) => self.gas_used.get(&self.active_account_hash()).cloned().unwrap_or_default(),"
+
+[[mutations]]
+name = "contract_balance_of_package_entity"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            Address::Contract(package_hash) => {
+                self.get_contract_cspr_balance(&address.as_package_hash().unwrap())
+            }"""
+change = "            Address::Contract(package_hash) => U512::zero(),"
+
+[[mutations]]
+name = "events_count_of_account_panics"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let package_hash = contract_address.as_package_hash();
+        if package_hash.is_none() {"""
+change = """
+        let package_hash = Some(contract_address.as_package_hash().unwrap());
+        if package_hash.is_none() {"""
+
+[[mutations]]
+name = "sign_message_other_bytes"
+file = "src/vm/casper_vm.rs"
+pattern = "        let signature = odra_core::casper_types::crypto::sign(message, secret_key, public_key)"
+change = "        let signature = odra_core::casper_types::crypto::sign(message.to_bytes().unwrap(), secret_key, public_key)"
+
+[[mutations]]
+name = "off_self_address_is_account"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn self_address(&self) -> Address {
+        self.current_address()
+    }"""
+change = """
+    fn self_address(&self) -> Address {
+        *self.callstack.borrow().first().address()
+    }"""
+
+[[mutations]]
+name = "host_get_validator_next"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_validator(index)"
+change = "        self.vm.borrow().get_validator((index + 1) % 5)"
+
+[[mutations]]
+name = "host_offchain_caller_is_first_account"
+file = "src/casper_host.rs"
+pattern = "            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));"
+change = "            callstack.push(CallstackElement::new_account(self.vm.borrow().get_account(0)));"
+
 [[multi-mutations]]
 name = "host_offchain_error_stale"
 mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]
