@@ -1,0 +1,13 @@
+# Mutation testing of odra-casper-proxy-caller with mewtwo (cargo mewtwo skill).
+# The proxy caller only runs as session wasm. The build command builds the wasm the way
+# `just build-proxy-callers` does and copies proxy_caller_with_return.wasm into
+# odra-casper/test-vm/resources, which test-vm embeds with include_bytes!; the test command runs
+# the examples suite on CasperVM and then puts the committed file back with git checkout, so
+# the committed wasm never changes. Check with `just check-proxy-callers` and `git status` after
+# a run that was interrupted. proxy_caller.wasm (no return value) is embedded only by
+# odra-wasm-client and is not tested here. Needs cargo-odra, wasm-opt and wasm-strip.
+[mewtwo]
+build-command = "cargo build --release --target wasm32-unknown-unknown --target-dir ../../target && cp ../../target/wasm32-unknown-unknown/release/proxy_caller_with_return.wasm ../../target/proxy_caller_mutant.wasm && wasm-strip ../../target/proxy_caller_mutant.wasm && wasm-opt -O3 --enable-bulk-memory --signext-lowering --llvm-memory-copy-fill-lowering ../../target/proxy_caller_mutant.wasm -o ../../target/proxy_caller_mutant.wasm && cp ../../target/proxy_caller_mutant.wasm ../test-vm/resources/proxy_caller_with_return.wasm"
+test-all-command = "cd ../../examples && cargo odra build && ODRA_BACKEND=casper cargo test --lib; status=$?; git checkout -- ../odra-casper/test-vm/resources/proxy_caller_with_return.wasm; exit $status"
+timeout-seconds = 900
+build-timeout-seconds = 600

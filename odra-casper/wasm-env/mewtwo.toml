@@ -1,0 +1,542 @@
+# Mutation testing of odra-casper-wasm-env with mewtwo (cargo mewtwo skill).
+# The crate only runs inside contract wasm, so a mutant is observed by rebuilding the wasm of
+# a few example contracts and running their tests on CasperVM. Each tier rebuilds its own set
+# of contracts (cargo odra build only rebuilds what changed) and runs the tests that deploy
+# them; a later tier runs only on a mutant the earlier ones let through. Run `cargo odra build`
+# once in `examples` first: the tests of the contracts no tier rebuilds use that wasm.
+# Needs cargo-odra, wasm-opt and wasm-strip (the odra-dev image has them).
+[mewtwo]
+build-command = "cargo build -p odra-casper-wasm-env --target wasm32-unknown-unknown --release"
+test-all-command = [
+    "cd ../../examples && cargo odra build -c \"HostContract PublicWallet WalletProxy OwnedContract DogContract2 CallStackProbe CallStackRelay PartyContract PartyRelay EnvProbe\" && ODRA_BACKEND=casper cargo test --lib -- features::host_functions features::native_token features::handling_errors features::storage::mapping features::call_stack features::events features::wasm_env::probe_tests",
+    "cd ../../examples && cargo odra build -c \"CounterV1 CounterV2 CounterV3 CounterFactory BetterCounterFactory Counter TenCounterFactory ValidatorsContract SignatureVerifier GaslessCep18 FTokenFactory FactoryProxy FToken StackProbeFactory\" && ODRA_BACKEND=casper cargo test --lib -- features::upgrade factory::counter features::validators features::signature_verifier contracts::gasless_cep18 factory::token features::wasm_env::install_tests features::wasm_env::factory_tests",
+]
+timeout-seconds = 600
+build-timeout-seconds = 600
+
+[[mutations]]
+name = "install_key_override_check_dropped"
+file = "src/host_functions.rs"
+pattern = "    if package_hash_key.is_some() && !allow_key_override {"
+change = "    if false {"
+
+[[mutations]]
+name = "install_upgradable_flag_inverted"
+file = "src/host_functions.rs"
+pattern = "    if is_upgradable {"
+change = "    if !is_upgradable {"
+
+[[mutations]]
+name = "install_init_skipped"
+file = "src/host_functions.rs"
+pattern = "    if has_init {"
+change = "    if false {"
+
+[[mutations]]
+name = "install_init_access_not_revoked"
+file = "src/host_functions.rs"
+pattern = "        revoke_access_to_user_group(contract_package_hash, CONSTRUCTOR_GROUP_NAME, init_access);"
+change = "        let _ = init_access;"
+
+[[mutations]]
+name = "install_upgrader_access_kept"
+file = "src/host_functions.rs"
+pattern = """
+    let upgrade_access = create_contract_user_group(contract_package_hash, UPGRADER_GROUP_NAME);
+    storage::remove_contract_user_group_urefs(
+        contract_package_hash,
+        UPGRADER_GROUP_NAME,
+        BTreeSet::from([upgrade_access])
+    )
+    .unwrap_or_revert();
+"""
+change = """
+    let upgrade_access = create_contract_user_group(contract_package_hash, UPGRADER_GROUP_NAME);
+"""
+
+[[mutations]]
+name = "install_factory_migrate_events_ep_missing"
+file = "src/host_functions.rs"
+pattern = """
+    if is_factory {
+        entry_points.add_entry_point(migrate_events_entry_point());
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "install_factory_access_key_not_stored"
+file = "src/host_functions.rs"
+pattern = """
+        runtime::put_key(
+            &concat_str(&package_hash_key_name, "_factory_access"),
+            Key::URef(factory_group_uref)
+        );
+"""
+change = ""
+
+[[mutations]]
+name = "install_native_event_topic_missing"
+file = "src/host_functions.rs"
+pattern = "    message_topics.insert(NATIVE_EVENT_TOPIC.to_string(), MessageTopicOperation::Add);"
+change = ""
+
+[[mutations]]
+name = "install_init_args_dropped"
+file = "src/host_functions.rs"
+pattern = "            init_args.unwrap_or_default()"
+change = "            RuntimeArgs::new()"
+
+[[mutations]]
+name = "upgrade_migrate_events_ep_missing"
+file = "src/host_functions.rs"
+pattern = """
+    let mut entry_points = entry_points;
+    entry_points.add_entry_point(migrate_events_entry_point());
+"""
+change = """
+    let mut entry_points = entry_points;
+"""
+
+[[mutations]]
+name = "upgrade_schema_ep_never_added"
+file = "src/host_functions.rs"
+pattern = "    if contract_schema.is_some() {"
+change = "    if false {"
+
+[[mutations]]
+name = "upgrade_key_override_check_dropped"
+file = "src/host_functions.rs"
+pattern = "    if package_hash.is_some() && !allow_key_override {"
+change = "    if false {"
+
+[[mutations]]
+name = "upgrade_create_group_inverted"
+file = "src/host_functions.rs"
+pattern = "    if create_user_group {"
+change = "    if !create_user_group {"
+
+[[mutations]]
+name = "upgrade_new_key_not_stored"
+file = "src/host_functions.rs"
+pattern = "    runtime::put_key(&new_package_hash_key, Key::from(contract_package_hash));"
+change = ""
+
+[[mutations]]
+name = "upgrade_migrate_events_not_called"
+file = "src/host_functions.rs"
+pattern = """
+    let _: () = runtime::call_versioned_contract(
+        contract_package_hash,
+        None,
+        "migrate_events",
+        runtime_args! {
+            "schemas" => events.0
+        }
+    );
+"""
+change = ""
+
+[[mutations]]
+name = "upgrade_schema_not_migrated"
+file = "src/host_functions.rs"
+pattern = """
+    if let Some(contract_schema) = contract_schema {
+        let _: () = runtime::call_versioned_contract(
+"""
+change = """
+    if let Some(contract_schema) = None::<&str> {
+        let _: () = runtime::call_versioned_contract(
+"""
+
+[[mutations]]
+name = "upgrade_upgrade_ep_not_called"
+file = "src/host_functions.rs"
+pattern = "    if has_upgrade {"
+change = "    if false {"
+
+[[mutations]]
+name = "upgrade_upgrader_access_kept"
+file = "src/host_functions.rs"
+pattern = """
+    // We disable access to upgrader functions.
+    storage::remove_contract_user_group_urefs(
+        contract_package_hash,
+        UPGRADER_GROUP_NAME,
+        BTreeSet::from([new_uref])
+    )
+    .unwrap_or_revert();
+"""
+change = ""
+
+[[mutations]]
+name = "upgrade_old_version_kept_enabled"
+file = "src/host_functions.rs"
+pattern = """
+    storage::disable_contract_version(contract_package_hash, previous_contract_hash)
+        .unwrap_or_revert_with(User(ExecutionError::CannotDisablePreviousVersion.code()));
+"""
+change = ""
+skip = "not observable through HostEnv: every Odra call goes to the latest version of the package (call_versioned_contract with no version), so a previous version left enabled is only reachable by a deploy that names its contract hash, which test-vm does not offer; reported as not covered"
+
+[[mutations]]
+name = "upgrade_factory_flag_ignored"
+file = "src/host_functions.rs"
+pattern = "    let (package_hash_to_upgrade, new_package_hash_key) = if is_factory_upgrade {"
+change = "    let (package_hash_to_upgrade, new_package_hash_key) = if false {"
+
+[[mutations]]
+name = "install_or_upgrade_flag_inverted"
+file = "src/host_functions.rs"
+pattern = "    if is_upgrade {"
+change = "    if let false = is_upgrade {"
+
+[[mutations]]
+name = "revert_code_off_by_one"
+file = "src/host_functions.rs"
+pattern = "    runtime::revert(User(error.into().code()))"
+change = "    runtime::revert(User(error.into().code() + 1))"
+
+[[mutations]]
+name = "named_arg_one_byte_read_as_empty"
+file = "src/host_functions.rs"
+pattern = "    if arg_size > 0 {"
+change = "    if arg_size > 1 {"
+
+[[mutations]]
+name = "named_arg_missing_maps_to_invalid"
+file = "src/wasm_contract_env.rs"
+pattern = "                ApiError::MissingArgument => ExecutionError::MissingArg,"
+change = "                ApiError::MissingArgument => ExecutionError::InvalidArg,"
+
+[[mutations]]
+name = "named_arg_other_maps_to_missing"
+file = "src/wasm_contract_env.rs"
+pattern = "                _ => ExecutionError::InvalidArg"
+change = "                _ => ExecutionError::MissingArg"
+skip = "unreachable: the host fails casper_get_named_arg_size only with MissingArgument for an absent argument, and casper_get_named_arg cannot fail after a successful size call with a buffer of that size, so no other ApiError reaches this arm"
+
+[[mutations]]
+name = "caller_override_ignored"
+file = "src/host_functions.rs"
+pattern = "    let caller = if unsafe { CALLER_OVERRIDE } {"
+change = "    let caller = if false {"
+
+[[mutations]]
+name = "caller_override_takes_factory_frame"
+file = "src/host_functions.rs"
+pattern = "        caller_info_to_caller(take_nth_caller_from_stack(2))?"
+change = "        caller_info_to_caller(take_nth_caller_from_stack(1))?"
+
+[[mutations]]
+name = "call_stack_override_ignored"
+file = "src/host_functions.rs"
+pattern = "    if unsafe { CALLER_OVERRIDE } && stack.len() >= 2 {"
+change = "    if false && stack.len() >= 2 {"
+
+[[mutations]]
+name = "call_stack_removes_wrong_frame"
+file = "src/host_functions.rs"
+pattern = "        stack.remove(stack.len() - 2);"
+change = "        stack.remove(stack.len() - 1);"
+
+[[mutations]]
+name = "self_address_takes_caller_frame"
+file = "src/host_functions.rs"
+pattern = "    let first_elem = take_nth_caller_from_stack(0);"
+change = "    let first_elem = take_nth_caller_from_stack(1);"
+
+[[mutations]]
+name = "override_factory_caller_noop"
+file = "src/host_functions.rs"
+pattern = "        CALLER_OVERRIDE = true;"
+change = "        CALLER_OVERRIDE = false;"
+
+[[mutations]]
+name = "call_amount_check_inverted"
+file = "src/host_functions.rs"
+pattern = "    if call_def.amount() == U512::zero() {"
+change = "    if call_def.amount() != U512::zero() {"
+
+[[mutations]]
+name = "call_cargo_purse_arg_missing"
+file = "src/host_functions.rs"
+pattern = """
+        args.insert(consts::CARGO_PURSE_ARG, cargo_purse)
+            .unwrap_or_revert();
+"""
+change = ""
+
+[[mutations]]
+name = "call_leftover_tokens_accepted"
+file = "src/host_functions.rs"
+pattern = "        if !is_purse_empty(cargo_purse) {"
+change = "        if false {"
+
+[[mutations]]
+name = "call_cargo_purse_not_stored"
+file = "src/host_functions.rs"
+pattern = "            runtime::put_key(consts::CONTRACT_CARGO_PURSE, purse.into());"
+change = ""
+
+[[mutations]]
+name = "attached_not_handled_without_purse_arg_inverted"
+file = "src/host_functions.rs"
+pattern = "    if !named_arg_exists(consts::CARGO_PURSE_ARG) {"
+change = "    if named_arg_exists(consts::CARGO_PURSE_ARG) {"
+
+[[mutations]]
+name = "attached_value_not_recorded"
+file = "src/host_functions.rs"
+pattern = "        set_attached_value(amount);"
+change = ""
+
+[[mutations]]
+name = "attached_tokens_left_in_cargo_purse"
+file = "src/host_functions.rs"
+pattern = "        transfer_from_purse_to_purse(cargo_purse, contract_purse, amount, None).unwrap_or_revert();"
+change = ""
+
+[[mutations]]
+name = "named_arg_exists_inverted"
+file = "src/host_functions.rs"
+pattern = """
+    ret == 0
+}"""
+change = """
+    ret != 0
+}"""
+
+[[mutations]]
+name = "main_purse_not_stored"
+file = "src/host_functions.rs"
+pattern = "        runtime::put_key(consts::CONTRACT_MAIN_PURSE, purse.into());"
+change = ""
+
+[[mutations]]
+name = "transfer_to_contract_wrong_error"
+file = "src/host_functions.rs"
+pattern = "        Address::Contract(_) => revert(ExecutionError::TransferToContract)"
+change = "        Address::Contract(_) => revert(ExecutionError::NativeTransferError)"
+
+[[mutations]]
+name = "emit_event_dropped"
+file = "src/host_functions.rs"
+pattern = "    casper_event_standard::emit_bytes(event.clone())"
+change = "    let _ = event;"
+
+[[mutations]]
+name = "emit_native_event_dropped"
+file = "src/host_functions.rs"
+pattern = "    emit_message(NATIVE_EVENT_TOPIC, &payload).unwrap_or_revert();"
+change = "    let _ = payload;"
+
+[[mutations]]
+name = "events_length_starts_at_one"
+file = "src/host_functions.rs"
+pattern = "        Key::URef(storage::new_uref(0u32))"
+change = "        Key::URef(storage::new_uref(1u32))"
+
+[[mutations]]
+name = "contract_schema_key_not_installed"
+file = "src/host_functions.rs"
+pattern = """
+    if let Some(contract_schema) = contract_schema {
+        named_keys.insert(
+"""
+change = """
+    if let Some(contract_schema) = None::<&str> {
+        named_keys.insert(
+"""
+
+[[mutations]]
+name = "events_schema_installed_empty"
+file = "src/host_functions.rs"
+pattern = "        Key::URef(storage::new_uref(schemas))"
+change = "        Key::URef(storage::new_uref(Schemas::new()))"
+
+[[mutations]]
+name = "get_value_missing_reverts"
+file = "src/host_functions.rs"
+pattern = """
+            Err(ApiError::ValueNotFound) => return None,
+            Err(e) => runtime::revert(e)
+        }
+    };
+
+    let value_bytes = read_host_buffer(value_size).unwrap_or_revert();
+    let value_bytes = Vec::from_bytes(value_bytes.as_slice()).unwrap_or_revert();
+"""
+change = """
+            Err(e) => runtime::revert(e)
+        }
+    };
+
+    let value_bytes = read_host_buffer(value_size).unwrap_or_revert();
+    let value_bytes = Vec::from_bytes(value_bytes.as_slice()).unwrap_or_revert();
+"""
+
+[[mutations]]
+name = "dict_key_limit_off_by_one"
+file = "src/host_functions.rs"
+pattern = """
+    if dictionary_item_key_size > DICTIONARY_ITEM_KEY_MAX_LENGTH {
+        runtime::revert(ApiError::DictionaryItemKeyExceedsLength)
+    }
+
+    let (cl_value_ptr, cl_value_size, _bytes) = to_ptr(value);
+"""
+change = """
+    if dictionary_item_key_size >= DICTIONARY_ITEM_KEY_MAX_LENGTH {
+        runtime::revert(ApiError::DictionaryItemKeyExceedsLength)
+    }
+
+    let (cl_value_ptr, cl_value_size, _bytes) = to_ptr(value);
+"""
+
+[[mutations]]
+name = "get_dict_value_missing_reverts"
+file = "src/host_functions.rs"
+pattern = """
+            Err(ApiError::ValueNotFound) => return None,
+            Err(e) => runtime::revert(e)
+        }
+    };
+
+    let value_bytes = read_host_buffer(value_size).unwrap_or_revert();
+    Some(Bytes::from(value_bytes))
+"""
+change = """
+            Err(e) => runtime::revert(e)
+        }
+    };
+
+    let value_bytes = read_host_buffer(value_size).unwrap_or_revert();
+    Some(Bytes::from(value_bytes))
+"""
+
+[[mutations]]
+name = "dictionary_not_stored_on_create"
+file = "src/host_functions.rs"
+pattern = "            runtime::put_key(name, Key::from(uref));"
+change = ""
+
+[[mutations]]
+name = "remove_dictionary_noop"
+file = "src/host_functions.rs"
+pattern = "    runtime::remove_key(dictionary_name);"
+change = "    let _ = dictionary_name;"
+
+[[mutations]]
+name = "named_key_set_not_stored"
+file = "src/host_functions.rs"
+pattern = "            runtime::put_key(name, new_uref.into());"
+change = "            let _ = new_uref;"
+
+[[mutations]]
+name = "named_key_overwrite_dropped"
+file = "src/host_functions.rs"
+pattern = """
+        Some(key) => {
+            write(key, value);
+        }
+"""
+change = """
+        Some(key) => {}
+"""
+
+[[mutations]]
+name = "named_key_get_none"
+file = "src/host_functions.rs"
+pattern = "        Some(key) => read(key),"
+change = "        Some(key) => None,"
+
+[[mutations]]
+name = "delegate_calls_undelegate"
+file = "src/host_functions.rs"
+pattern = "    runtime::call_contract::<U512>(contract_hash, auction::METHOD_DELEGATE, args);"
+change = "    runtime::call_contract::<U512>(contract_hash, auction::METHOD_UNDELEGATE, args);"
+
+[[mutations]]
+name = "undelegate_calls_delegate"
+file = "src/host_functions.rs"
+pattern = "    runtime::call_contract::<U512>(contract_hash, auction::METHOD_UNDELEGATE, args);"
+change = "    runtime::call_contract::<U512>(contract_hash, auction::METHOD_DELEGATE, args);"
+
+[[mutations]]
+name = "delegated_amount_always_zero"
+file = "src/host_functions.rs"
+pattern = "            BidKind::Delegator(purse) => Some(purse.staked_amount()),"
+change = "            BidKind::Delegator(purse) => None,"
+
+[[mutations]]
+name = "validator_info_fields_swapped"
+file = "src/host_functions.rs"
+pattern = """
+                validator_bid.staked_amount(),
+                validator_bid.minimum_delegation_amount()
+"""
+change = """
+                validator_bid.minimum_delegation_amount(),
+                validator_bid.staked_amount()
+"""
+
+[[mutations]]
+name = "pseudorandom_bytes_constant"
+file = "src/host_functions.rs"
+pattern = "    runtime::random_bytes()"
+change = "    [7u8; RANDOM_BYTES_COUNT]"
+
+[[mutations]]
+name = "block_time_off_by_one"
+file = "src/host_functions.rs"
+pattern = "    runtime::get_blocktime().into()"
+change = "    u64::from(runtime::get_blocktime()) + 1"
+
+[[mutations]]
+name = "verify_signature_inverted"
+file = "src/wasm_contract_env.rs"
+pattern = "        host_functions::verify_signature(message, signature, public_key).is_ok()"
+change = "        host_functions::verify_signature(message, signature, public_key).is_err()"
+
+[[mutations]]
+name = "opt_named_arg_always_none"
+file = "src/wasm_contract_env.rs"
+pattern = "        host_functions::get_named_arg(name).ok().map(Bytes::from)"
+change = "        None"
+
+[[mutations]]
+name = "migrate_contract_schema_noop"
+file = "src/lib.rs"
+pattern = """
+    host_functions::set_named_key(
+        consts::CONTRACT_SCHEMA,
+"""
+change = """
+    let _ = (
+        consts::CONTRACT_SCHEMA,
+"""
+
+[[mutations]]
+name = "migrate_events_noop"
+file = "src/lib.rs"
+pattern = "    exec_env.migrate_schemas(schemas.0);"
+change = "    let _ = schemas;"
+
+[[mutations]]
+name = "dict_get_key_limit_off_by_one"
+file = "src/host_functions.rs"
+pattern = """
+    if dictionary_item_key_size > DICTIONARY_ITEM_KEY_MAX_LENGTH {
+        runtime::revert(ApiError::DictionaryItemKeyExceedsLength)
+    }
+
+    let value_size = {
+"""
+change = """
+    if dictionary_item_key_size >= DICTIONARY_ITEM_KEY_MAX_LENGTH {
+        runtime::revert(ApiError::DictionaryItemKeyExceedsLength)
+    }
+
+    let value_size = {
+"""
