@@ -890,3 +890,240 @@ name = "utils_address_padded_right"
 file = "src/vm/utils.rs"
 pattern = 'format!("package-{:0>width$}", i, width = KEY_HASH_LENGTH * 2)'
 change = 'format!("package-{:0<width$}", i, width = KEY_HASH_LENGTH * 2)'
+
+[[mutations]]
+name = "vm_call_unknown_name"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            .map(|c| String::from(c.name()))
+            .unwrap_or(String::from("UnknownContractName"));"""
+change = """
+            .map(|c| String::from("contract"))
+            .unwrap_or(String::from("UnknownContractName"));"""
+
+[[mutations]]
+name = "vm_call_missing_contract_other_error"
+file = "src/vm/odra_vm.rs"
+pattern = """
+None => Err(OdraError::VmError(VmError::InvalidContractAddress))
+        };"""
+change = """
+None => Err(OdraError::VmError(VmError::Panic))
+        };"""
+
+[[mutations]]
+name = "vm_revert_msg_no_entry_point"
+file = "src/vm/odra_vm.rs"
+pattern = """
+                contract_name,
+                address,
+                call_def.entry_point()
+            );"""
+change = """
+                contract_name,
+                address,
+                ""
+            );"""
+
+[[mutations]]
+name = "vm_take_snapshot_noop"
+file = "src/vm/odra_vm.rs"
+pattern = "*self.snapshot.borrow_mut() = Some((snapshot, self.code_snapshot()));"
+change = "let _ = snapshot;"
+
+[[mutations]]
+name = "vm_self_balance_of_caller"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        let address = self.self_address();
+        self.state.borrow().balance_of(&address)"""
+change = """
+        let address = self.caller();
+        self.state.borrow().balance_of(&address)"""
+
+[[mutations]]
+name = "vm_get_account_shifted"
+file = "src/vm/odra_vm.rs"
+pattern = "self.state.borrow().accounts.get(n).cloned().unwrap()"
+change = "self.state.borrow().accounts.get(n + 1).cloned().unwrap()"
+
+[[mutations]]
+name = "vm_validator_info_of_first"
+file = "src/vm/odra_vm.rs"
+pattern = "self.state.borrow().validators.get(&validator).cloned()"
+change = "self.state.borrow().validators.values().next().cloned()"
+
+[[mutations]]
+name = "vm_named_value_reads_raw_name"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        let key = Self::key_of_named_key(name);
+        self.get_storage_value(address, key.as_bytes())"""
+change = "        self.get_storage_value(address, name.as_bytes())"
+
+[[mutations]]
+name = "vm_handle_result_keeps_snapshot"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            state.drop_snapshot();
+            self.call_snapshot.take();"""
+change = "            self.call_snapshot.take();"
+
+[[mutations]]
+name = "vm_nested_call_takes_snapshot"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        // If only one address on the call_stack, record snapshot.
+        if state.is_in_caller_context() {"""
+change = """
+        // If only one address on the call_stack, record snapshot.
+        if true {"""
+
+[[mutations]]
+name = "vm_attach_value_noop"
+file = "src/vm/odra_vm.rs"
+pattern = "self.state.borrow_mut().attach_value(amount);"
+change = "let _ = amount;"
+skip = "dead code: OdraVm::attach_value has no caller in the workspace (grep); the attached value comes from the CallDef amount"
+
+[[mutations]]
+name = "state_set_var_other_context"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn set_var(&mut self, key: &[u8], value: Bytes) {
+        let ctx = self.callstack.current().address();"""
+change = """
+    pub fn set_var(&mut self, key: &[u8], value: Bytes) {
+        let ctx = self.callstack.previous().address();"""
+
+[[mutations]]
+name = "state_dict_value_other_context"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn set_dict_value(&mut self, dict: &[u8], key: &[u8], value: Bytes) {
+        let ctx = self.callstack.current().address();"""
+change = """
+    pub fn set_dict_value(&mut self, dict: &[u8], key: &[u8], value: Bytes) {
+        let ctx = self.callstack.previous().address();"""
+
+[[mutations]]
+name = "state_remove_dictionary_noop"
+file = "src/vm/odra_vm_state.rs"
+pattern = "self.storage.remove_dict(ctx, dict);"
+change = "let _ = (ctx, dict);"
+
+[[mutations]]
+name = "state_take_snapshot_no_events"
+file = "src/vm/odra_vm_state.rs"
+pattern = "self.events_snapshot = Some((self.events.clone(), self.native_events.clone()));"
+change = "self.events_snapshot = None;"
+
+[[mutations]]
+name = "state_drop_snapshot_keeps_events"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.storage.drop_snapshot();
+        self.events_snapshot = None;"""
+change = "        self.storage.drop_snapshot();"
+
+[[mutations]]
+name = "state_restore_snapshot_keeps_native"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+            self.events = events;
+            self.native_events = native_events;"""
+change = """
+            self.events = events;
+            let _ = native_events;"""
+
+[[mutations]]
+name = "state_caller_context_any_depth"
+file = "src/vm/odra_vm_state.rs"
+pattern = "self.callstack.size() == 1"
+change = "self.callstack.size() <= 2"
+
+[[mutations]]
+name = "state_public_key_of_first"
+file = "src/vm/odra_vm_state.rs"
+pattern = "        let (_, public_key) = self.key_pairs.get(address).unwrap();"
+change = "        let (_, public_key) = self.key_pairs.values().next().unwrap();"
+
+[[mutations]]
+name = "state_restore_skips_validators"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.validators = snapshot.validators;
+"""
+change = ""
+
+[[mutations]]
+name = "state_restore_skips_native_events"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        self.native_events = snapshot.native_events;
+"""
+change = ""
+
+[[mutations]]
+name = "storage_get_dict_key_mixed"
+file = "src/vm/storage.rs"
+pattern = """
+        let dict_values = self.named_state.get(&dict);
+        if let Some(dict) = dict_values {
+            let result = dict.get(&hash).cloned();"""
+change = """
+        let dict_values = self.named_state.get(&dict);
+        if let Some(dict) = dict_values {
+            let result = dict.values().next().cloned();"""
+
+[[mutations]]
+name = "env_emit_native_as_event"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.emit_native_event(event);"
+change = "self.vm.emit_event(event);"
+
+[[mutations]]
+name = "env_caller_is_self"
+file = "src/odra_vm_contract_env.rs"
+pattern = """
+    fn caller(&self) -> Address {
+        self.vm.caller()"""
+change = """
+    fn caller(&self) -> Address {
+        self.vm.self_address()"""
+
+[[mutations]]
+name = "env_remove_dictionary_noop"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.remove_dictionary(dictionary_name);"
+change = "let _ = dictionary_name;"
+
+[[mutations]]
+name = "env_block_time_zero"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.get_block_time()"
+change = "0"
+
+[[mutations]]
+name = "host_storage_value_none"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.get_storage_value(address, key)"
+change = "{ let _ = (address, key); None }"
+
+[[mutations]]
+name = "host_restore_snapshot_noop"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.restore_snapshot()"
+change = "()"
+
+[[mutations]]
+name = "host_native_events_count_of_events"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.get_native_events_count(contract_address)"
+change = "self.vm.get_events_count(contract_address)"
+
+[[mutations]]
+name = "host_balance_zero"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.balance_of(address)"
+change = "{ let _ = address; U512::zero() }"

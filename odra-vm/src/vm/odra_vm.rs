@@ -1634,6 +1634,167 @@ mod tests {
         assert_eq!(register.get(&address).map(|c| c.name()), Some("Old"));
     }
 
+    #[test]
+    fn the_stack_record_names_the_called_contract() {
+        let instance = OdraVm::new();
+        let address = instance.new_contract("Named", RuntimeArgs::new(), test_caller("abc"));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            instance.call_contract(address, CallDef::new("nope", false, RuntimeArgs::new()))
+        }));
+        let record = instance.read_stack_record();
+        assert!(record.contains("\"Named\""), "{record}");
+    }
+
+    #[test]
+    fn validator_info_is_the_given_validator_s() {
+        let instance = OdraVm::new();
+        let first = instance.get_validator(0);
+        let second = instance.get_validator(1);
+        let min = U512::from(odra_core::consts::DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        instance.delegate(second.clone(), instance.get_account(0), min);
+        let staked = |v| instance.get_validator_info(v).unwrap().staked_amount;
+        assert_eq!(staked(second), staked(first) + min);
+    }
+
+    #[test]
+    fn a_revert_after_a_finished_call_keeps_what_the_call_did() {
+        // given a call that wrote a value and finished
+        let (vm, env) = setup_env();
+        let address = env
+            .new_contract("Store", RuntimeArgs::new(), store_contract())
+            .unwrap();
+        assert_eq!(call(&env, address, "store"), Ok(Bytes::new()));
+
+        // when the VM reverts outside any call
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            vm.revert(OdraError::user(1, "late"))
+        }));
+
+        // then the finished call is not undone
+        assert_eq!(
+            vm.get_storage_value(&address, b"stored"),
+            Some(serialize(&1u8))
+        );
+    }
+
+    #[test]
+    fn a_revert_after_a_nested_call_undoes_the_whole_call() {
+        // given a contract that writes, calls itself successfully, then reverts
+        let (vm, env) = setup_env();
+        let address = env
+            .new_contract("Store", RuntimeArgs::new(), store_contract())
+            .unwrap();
+
+        // when it is called
+        let result = call(&env, address, "store_nested_and_revert");
+
+        // then everything the call wrote is gone, the nested call's write too
+        assert_eq!(result, Err(OdraError::user(2, "after nested")));
+        assert_eq!(vm.get_storage_value(&address, b"stored"), None);
+        assert_eq!(vm.get_storage_value(&address, b"nested"), None);
+    }
+
+    #[test]
+    fn a_contract_reads_its_named_values_and_dictionaries() {
+        let (vm, env) = setup_env();
+        let address = env
+            .new_contract("Store", RuntimeArgs::new(), store_contract())
+            .unwrap();
+        call(&env, address, "named_and_dict").unwrap();
+        let host = OdraVmHost::new(vm.clone());
+        assert_eq!(
+            host.get_named_value(&address, "label"),
+            Some(serialize(&3u8))
+        );
+        assert_eq!(host.get_storage_value(&address, b"label"), None);
+        // the dictionary written and removed in the call is gone, the other one is kept
+        assert_eq!(host.get_dictionary_value(&address, "gone", b"k"), None);
+        assert_eq!(
+            host.get_dictionary_value(&address, "kept", b"k"),
+            Some(serialize(&4u8))
+        );
+    }
+
+    #[test]
+    fn the_host_reads_balances_events_and_restores_snapshots() {
+        let (vm, env) = setup_env();
+        let host = OdraVmHost::new(vm.clone());
+        let address = env
+            .new_contract("Store", RuntimeArgs::new(), store_contract())
+            .unwrap();
+        let account = vm.get_account(2);
+        assert_eq!(host.balance_of(&account), vm.balance_of(&account));
+        assert!(!host.balance_of(&account).is_zero());
+
+        call(&env, address, "store").unwrap();
+        assert_eq!(
+            host.get_storage_value(&address, b"stored"),
+            Some(serialize(&1u8))
+        );
+
+        host.take_snapshot();
+        call(&env, address, "emit").unwrap();
+        assert_eq!(host.get_events_count(&address), Ok(1));
+        assert_eq!(host.get_native_events_count(&address), Ok(2));
+        assert_eq!(host.get_event(&address, 0), Ok(Bytes::from(vec![1])));
+        assert_eq!(host.get_native_event(&address, 1), Ok(Bytes::from(vec![3])));
+        host.restore_snapshot();
+        assert!(host.get_events_count(&address).is_err());
+        assert!(host.get_native_events_count(&address).is_err());
+    }
+
+    #[test]
+    fn a_contract_sees_the_block_time() {
+        let vm = OdraVm::new();
+        vm.advance_block_time_by(1234);
+        let env = contract_env_at(&vm, utils::contract_address_from_u32(1));
+        assert_eq!(env.borrow().get_block_time(), 1234);
+    }
+
+    /// A contract that writes `stored`, emits events, or calls itself, see the entry points. It
+    /// works through the VM's own [OdraVmContractEnv], the layer under `ContractEnv`.
+    fn store_contract() -> EntryPointsCaller {
+        let entry_points = [
+            "store",
+            "nested",
+            "store_nested_and_revert",
+            "named_and_dict",
+            "emit"
+        ]
+        .map(|name| EntryPoint::new(String::from(name), vec![]))
+        .to_vec();
+        EntryPointsCaller::new(entry_points, |_, call_def| {
+            let vm = VM.with(|cell| cell.borrow().clone().unwrap());
+            let env = OdraVmContractEnv::new(vm);
+            let env = env.borrow();
+            let value = |v: u8| CLValue::from_t(v).unwrap();
+            match call_def.entry_point() {
+                "store" => env.set_value(b"stored", serialize(&1u8)),
+                "nested" => env.set_value(b"nested", serialize(&1u8)),
+                "store_nested_and_revert" => {
+                    env.set_value(b"stored", serialize(&1u8));
+                    let nested = CallDef::new("nested", true, RuntimeArgs::new());
+                    env.call_contract(env.self_address(), nested);
+                    return Err(OdraError::user(2, "after nested"));
+                }
+                "named_and_dict" => {
+                    env.set_named_value("label", value(3));
+                    env.set_dictionary_value("gone", b"k", value(1));
+                    env.set_dictionary_value("kept", b"k", value(4));
+                    env.remove_dictionary("gone");
+                    assert_eq!(env.get_dictionary_value("gone", b"k"), None);
+                }
+                "emit" => {
+                    env.emit_event(&Bytes::from(vec![1]));
+                    env.emit_native_event(&Bytes::from(vec![2]));
+                    env.emit_native_event(&Bytes::from(vec![3]));
+                }
+                _ => {}
+            }
+            Ok(Bytes::new())
+        })
+    }
+
     thread_local! {
         static VM: RefCell<Option<Rc<OdraVm>>> = const { RefCell::new(None) };
         /// The entry points called on a [kid], with the caller each one saw.

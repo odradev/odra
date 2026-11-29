@@ -907,8 +907,17 @@ mod tests {
         state.next_contract_address();
         state.set_error(OdraError::user(1, "boom"));
 
+        let contract = utils::contract_address_from_u32(1);
+        state.push_callstack_element(CallstackElement::new_account(contract));
+        state.emit_event(&Bytes::from(vec![1]));
+        state.emit_native_event(&Bytes::from(vec![2]));
+        let stake = snapshot.validators[&validator].staked_amount;
+
         state.restore(&snapshot);
 
+        assert_eq!(state.validators[&validator].staked_amount, stake);
+        assert!(state.get_events_count(&contract).is_err());
+        assert!(state.get_native_events_count(&contract).is_err());
         assert_eq!(state.block_time(), 0);
         assert_eq!(
             state.delegated_amount(validator.clone(), delegator),
@@ -919,5 +928,20 @@ mod tests {
         assert!(state.removed_validators.is_empty());
         assert_eq!(state.error(), None);
         assert_eq!(state.next_contract_address(), first_address);
+    }
+
+    #[test]
+    fn a_dropped_snapshot_restores_nothing() {
+        let contract = utils::contract_address_from_u32(1);
+        let mut state = state_in_contract(&contract);
+        state.take_snapshot();
+        state.set_var(b"key", Bytes::from(vec![1]));
+        state.emit_event(&Bytes::from(vec![1]));
+        state.drop_snapshot();
+
+        state.restore_snapshot();
+
+        assert_eq!(state.get_var(b"key"), Ok(Some(Bytes::from(vec![1]))));
+        assert_eq!(state.get_events_count(&contract), Ok(1));
     }
 }
