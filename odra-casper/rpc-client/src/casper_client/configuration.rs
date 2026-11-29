@@ -291,6 +291,8 @@ mod tests {
         assert_eq!(configuration.secret_key_paths, vec![env.key(1)]);
     }
 
+    /// Records the current behaviour: a value that does not parse is dropped silently, with no
+    /// error or warning. Reported, not a requirement.
     #[test]
     fn unparsable_numbers_fall_back_to_the_defaults() {
         let env = TestEnv::new("unparsable");
