@@ -553,4 +553,83 @@ mod tests {
             err_msg
         );
     }
+
+    #[test]
+    fn call_is_routed_to_the_named_contract_and_entry_point() {
+        let mut cmd = ContractsCmd::default();
+        cmd.add_contract::<TestContract>();
+        cmd.add_contract_named::<TestContract>("Second".to_string());
+        let exec = |argv: &[&str]| {
+            let args = Command::from(&cmd).try_get_matches_from(argv).unwrap();
+            cmd.exec(
+                &test_utils::mock_host_env(),
+                &args,
+                &CustomTypeSet::new(),
+                &test_utils::mock_contracts_container()
+            )
+            .unwrap()
+        };
+        let report = exec(&["contract", "Second", "echo", "--message", "hi"]);
+        assert_eq!(report.contract, "Second");
+        assert_eq!(report.entry_point, "echo");
+        let report = exec(&["contract", "TestContract", "add", "--x", "1", "--y", "2"]);
+        assert_eq!(report.contract, "TestContract");
+        assert_eq!(report.entry_point, "add");
+    }
+
+    #[test]
+    fn init_is_not_a_command() {
+        use crate::test_utils::TestCounter;
+
+        assert!(TestCounter::schema_entrypoints()
+            .iter()
+            .any(|ep| ep.name == "init"));
+        let cmd = ContractCmd::new::<TestCounter>();
+        assert!(!cmd
+            .entry_points
+            .iter()
+            .any(|cmd| cmd.entry_point.name == "init"));
+    }
+
+    #[test]
+    fn call_report_prints_the_events_and_the_result() {
+        let Some(out) = test_utils::stdout_of(
+            module_path!(),
+            "call_report_prints_the_events_and_the_result",
+            || {
+                CallResultReport {
+                    contract: "Emitter".to_string(),
+                    entry_point: "note".to_string(),
+                    result: Some("14".to_string()),
+                    events: vec![ContractEvents {
+                        contract: "Emitter".to_string(),
+                        events: vec!["first".to_string(), "second".to_string()]
+                    }]
+                }
+                .pretty_print();
+                println!("--");
+                CallResultReport {
+                    contract: "Emitter".to_string(),
+                    entry_point: "refuse".to_string(),
+                    result: None,
+                    events: vec![]
+                }
+                .pretty_print();
+            }
+        ) else {
+            return;
+        };
+        let (with_result, without) = out.split_once("--").unwrap();
+        assert!(
+            with_result.contains("Captured 2 events for contract 'Emitter'"),
+            "{out}"
+        );
+        assert!(with_result.contains("Event 1: first"), "{out}");
+        assert!(with_result.contains("Event 2: second"), "{out}");
+        assert!(with_result.contains("Call result: 14"), "{out}");
+        assert!(
+            without.contains("Call executed successfully, but no result was returned."),
+            "{out}"
+        );
+    }
 }

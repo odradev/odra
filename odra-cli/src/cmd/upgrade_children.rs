@@ -465,4 +465,182 @@ mod tests {
         false.insert_runtime_arg(consts::CREATE_UPGRADE_GROUP, &mut expected);
         assert_eq!(actual, expected);
     }
+
+    use crate::test_utils::RecordingHost;
+    use odra::host::{Deployer, HostEnv, NoArgs};
+    use odra::prelude::Addressable;
+    use std::rc::Rc;
+
+    /// A factory with the children `names` on OdraVM and the `upgrade-children` command for it.
+    fn factory_with(names: &[&str]) -> (Rc<RecordingHost>, HostEnv, DeployedContractsContainer) {
+        let (host, env) = RecordingHost::env();
+        let mut factory = TestCounterFactory::deploy(&env, NoArgs);
+        for (value, name) in names.iter().enumerate() {
+            factory.new_contract(name.to_string(), value as u32);
+        }
+        let container = crate::test_utils::contracts_container_with::<TestCounterFactory>(
+            factory.address(),
+            None
+        );
+        (host, env, container)
+    }
+
+    fn upgrade_children(
+        env: &HostEnv,
+        container: &DeployedContractsContainer,
+        extra: &[&str]
+    ) -> Result<UpgradeChildrenReport> {
+        let mut cmd = UpgradeChildrenCmd::default();
+        cmd.add_contract::<TestCounterFactory>("Other".to_string());
+        cmd.add_contract::<TestCounterFactory>("TestCounterFactory".to_string());
+        let mut argv = vec![
+            "upgrade-children",
+            "TestCounterFactory",
+            "--gas",
+            "3 cspr",
+            "--new_value",
+            "9",
+        ];
+        argv.extend(extra);
+        let args = Command::from(&cmd).try_get_matches_from(argv).unwrap();
+        cmd.exec(env, &args, &CustomTypeSet::new(), container)
+    }
+
+    fn batch_calls(host: &RecordingHost) -> Vec<Vec<String>> {
+        host.calls
+            .borrow()
+            .iter()
+            .zip(host.call_args.borrow().iter())
+            .filter(|((name, _), _)| name == BATCH_UPGRADE_CHILD_CONTRACT)
+            .map(|(_, args)| {
+                args.get(BATCH_ARGS_ARG)
+                    .unwrap()
+                    .clone()
+                    .into_t::<BTreeMap<String, Bytes>>()
+                    .unwrap()
+                    .into_keys()
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn children_are_upgraded_in_one_transaction() {
+        let (host, env, container) = factory_with(&["A", "B", "C"]);
+        let report = upgrade_children(&env, &container, &[]).unwrap();
+        assert_eq!(report.factory, "TestCounterFactory");
+        assert_eq!(report.children, vec!["A", "B", "C"]);
+        assert_eq!(report.transactions, 1);
+        assert_eq!(batch_calls(&host), vec![vec!["A", "B", "C"]]);
+        assert_eq!(*host.gas.borrow(), vec![3_000_000_000, 0]);
+    }
+
+    #[test]
+    fn children_are_upgraded_in_batches() {
+        let (host, env, container) = factory_with(&["A", "B", "C"]);
+        let report = upgrade_children(&env, &container, &["--batch-size", "2"]).unwrap();
+        assert_eq!(report.transactions, 2);
+        assert_eq!(batch_calls(&host), vec![vec!["A", "B"], vec!["C"]]);
+        assert_eq!(*host.gas.borrow(), vec![3_000_000_000, 0, 3_000_000_000, 0]);
+    }
+
+    #[test]
+    fn failed_batch_lists_what_was_upgraded() {
+        let (host, env, container) = factory_with(&["A", "B", "C"]);
+        // The 3 `new_contract` calls, then the batches.
+        host.fail_call.set(Some(4));
+        let err = upgrade_children(&env, &container, &["--batch-size", "2"])
+            .err()
+            .unwrap();
+        assert_eq!(
+            err.to_string(),
+            "Upgrading the children of TestCounterFactory failed with: refused\nUpgraded: A, B\nNot upgraded: C"
+        );
+        assert_eq!(*host.gas.borrow(), vec![3_000_000_000, 0, 3_000_000_000, 0]);
+
+        let (host, env, container) = factory_with(&["A", "B", "C"]);
+        host.fail_call.set(Some(3));
+        let err = upgrade_children(&env, &container, &["--batch-size", "2"])
+            .err()
+            .unwrap();
+        assert!(
+            err.to_string()
+                .ends_with("Upgraded: none\nNot upgraded: A, B, C"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn factory_without_children_is_an_error() {
+        let (_, env, container) = factory_with(&[]);
+        let err = upgrade_children(&env, &container, &[]).err().unwrap();
+        assert_eq!(
+            err.to_string(),
+            "Factory TestCounterFactory has no child contracts"
+        );
+    }
+
+    #[test]
+    fn only_well_formed_deployed_events_name_children() {
+        let child = Address::new(CHILD).unwrap();
+        let events = vec![
+            // Another event with the same fields.
+            Bytes::from(
+                ("event_Transfer".to_string(), "T".to_string(), child)
+                    .to_bytes()
+                    .unwrap()
+            ),
+            // Trailing bytes after the fields.
+            Bytes::from(
+                (
+                    "event_XContractDeployed".to_string(),
+                    "Extra".to_string(),
+                    child,
+                    1u8
+                )
+                    .to_bytes()
+                    .unwrap()
+            ),
+            deployed("FromTen"),
+        ];
+        assert_eq!(child_names(&events), vec!["FromTen"]);
+    }
+
+    #[test]
+    fn batches_and_the_report_are_printed() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "batches_and_the_report_are_printed",
+            || {
+                let (_, env, container) = factory_with(&["A", "B", "C"]);
+                upgrade_children(&env, &container, &["--batch-size", "2"]).unwrap();
+                println!("--");
+                let (_, env, container) = factory_with(&["A", "B", "C"]);
+                upgrade_children(&env, &container, &[])
+                    .unwrap()
+                    .pretty_print();
+                println!("--");
+                UpgradeChildrenReport {
+                    factory: "F".to_string(),
+                    transactions: 2,
+                    children: vec!["A".to_string(), "B".to_string()]
+                }
+                .pretty_print();
+            }
+        ) else {
+            return;
+        };
+        let parts = out.split("--").collect::<Vec<_>>();
+        assert!(parts[0].contains("Batch 1/2 upgraded: A, B"), "{out}");
+        assert!(parts[0].contains("Batch 2/2 upgraded: C"), "{out}");
+        assert!(!parts[1].contains("Batch"), "{out}");
+        assert!(
+            parts[1].contains("Upgraded 3 child contracts of TestCounterFactory: A, B, C"),
+            "{out}"
+        );
+        assert!(
+            parts[2].contains("Upgraded 2 child contracts of F in 2 transactions: A, B"),
+            "{out}"
+        );
+    }
 }

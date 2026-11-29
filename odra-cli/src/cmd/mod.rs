@@ -108,3 +108,53 @@ pub trait CmdOutput: serde::Serialize + Sized {
 impl CmdOutput for () {
     fn pretty_print(&self) {}
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::{Arg, ArgAction, Command};
+
+    use super::*;
+    use crate::cmd::args::ARG_JSON;
+    use crate::test_utils::{self, stdout_of};
+
+    fn run_status(argv: &[&str]) {
+        let args = Command::new("status")
+            .arg(Arg::new(ARG_JSON).long(ARG_JSON).action(ArgAction::SetTrue))
+            .get_matches_from(argv);
+        StatusCmd::default()
+            .run(
+                &test_utils::mock_host_env(),
+                &args,
+                &CustomTypeSet::new(),
+                &test_utils::mock_contracts_container()
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn run_prints_the_report_as_text() {
+        let Some(out) = stdout_of(module_path!(), "run_prints_the_report_as_text", || {
+            run_status(&["status"])
+        }) else {
+            return;
+        };
+        assert!(out.contains("Contracts file: Memory"), "{out}");
+        assert!(!out.contains("\"contracts_file\""), "{out}");
+    }
+
+    #[test]
+    fn run_prints_the_report_as_pretty_json() {
+        let Some(out) = stdout_of(
+            module_path!(),
+            "run_prints_the_report_as_pretty_json",
+            || run_status(&["status", "--json"])
+        ) else {
+            return;
+        };
+        assert!(
+            out.contains("{\n  \"contracts_file\": \"Memory\",\n"),
+            "{out}"
+        );
+        assert!(!out.contains("Contracts file:"), "{out}");
+    }
+}

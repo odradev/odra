@@ -374,3 +374,255 @@ impl OdraCli {
         Ok(self.host_env.get_or_init(|| env))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::container::ContractsData;
+    use crate::test_utils::{self, RecordingHost, TestContract, TestCounterFactory};
+    use odra::host::{Deployer, NoArgs};
+    use odra::prelude::{Address, Addressable};
+
+    fn with_env(cli: OdraCli, env: HostEnv) -> OdraCli {
+        let _ = cli.host_env.set(env);
+        cli
+    }
+
+    #[test]
+    fn deployed_named_contract_is_registered_under_its_name() {
+        let (host, env) = RecordingHost::env();
+        let contract = TestContract::deploy(&env, NoArgs);
+        let cli = with_env(
+            OdraCli::new()
+                .named_contract::<TestContract>("Second".to_string())
+                .build(),
+            env
+        );
+        let mut data = ContractsData::default();
+        data.add_contract::<TestContract>(contract.address(), Some("Second".to_string()))
+            .unwrap();
+        let container = test_utils::container_with_data(data);
+        host.registered.borrow_mut().clear();
+        cli.register_deployed_contracts(&container, &None).unwrap();
+        assert_eq!(
+            *host.registered.borrow(),
+            vec![(contract.address(), "Second".to_string())]
+        );
+    }
+
+    #[test]
+    fn contract_missing_from_the_builder_is_an_error() {
+        let (_, env) = RecordingHost::env();
+        let cli = with_env(OdraCli::new().contract::<TestContract>().build(), env);
+        let mut data = ContractsData::default();
+        data.add_contract::<TestCounterFactory>(
+            Address::new("hash-0101010101010101010101010101010101010101010101010101010101010101")
+                .unwrap(),
+            None
+        )
+        .unwrap();
+        let container = test_utils::container_with_data(data);
+        let err = cli
+            .register_deployed_contracts(&container, &Some(PathBuf::from("my.toml")))
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Caller for `TestCounterFactory` not found. The contract is registered in 'my.toml' file, but not in the CLI builder. Make sure you have added it to the builder using `.contract::<TestCounterFactory>()`."
+        );
+        let err = cli
+            .register_deployed_contracts(&container, &None)
+            .unwrap_err();
+        assert!(
+            err.to_string().contains(&format!(
+                "registered in '{}' file",
+                get_default_contracts_file()
+            )),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn upgrade_children_is_listed_only_with_a_factory() {
+        let has_it = |cli: OdraCli| {
+            cli.main_cmd
+                .to_command(&[])
+                .find_subcommand(UPGRADE_CHILDREN_SUBCOMMAND)
+                .is_some()
+        };
+        assert!(!has_it(OdraCli::new().contract::<TestContract>().build()));
+        assert!(has_it(
+            OdraCli::new().contract::<TestCounterFactory>().build()
+        ));
+    }
+
+    #[test]
+    fn unknown_and_missing_commands_are_errors() {
+        let (_, env) = RecordingHost::env();
+        let cli = with_env(OdraCli::new().build(), env);
+        let mut container = test_utils::mock_contracts_container();
+        let err = cli
+            .dispatch("bogus", &ArgMatches::default(), &mut container)
+            .unwrap_err();
+        assert_eq!(err.to_string(), "Unknown command: bogus");
+        let err = cli
+            .dispatch(DEPLOY_SUBCOMMAND, &ArgMatches::default(), &mut container)
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Deploy command not found. Did you forget to add it?"
+        );
+    }
+
+    #[test]
+    fn status_is_dispatched_to_the_status_command() {
+        let Some(out) = test_utils::stdout_of(
+            module_path!(),
+            "status_is_dispatched_to_the_status_command",
+            || {
+                let (_, env) = RecordingHost::env();
+                let cli = with_env(OdraCli::new().contract::<TestContract>().build(), env);
+                let mut container = test_utils::mock_contracts_container();
+                cli.dispatch(STATUS_SUBCOMMAND, &ArgMatches::default(), &mut container)
+                    .unwrap();
+            }
+        ) else {
+            return;
+        };
+        assert!(out.contains("Contracts file: Memory"), "{out}");
+        assert!(!out.contains("Entry points:"), "{out}");
+    }
+
+    struct NoopScript(std::rc::Rc<std::cell::Cell<bool>>);
+
+    impl DeployScript for NoopScript {
+        fn deploy(
+            &self,
+            _env: &HostEnv,
+            _container: &mut DeployedContractsContainer
+        ) -> core::result::Result<(), crate::deploy::Error> {
+            self.0.set(true);
+            Ok(())
+        }
+    }
+
+    fn names(cmd: &clap::Command) -> Vec<String> {
+        cmd.get_subcommands()
+            .map(|c| c.get_name().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn builder_lists_the_commands_of_every_contract() {
+        use crate::test_utils::TestEmitter;
+
+        let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+        let cli = OdraCli::new()
+            .deploy(NoopScript(ran))
+            .contract::<TestEmitter>()
+            .named_contract::<TestContract>("Second".to_string())
+            .contracts_file("my-contracts.toml")
+            .build();
+        assert_eq!(
+            cli.default_contract_path,
+            Some(PathBuf::from("my-contracts.toml"))
+        );
+        assert!(cli.custom_types.iter().any(|ty| ty.name() == "Noted"));
+        let cmd = cli.main_cmd.to_command(&[]);
+        assert_eq!(
+            names(&cmd),
+            vec![
+                DEPLOY_SUBCOMMAND,
+                CONTRACTS_SUBCOMMAND,
+                SCENARIOS_SUBCOMMAND,
+                PRINT_EVENTS_SUBCOMMAND,
+                WHOAMI_SUBCOMMAND,
+                STATUS_SUBCOMMAND,
+                INSPECT_SUBCOMMAND,
+                STORAGE_SUBCOMMAND,
+                CONFIG_SUBCOMMAND,
+                TRANSFER_SUBCOMMAND,
+                UPGRADE_SUBCOMMAND,
+                COMPLETIONS_SUBCOMMAND,
+                REPL_SUBCOMMAND
+            ]
+        );
+        for sub in [
+            CONTRACTS_SUBCOMMAND,
+            PRINT_EVENTS_SUBCOMMAND,
+            INSPECT_SUBCOMMAND,
+            STORAGE_SUBCOMMAND,
+            UPGRADE_SUBCOMMAND
+        ] {
+            assert_eq!(
+                names(cmd.find_subcommand(sub).unwrap()),
+                vec!["TestEmitter", "Second"],
+                "{sub}"
+            );
+        }
+    }
+
+    #[test]
+    fn deploy_runs_the_script() {
+        let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+        let (_, env) = RecordingHost::env();
+        let cli = with_env(OdraCli::new().deploy(NoopScript(ran.clone())).build(), env);
+        let (cmd, args, _) = cli
+            .main_cmd
+            .try_get_matches_from(vec!["odra-cli".to_string(), "deploy".to_string()])
+            .unwrap();
+        let mut container = test_utils::mock_contracts_container();
+        cli.dispatch(&cmd, &args, &mut container).unwrap();
+        assert!(ran.get());
+    }
+
+    #[test]
+    fn contract_print_events_and_config_are_dispatched() {
+        let Some(out) = test_utils::stdout_of(
+            module_path!(),
+            "contract_print_events_and_config_are_dispatched",
+            || {
+                use crate::test_utils::TestEmitter;
+
+                let (_, env) = RecordingHost::env();
+                let caller = env.caller();
+                let mut emitter = TestEmitter::deploy(&env, NoArgs);
+                emitter.note(1);
+                let cli = with_env(
+                    OdraCli::new()
+                        .contract::<TestEmitter>()
+                        .contract::<TestContract>()
+                        .build(),
+                    env
+                );
+                let mut data = ContractsData::default();
+                data.add_contract::<TestEmitter>(emitter.address(), None)
+                    .unwrap();
+                let mut container = test_utils::container_with_data(data);
+                for argv in [
+                    "contract TestContract add --x 1 --y 2",
+                    "print-events TestEmitter",
+                    "config"
+                ] {
+                    let mut line = vec!["odra-cli".to_string()];
+                    line.extend(argv.split(' ').map(String::from));
+                    let (cmd, args, _) = cli.main_cmd.try_get_matches_from(line).unwrap();
+                    cli.dispatch(&cmd, &args, &mut container).unwrap();
+                }
+                println!("caller={}", caller.to_string());
+            }
+        ) else {
+            return;
+        };
+        // In unit tests a contract call only checks its args.
+        assert!(
+            out.contains("Call executed successfully, but no result was returned."),
+            "{out}"
+        );
+        assert!(
+            out.contains("Printing 1 most recent events for contract 'TestEmitter'"),
+            "{out}"
+        );
+        let caller = out.split("caller=").nth(1).unwrap().lines().next().unwrap();
+        assert!(out.contains(&format!("Caller address:  {caller}")), "{out}");
+    }
+}

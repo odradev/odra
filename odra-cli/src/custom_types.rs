@@ -25,3 +25,30 @@ impl Deref for CustomTypes {
         &self.set
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::{TestContract, TestCounterFactory};
+
+    fn names(types: &CustomTypes) -> Vec<String> {
+        types.iter().map(|ty| ty.name().to_string()).collect()
+    }
+
+    #[test]
+    fn registers_the_argument_and_the_event_types() {
+        let mut types = CustomTypes::default();
+        types.register::<TestContract>();
+        assert!(
+            names(&types).contains(&"Status".to_string()),
+            "{:?}",
+            names(&types)
+        );
+        types.register::<TestCounterFactory>();
+        assert!(
+            names(&types).contains(&"TestCounterFactoryContractDeployed".to_string()),
+            "{:?}",
+            names(&types)
+        );
+    }
+}

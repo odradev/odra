@@ -360,3 +360,246 @@ impl ContractsData {
         &self.contracts
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use odra::host::{Deployer, NoArgs};
+
+    use super::*;
+    use crate::test_utils::TestContract;
+
+    /// A memory storage that records what is done to it.
+    #[derive(Clone, Default)]
+    struct RecordingStorage {
+        data: ContractsData,
+        log: Rc<RefCell<Vec<String>>>
+    }
+
+    impl ContractStorage for RecordingStorage {
+        fn read(&self) -> Result<ContractsData, ContractError> {
+            Ok(self.data.clone())
+        }
+
+        fn write(&mut self, data: &ContractsData) -> Result<(), ContractError> {
+            let names = data
+                .contracts()
+                .iter()
+                .map(DeployedContract::key_name)
+                .collect::<Vec<_>>();
+            self.log
+                .borrow_mut()
+                .push(format!("write [{}]", names.join(", ")));
+            Ok(())
+        }
+
+        fn backup(&self) -> Result<(), ContractError> {
+            self.log.borrow_mut().push("backup".to_string());
+            Ok(())
+        }
+
+        fn source(&self) -> ContractStorageSource {
+            ContractStorageSource::Memory
+        }
+    }
+
+    const ADDRESS: &str = "hash-0101010101010101010101010101010101010101010101010101010101010101";
+
+    fn data_with(entries: &[(&str, &str)]) -> ContractsData {
+        let mut data = ContractsData::default();
+        for (name, package_name) in entries {
+            data.contracts.push(DeployedContract {
+                name: name.to_string(),
+                package_name: package_name.to_string(),
+                package_hash: ADDRESS.to_string()
+            });
+        }
+        data
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("odra-cli-container-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn odra_vm_env() -> HostEnv {
+        HostEnv::new(odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()))
+    }
+
+    #[test]
+    fn file_storage_creates_the_missing_directories() {
+        let dir = temp_dir("parent");
+        let path = dir.join("a").join("contracts.toml");
+        let storage = FileContractStorage::new(Some(path.clone())).unwrap();
+        assert!(dir.join("a").is_dir());
+        assert!(!path.exists());
+        assert_eq!(storage.source().to_string(), path.to_string_lossy());
+    }
+
+    #[test]
+    fn file_storage_defaults_to_the_default_file() {
+        let expected = project_root::get_project_root()
+            .unwrap_or_default()
+            .join(get_default_contracts_file());
+        for custom_path in [None, Some(PathBuf::new())] {
+            let storage = FileContractStorage::new(custom_path).unwrap();
+            assert_eq!(storage.source().to_string(), expected.to_string_lossy());
+        }
+    }
+
+    #[test]
+    fn file_storage_reads_what_it_wrote() {
+        let path = temp_dir("roundtrip").join("contracts.toml");
+        let mut storage = FileContractStorage::new(Some(path.clone())).unwrap();
+        let data = data_with(&[("TestContract", "Second")]);
+        storage.write(&data).unwrap();
+        let read = storage.read().unwrap();
+        assert_eq!(read.last_updated, data.last_updated);
+        assert_eq!(read.contracts().len(), 1);
+        assert_eq!(read.contracts()[0].key_name(), "Second");
+        assert_eq!(read.contracts()[0].name(), "TestContract");
+        assert_eq!(read.contracts()[0].address().to_string(), ADDRESS);
+    }
+
+    #[test]
+    fn backup_keeps_every_older_copy() {
+        let dir = temp_dir("backup");
+        let path = dir.join("contracts.toml");
+        let mut storage = FileContractStorage::new(Some(path.clone())).unwrap();
+        storage.write(&data_with(&[("A", "A")])).unwrap();
+        storage.backup().unwrap();
+        storage.write(&data_with(&[("B", "B")])).unwrap();
+        storage.backup().unwrap();
+        storage.write(&data_with(&[("C", "C")])).unwrap();
+        storage.backup().unwrap();
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        assert!(read("contracts.old").contains("name = \"A\""));
+        assert!(read("contracts.old.old").contains("name = \"B\""));
+        assert!(read("contracts.old.old.old").contains("name = \"C\""));
+    }
+
+    #[test]
+    fn instance_reads_the_stored_contracts() {
+        let storage = RecordingStorage {
+            data: data_with(&[("TestContract", "Second")]),
+            ..Default::default()
+        };
+        let container = DeployedContractsContainer::instance(storage);
+        assert_eq!(
+            container.address_by_name("Second").map(|a| a.to_string()),
+            Some(ADDRESS.to_string())
+        );
+    }
+
+    fn container_with_one_contract() -> (DeployedContractsContainer, Rc<RefCell<Vec<String>>>) {
+        let storage = RecordingStorage::default();
+        let log = storage.log.clone();
+        let container =
+            DeployedContractsContainer::with_data(data_with(&[("TestContract", "First")]), storage);
+        (container, log)
+    }
+
+    #[test]
+    fn override_mode_clears_and_writes_the_contracts() {
+        let (container, log) = container_with_one_contract();
+        container
+            .apply_deploy_mode(DEPLOY_MODE_OVERRIDE.to_string())
+            .unwrap();
+        assert!(container.all_contracts().is_empty());
+        assert_eq!(*log.borrow(), vec!["write []"]);
+    }
+
+    #[test]
+    fn archive_mode_backs_up_then_clears_and_writes() {
+        let (container, log) = container_with_one_contract();
+        container
+            .apply_deploy_mode(DEPLOY_MODE_ARCHIVE.to_string())
+            .unwrap();
+        assert!(container.all_contracts().is_empty());
+        assert_eq!(*log.borrow(), vec!["backup", "write []"]);
+    }
+
+    #[test]
+    fn default_mode_keeps_the_contracts() {
+        let (container, log) = container_with_one_contract();
+        container.apply_deploy_mode("default".to_string()).unwrap();
+        assert_eq!(container.all_contracts().len(), 1);
+        assert!(log.borrow().is_empty());
+    }
+
+    #[test]
+    fn added_contract_is_written_and_found_by_its_package_name() {
+        let env = odra_vm_env();
+        let contract = TestContract::deploy(&env, NoArgs);
+        let (container, log) = container_with_one_contract();
+        container
+            .add_contract_named(&contract, Some("Second".to_string()))
+            .unwrap();
+        assert_eq!(*log.borrow(), vec!["write [First, Second]"]);
+
+        let added = &container.all_contracts()[1];
+        assert_eq!(added.name(), "TestContract");
+        assert_eq!(added.key_name(), "Second");
+        assert_eq!(
+            container.address_by_name("Second"),
+            Some(contract.address())
+        );
+        assert_eq!(container.address_by_name("TestContract"), None);
+        let loaded = container
+            .contract_ref_named::<TestContract>(&env, Some("Second".to_string()))
+            .unwrap();
+        assert_eq!(loaded.address(), contract.address());
+        assert!(matches!(
+            container.contract_ref::<TestContract>(&env),
+            Err(ContractError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn package_names_are_unique_but_types_are_not() {
+        let env = odra_vm_env();
+        let contract = TestContract::deploy(&env, NoArgs);
+        let (container, _) = container_with_one_contract();
+        let err = container
+            .add_contract_named(&contract, Some("First".to_string()))
+            .unwrap_err();
+        assert!(
+            matches!(&err, ContractError::ContractExists(name) if name == "First"),
+            "{err:?}"
+        );
+        container.add_contract(&contract).unwrap();
+        assert_eq!(
+            container.address_by_name("TestContract"),
+            Some(contract.address())
+        );
+    }
+
+    #[test]
+    fn adding_a_contract_updates_the_timestamp() {
+        let mut data: ContractsData =
+            toml::from_str("time = \"2026-09-17\"\ncontracts = []\n").unwrap();
+        data.add_contract::<TestContract>(Address::from_str(ADDRESS).unwrap(), None)
+            .unwrap();
+        let container = DeployedContractsContainer::with_data(data, RecordingStorage::default());
+        let updated = container.last_updated();
+        // e.g. 2026-11-17T15:34:25Z
+        assert_eq!(updated.len(), 20, "{updated}");
+        assert_eq!(&updated[10..11], "T", "{updated}");
+        assert!(updated.ends_with('Z'), "{updated}");
+        assert!(updated.as_str() > "2026-09-17", "{updated}");
+    }
+
+    #[test]
+    fn entry_without_a_package_name_is_found_by_its_name() {
+        let data: ContractsData = toml::from_str(&format!(
+            "last_updated = \"x\"\n[[contracts]]\nname = \"Token\"\npackage_hash = \"{ADDRESS}\"\n"
+        ))
+        .unwrap();
+        let container = DeployedContractsContainer::with_data(data, RecordingStorage::default());
+        assert_eq!(container.all_contracts()[0].key_name(), "Token");
+        assert!(container.address_by_name("Token").is_some());
+    }
+}

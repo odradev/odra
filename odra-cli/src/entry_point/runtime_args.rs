@@ -200,4 +200,121 @@ mod tests {
         };
         pretty_assertions::assert_eq!(args, expected);
     }
+
+    fn entry_point_of<T: odra::schema::SchemaEntrypoints>(
+        name: &str
+    ) -> odra::schema::casper_contract_schema::Entrypoint {
+        T::schema_entrypoints()
+            .into_iter()
+            .find(|ep| ep.name == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn purse_of_a_payable_entry_point_is_not_an_arg() {
+        let entry_point = entry_point_of::<test_utils::TestContract>("deposit");
+        assert!(entry_point
+            .arguments
+            .iter()
+            .any(|arg| arg.name == "__cargo_purse"));
+        let args = Command::new("deposit").get_matches_from(vec!["deposit"]);
+        let args = super::compose(&entry_point, &args, &Default::default()).unwrap();
+        assert!(args.is_empty(), "{args:?}");
+    }
+
+    #[test]
+    fn list_arg_is_composed_from_the_repeated_values() {
+        let entry_point = entry_point_of::<test_utils::TestEmitter>("total");
+        let cmd = Command::new("sum").args(crate::entry_point::cmd_args::entry_point_args(
+            &entry_point,
+            &Default::default()
+        ));
+        let args = cmd.get_matches_from(vec!["sum", "--values", "1", "--values", "2"]);
+        let args = super::compose(&entry_point, &args, &Default::default()).unwrap();
+        pretty_assertions::assert_eq!(args, runtime_args! { "values" => vec![1u64, 2u64] });
+    }
+
+    #[test]
+    fn missing_optional_arg_is_none() {
+        use odra::schema::casper_contract_schema::{Argument, NamedCLType};
+
+        let mut entry_point = test_utils::mock_entry_point();
+        let mut arg = Argument::new("limit", "", NamedCLType::Option(Box::new(NamedCLType::U32)));
+        arg.optional = true;
+        entry_point.arguments = vec![arg];
+        let cmd = Command::new("call").args(crate::entry_point::cmd_args::entry_point_args(
+            &entry_point,
+            &Default::default()
+        ));
+        let args = cmd.get_matches_from(vec!["call"]);
+        let args = super::compose(&entry_point, &args, &Default::default()).unwrap();
+        assert_eq!(args, runtime_args! { "limit" => None::<u32> });
+    }
+
+    #[test]
+    fn list_fields_of_a_struct_must_have_the_same_length() {
+        let entry_point = test_utils::mock_entry_point();
+        let cmd = Command::new("myprog").args(test_utils::mock_command_args());
+        let args = cmd.get_matches_from(vec![
+            "myprog",
+            "--voucher.payment.buyer",
+            "hash-56fef1f62d86ab68655c2a5d1c8b9ed8e60d5f7e59736e9d4c215a40b10f4a22",
+            "--voucher.payment.payment_id",
+            "id_001",
+            "--voucher.payment.amount",
+            "666",
+            "--voucher.names.label",
+            "kpob",
+            "--voucher.names.label",
+            "qwerty",
+            "--voucher.names.owner",
+            "hash-f01cec215ddfd4c4a19d58f9c917023391a1da871e047dc47a83ae55f6cfc20a",
+            "--voucher.names.token_expiration",
+            "1000000",
+            "--voucher.voucher_expiration",
+            "2000000",
+            "--signature",
+            "1,2",
+        ]);
+        let err = super::compose(&entry_point, &args, &test_utils::custom_types()).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Decoding error: Not equal args length for the list `names`"
+        );
+    }
+
+    #[test]
+    fn two_list_fields_of_a_struct_are_composed_apart() {
+        use odra::schema::{casper_contract_schema::Entrypoint, SchemaCustomTypes};
+        use test_utils::{Pair, PairItem};
+
+        let mut entry_point: Entrypoint = test_utils::mock_entry_point();
+        entry_point.arguments = vec![odra::schema::casper_contract_schema::Argument::new(
+            "pair",
+            "",
+            odra::schema::casper_contract_schema::NamedCLType::Custom("Pair".to_string())
+        )];
+        let types = Pair::schema_types().into_iter().flatten().collect();
+        let cmd = Command::new("call").args(crate::entry_point::cmd_args::entry_point_args(
+            &entry_point,
+            &types
+        ));
+        let args = cmd.get_matches_from(vec![
+            "call",
+            "--pair.left.x",
+            "1",
+            "--pair.left.x",
+            "2",
+            "--pair.right.x",
+            "3",
+            "--pair.right.x",
+            "4",
+        ]);
+        let args = super::compose(&entry_point, &args, &types).unwrap();
+        let item = |x| PairItem { x };
+        pretty_assertions::assert_eq!(
+            args,
+            runtime_args! { "pair" => Pair { left: vec![item(1), item(2)], right: vec![item(3), item(4)] } }
+        );
+    }
 }

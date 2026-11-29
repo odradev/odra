@@ -129,4 +129,58 @@ mod tests {
         ]);
         assert!(result.is_ok());
     }
+
+    #[test]
+    fn transfers_from_the_caller() {
+        let env = HostEnv::new(odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()));
+        let caller = env.caller();
+        let to = env.get_account(1);
+        let before = env.balance_of(&to);
+        let args = Command::from(&TransferCmd)
+            .try_get_matches_from(vec![
+                "transfer",
+                "--to",
+                &to.to_string(),
+                "--amount",
+                "1000",
+            ])
+            .unwrap();
+        let report = TransferCmd
+            .exec(
+                &env,
+                &args,
+                &CustomTypeSet::new(),
+                &crate::test_utils::mock_contracts_container()
+            )
+            .unwrap();
+        assert_eq!(env.balance_of(&to), before + U512::from(1000));
+        assert_eq!(report.from, caller);
+        assert_eq!(report.to, to);
+        assert_eq!(report.amount_motes, "1000");
+        assert_eq!(report.amount_cspr, "0.000001");
+    }
+
+    #[test]
+    fn report_prints_the_amount_in_motes_and_cspr() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "report_prints_the_amount_in_motes_and_cspr",
+            || {
+                let from = Address::new(
+                    "hash-0101010101010101010101010101010101010101010101010101010101010101"
+                )
+                .unwrap();
+                TransferReport {
+                    from,
+                    to: from,
+                    amount_motes: "1500000000".to_string(),
+                    amount_cspr: "1.5".to_string()
+                }
+                .pretty_print()
+            }
+        ) else {
+            return;
+        };
+        assert!(out.contains("1500000000 motes (1.5 cspr) from"), "{out}");
+    }
 }

@@ -112,4 +112,37 @@ mod tests {
         let expected = test_utils::mock_command_args();
         pretty_assertions::assert_eq!(expected, args);
     }
+
+    #[test]
+    fn enum_arg_lists_its_variants() {
+        use odra::schema::casper_contract_schema::{Argument, NamedCLType};
+        use odra::schema::SchemaCustomTypes;
+
+        let types = test_utils::Status::schema_types()
+            .into_iter()
+            .flatten()
+            .collect();
+        let status = Argument::new("status", "", NamedCLType::Custom("Status".to_string()));
+        let args = super::flatten_schema_arg(&status, &types, false).unwrap();
+        assert_eq!(args.len(), 1);
+        assert!(args[0].required);
+        assert!(!args[0].is_list_element);
+        assert_eq!(
+            args[0].enum_variants,
+            Some(vec![
+                ("Active".to_string(), 0),
+                ("Paused".to_string(), 1),
+                ("Terminated".to_string(), 2)
+            ])
+        );
+
+        let statuses = Argument::new(
+            "statuses",
+            "",
+            NamedCLType::List(Box::new(NamedCLType::Custom("Status".to_string())))
+        );
+        let args = super::flatten_schema_arg(&statuses, &types, false).unwrap();
+        assert!(args[0].is_list_element);
+        assert!(args[0].required);
+    }
 }

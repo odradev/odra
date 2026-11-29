@@ -245,4 +245,155 @@ mod tests {
         );
         assert!(result.is_ok());
     }
+
+    #[test]
+    fn report_cross_references_the_contracts_file() {
+        use crate::container::{ContractStorage, FileContractStorage};
+
+        let dir = std::env::temp_dir().join(format!("odra-cli-status-{}", std::process::id()));
+        let path = dir.join("contracts.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &path,
+            r#"
+time = "2026-09-17"
+
+[[contracts]]
+name = "TestContract"
+package_name = "Second"
+package_hash = "hash-0101010101010101010101010101010101010101010101010101010101010101"
+
+[[contracts]]
+name = "Ghost"
+package_name = "Ghost"
+package_hash = "hash-0202020202020202020202020202020202020202020202020202020202020202"
+"#
+        )
+        .unwrap();
+        let storage = FileContractStorage::new(Some(path.clone())).unwrap();
+        assert!(storage.read().is_ok());
+        let container = DeployedContractsContainer::instance(storage);
+
+        let mut cmd = StatusCmd::default();
+        cmd.add_contract_named::<TestContract>("Second".to_string());
+        cmd.add_contract::<TestContract>();
+        let report = cmd.report(&container);
+
+        assert_eq!(report.contracts_file, path.to_string_lossy());
+        assert!(report.file_exists);
+        assert_eq!(report.entry_count, 2);
+        assert_eq!(report.last_updated, "2026-09-17");
+        let second = &report.registered[0];
+        assert_eq!(
+            (
+                second.key_name.as_str(),
+                second.ident.as_str(),
+                second.deployed
+            ),
+            ("Second", "TestContract", true)
+        );
+        assert_eq!(
+            second.address.as_deref(),
+            Some("hash-0101010101010101010101010101010101010101010101010101010101010101")
+        );
+        let unnamed = &report.registered[1];
+        assert_eq!(
+            (unnamed.key_name.as_str(), unnamed.deployed),
+            ("TestContract", false)
+        );
+        assert_eq!(report.unregistered.len(), 1);
+        assert_eq!(report.unregistered[0].key_name, "Ghost");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn status(key_name: &str, address: Option<&str>) -> ContractStatus {
+        ContractStatus {
+            key_name: key_name.to_string(),
+            ident: "TestContract".to_string(),
+            deployed: address.is_some(),
+            address: address.map(str::to_string)
+        }
+    }
+
+    fn report(
+        file_exists: bool,
+        entry_count: usize,
+        registered: Vec<ContractStatus>,
+        unregistered: Vec<UnregisteredContract>
+    ) -> StatusReport {
+        StatusReport {
+            contracts_file: "resources/contracts.toml".to_string(),
+            file_exists,
+            entry_count,
+            last_updated: "2026-09-17".to_string(),
+            registered,
+            unregistered
+        }
+    }
+
+    #[test]
+    fn report_prints_the_file_and_the_contracts() {
+        let Some(out) = test_utils::stdout_of(
+            module_path!(),
+            "report_prints_the_file_and_the_contracts",
+            || {
+                report(
+                    true,
+                    1,
+                    vec![status("Second", Some("hash-01")), status("Third", None)],
+                    vec![]
+                )
+                .pretty_print();
+                println!("--");
+                report(
+                    true,
+                    2,
+                    vec![],
+                    vec![UnregisteredContract {
+                        key_name: "Ghost".to_string(),
+                        name: "Ghost".to_string(),
+                        address: "hash-02".to_string()
+                    }]
+                )
+                .pretty_print();
+                println!("--");
+                report(false, 0, vec![], vec![]).pretty_print();
+                println!("--");
+                report(true, 0, vec![], vec![]).pretty_print();
+            }
+        ) else {
+            return;
+        };
+        let parts = out.split("--").collect::<Vec<_>>();
+        let (one, two, empty) = (parts[0], parts[1], parts[2]);
+        assert!(
+            one.contains("Contracts file: resources/contracts.toml"),
+            "{out}"
+        );
+        assert!(one.contains("File status:    exists (1 entry)"), "{out}");
+        assert!(one.contains("Last updated:   2026-09-17"), "{out}");
+        assert!(one.contains("Registered contracts:"), "{out}");
+        assert!(
+            one.contains("[deployed]     Second (TestContract) -> hash-01"),
+            "{out}"
+        );
+        assert!(one.contains("[not deployed] Third (TestContract)"), "{out}");
+        assert!(!one.contains("not registered"), "{out}");
+        assert!(two.contains("File status:    exists (2 entries)"), "{out}");
+        assert!(
+            two.contains("Deployed but not registered in the builder:"),
+            "{out}"
+        );
+        assert!(two.contains("Ghost (Ghost) -> hash-02"), "{out}");
+        assert!(empty.contains("File status:    not found"), "{out}");
+        assert!(
+            empty.contains("No contracts registered or deployed yet"),
+            "{out}"
+        );
+        assert!(!empty.contains("Registered contracts:"), "{out}");
+        assert!(
+            parts[3].contains("File status:    exists (0 entries)"),
+            "{out}"
+        );
+    }
 }
