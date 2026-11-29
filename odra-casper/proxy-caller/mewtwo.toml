@@ -34,6 +34,7 @@ name = "proxy_attached_value_zero_tops_up"
 file = "src/lib.rs"
 pattern = "        if attached_value > U512::zero() {"
 change = "        if attached_value >= U512::zero() {"
+skip = "equivalent in behaviour: with nothing attached the proxy creates the account cargo purse, tops it up with 0 motes and passes it; the payable callee moves 0 motes and records 0, a non-payable one ignores the argument, so balances, results and reverts are the same (only gas and an account named key differ; a_payable_call_returns_what_was_attached passes on this mutant)"
 
 [[mutations]]
 name = "proxy_cargo_purse_arg_missing"
@@ -49,13 +50,13 @@ change = ""
 name = "proxy_result_overwrite_dropped"
 file = "src/lib.rs"
 pattern = "            storage::write(key_ref, value);"
-change = "            let _ = key_ref;"
+change = "            let _: URef = key_ref;"
 
 [[mutations]]
 name = "proxy_result_key_not_stored"
 file = "src/lib.rs"
 pattern = "            runtime::put_key(name, key);"
-change = "            let _ = key;"
+change = "            let _: odra_core::casper_types::Key = key;"
 
 [[mutations]]
 name = "proxy_empty_result_read"
@@ -94,6 +95,7 @@ pattern = """
     }
 """
 change = ""
+skip = "unreachable from Odra: a proxy session leaves the cargo purse empty or reverts as a whole (ensure_cargo_purse_is_empty), and the revert rolls the top-up back too, so every later proxy session starts with an empty cargo purse; only the proxy writes the __cargo_purse key"
 
 [[mutations]]
 name = "proxy_top_up_transfer_dropped"
@@ -112,3 +114,15 @@ name = "proxy_with_return_result_not_saved"
 file = "bin/proxy_caller_with_return.rs"
 pattern = "    set_key(RESULT_KEY, Bytes::from(result));"
 change = "    let _ = result;"
+
+[[mutations]]
+name = "proxy_result_buffer_not_read"
+file = "src/lib.rs"
+pattern = "        read_host_buffer_into(&mut dest).unwrap_or_revert();"
+change = "        let _ = &mut dest;"
+
+[[mutations]]
+name = "proxy_attached_value_not_forwarded"
+file = "src/lib.rs"
+pattern = "            top_up_cargo_purse(cargo_purse, attached_value);"
+change = "            top_up_cargo_purse(cargo_purse, attached_value - U512::one());"

@@ -59,6 +59,12 @@ impl EnvProbe {
     /// Does not accept CSPR.
     pub fn not_payable(&mut self) {}
 
+    /// Accepts CSPR and returns the amount attached to this call.
+    #[odra(payable)]
+    pub fn attached(&mut self) -> U512 {
+        self.env().attached_value()
+    }
+
     /// Sends `amount` of the contract's CSPR to `to`.
     pub fn send(&mut self, to: Address, amount: U512) {
         self.env().transfer_tokens(&to, &amount);
@@ -405,6 +411,18 @@ mod probe_tests {
             Some(ExecutionError::TransferToContract.into())
         );
         assert_eq!(env.balance_of(&probe), U512::from(70));
+    }
+
+    /// A payable call that returns a value goes through the proxy caller, with or without
+    /// tokens attached.
+    #[test]
+    fn a_payable_call_returns_what_was_attached() {
+        let env = odra_test::env();
+        let mut probe = EnvProbe::deploy(&env, NoArgs);
+        assert_eq!(probe.attached(), U512::zero());
+        assert_eq!(probe.with_tokens(U512::from(25)).attached(), U512::from(25));
+        assert_eq!(probe.attached(), U512::zero());
+        assert_eq!(env.balance_of(&probe), U512::from(25));
     }
 
     #[test]

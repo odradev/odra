@@ -197,6 +197,23 @@
       "access": "public"
     },
     {
+      "name": "attached",
+      "description": "Accepts CSPR and returns the amount attached to this call.",
+      "is_mutable": true,
+      "is_payable": true,
+      "arguments": [
+        {
+          "name": "__cargo_purse",
+          "description": null,
+          "ty": "URef",
+          "optional": false
+        }
+      ],
+      "return_ty": "U512",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
       "name": "send",
       "description": "Sends `amount` of the contract's CSPR to `to`.",
       "is_mutable": true,
