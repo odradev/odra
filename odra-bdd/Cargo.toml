@@ -15,3 +15,11 @@ odra = { path = "../odra", version = "2.11.0" }
 
 cucumber = { workspace = true}
 futures = { workspace = true }
+
+[dev-dependencies]
+odra-test = { path = "../odra-test" }
+cucumber = { workspace = true }
+
+[[test]]
+name = "run"
+harness = false

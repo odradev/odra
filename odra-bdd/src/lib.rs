@@ -62,6 +62,38 @@ mod tests {
         }
     }
 
+    /// What each parameter accepts as a whole.
+    #[test]
+    fn parameters_match_their_text() {
+        use crate::types::u256::U256Param;
+        let accepts = |regex: &str, text: &str| {
+            Regex::new(&format!("^(?:{regex})$"))
+                .unwrap()
+                .is_match(text)
+        };
+        for (regex, yes, no) in [
+            (Account::REGEX, &["Alice", "Owner"][..], &["Alice1", ""][..]),
+            (
+                CSPRAmount::REGEX,
+                &["2", "2.5", "roughly 2.5", "7 Motes"][..],
+                &["2.", ".5", "-1", "2 CSPR"][..]
+            ),
+            (
+                TOKEN_AMOUNT_REGEX,
+                &["2", "2.5", "roughly 2.5"][..],
+                &["2.", ".5", "2 Motes"][..]
+            ),
+            (U256Param::<0>::REGEX, &["42"][..], &["4.2", ""][..])
+        ] {
+            for text in yes {
+                assert!(accepts(regex, text), "{regex} should accept {text:?}");
+            }
+            for text in no {
+                assert!(!accepts(regex, text), "{regex} should not accept {text:?}");
+            }
+        }
+    }
+
     fn filter(args: &[&str]) -> Option<String> {
         name_filter(args.iter().map(|arg| arg.to_string()))
     }
@@ -79,5 +111,17 @@ mod tests {
             filter(&["--skip", "slow", "highest bidder", "--nocapture"]),
             Some("highest bidder".to_string())
         );
+    }
+
+    #[test]
+    fn name_filter_skips_the_values_of_libtest_options() {
+        for option in ["--color", "--format", "--logfile", "-Z"] {
+            assert_eq!(
+                filter(&[option, "value", "bid"]),
+                Some("bid".to_string()),
+                "{option}"
+            );
+        }
+        assert_eq!(filter(&["-q", "bid"]), Some("bid".to_string()));
     }
 }
