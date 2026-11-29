@@ -785,7 +785,7 @@ mod tests {
     use std::rc::{Rc, Weak};
 
     use odra_core::casper_types::bytesrepr::FromBytes;
-    use odra_core::casper_types::{CLValue, RuntimeArgs, Signature, U512};
+    use odra_core::casper_types::{AccessRights, CLValue, RuntimeArgs, Signature, URef, U512};
     use odra_core::{prelude::*, CallDef, VmError};
 
     use crate::odra_vm_contract_env::OdraVmContractEnv;
@@ -1751,6 +1751,59 @@ mod tests {
         assert_eq!(env.borrow().get_block_time(), 1234);
     }
 
+    #[test]
+    fn a_child_gets_an_access_uref_of_its_own_address() {
+        let (vm, env) = setup_env();
+        let factory = deploy_kids_factory(&env);
+        let call_def = CallDef::new("new_child_with_uref", true, RuntimeArgs::new());
+        let bytes = vm.call_contract(factory, call_def);
+        let (child, uref) = <(Address, URef)>::from_bytes(&bytes).unwrap().0;
+        assert_eq!(uref.addr(), child.value());
+        assert_eq!(uref.access_rights(), AccessRights::READ_ADD_WRITE);
+    }
+
+    #[test]
+    fn a_contract_calls_another_and_pays_it() {
+        // given two contracts, the first holding tokens
+        let (vm, env) = setup_env();
+        let payer = env
+            .new_contract("Store", RuntimeArgs::new(), store_contract())
+            .unwrap();
+        let other = env
+            .new_contract("Store", RuntimeArgs::new(), store_contract())
+            .unwrap();
+        vm.checked_transfer_tokens(&env.caller(), &payer, &U512::from(50))
+            .unwrap();
+        OTHER.with(|cell| cell.set(Some(other)));
+
+        // when the first calls the second and pays it
+        call(&env, payer, "call_other_and_pay").unwrap();
+
+        // then the second one stored its value and holds the tokens
+        assert_eq!(
+            vm.get_storage_value(&other, b"stored"),
+            Some(serialize(&1u8))
+        );
+        assert_eq!(vm.get_storage_value(&payer, b"stored"), None);
+        assert_eq!(vm.balance_of(&other), U512::from(20));
+        assert_eq!(vm.balance_of(&payer), U512::from(30));
+    }
+
+    #[test]
+    fn the_host_reads_accounts_and_their_keys() {
+        let vm = OdraVm::new();
+        let host = OdraVmHost::new(vm.clone());
+        for n in [0, 1, 19] {
+            let account = vm.get_account(n);
+            assert_eq!(host.get_account(n), account);
+            assert_eq!(host.public_key(&account), vm.public_key(&account));
+        }
+        assert_ne!(
+            host.public_key(&vm.get_account(1)),
+            host.public_key(&vm.get_account(0))
+        );
+    }
+
     /// A contract that writes `stored`, emits events, or calls itself, see the entry points. It
     /// works through the VM's own [OdraVmContractEnv], the layer under `ContractEnv`.
     fn store_contract() -> EntryPointsCaller {
@@ -1759,7 +1812,8 @@ mod tests {
             "nested",
             "store_nested_and_revert",
             "named_and_dict",
-            "emit"
+            "emit",
+            "call_other_and_pay"
         ]
         .map(|name| EntryPoint::new(String::from(name), vec![]))
         .to_vec();
@@ -1784,6 +1838,11 @@ mod tests {
                     env.remove_dictionary("gone");
                     assert_eq!(env.get_dictionary_value("gone", b"k"), None);
                 }
+                "call_other_and_pay" => {
+                    let other = OTHER.with(|cell| cell.get()).unwrap();
+                    env.call_contract(other, CallDef::new("store", true, RuntimeArgs::new()));
+                    env.transfer_tokens(&other, &U512::from(20));
+                }
                 "emit" => {
                     env.emit_event(&Bytes::from(vec![1]));
                     env.emit_native_event(&Bytes::from(vec![2]));
@@ -1797,6 +1856,8 @@ mod tests {
 
     thread_local! {
         static VM: RefCell<Option<Rc<OdraVm>>> = const { RefCell::new(None) };
+        /// The contract `call_other_and_pay` of [store_contract] calls.
+        static OTHER: std::cell::Cell<Option<Address>> = const { std::cell::Cell::new(None) };
         /// The entry points called on a [kid], with the caller each one saw.
         static KID_LOG: RefCell<Vec<(String, Address)>> = const { RefCell::new(Vec::new()) };
     }
@@ -1810,12 +1871,16 @@ mod tests {
     fn kids_factory() -> EntryPointsCaller {
         let entry_points = vec![
             EntryPoint::new(String::from("new_child"), vec![]),
+            EntryPoint::new(String::from("new_child_with_uref"), vec![]),
             EntryPoint::new(String::from("upgrade_child"), vec![]),
         ];
         EntryPointsCaller::new(entry_points, |env, call_def| {
             if call_def.entry_point() == "new_child" {
                 let (address, _) = env.new_child_contract("Kid", RuntimeArgs::new(), kid)?;
                 Ok(serialize(&address))
+            } else if call_def.entry_point() == "new_child_with_uref" {
+                let child = env.new_child_contract("Kid", RuntimeArgs::new(), kid)?;
+                Ok(serialize(&child))
             } else {
                 let address = env.upgrade_child_contract("Kid", RuntimeArgs::new(), kid)?;
                 Ok(serialize(&address))

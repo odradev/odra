@@ -1127,3 +1127,146 @@ name = "host_balance_zero"
 file = "src/odra_vm_host.rs"
 pattern = "self.vm.balance_of(address)"
 change = "{ let _ = address; U512::zero() }"
+
+[[mutations]]
+name = "b6_storage_dict_key_ignores_key"
+file = "src/vm/storage.rs"
+pattern = """
+        let dict = Self::hashed_key(address, collection);
+        let hash = Storage::hashed_key(address, key);
+        let dict_values = self.named_state.entry(dict).or_default();"""
+change = """
+        let dict = Self::hashed_key(address, collection);
+        let hash = Storage::hashed_key(address, collection);
+        let dict_values = self.named_state.entry(dict).or_default();"""
+
+[[mutations]]
+name = "b6_balance_from_u64_zero"
+file = "src/vm/balance.rs"
+pattern = """
+impl From<u64> for AccountBalance {
+    fn from(value: u64) -> Self {
+        Self::new(value.into())"""
+change = """
+impl From<u64> for AccountBalance {
+    fn from(value: u64) -> Self {
+        Self::new(U512::zero())"""
+
+[[mutations]]
+name = "b6_vm_payable_amount_to_caller"
+file = "src/vm/odra_vm.rs"
+pattern = "let status = self.checked_transfer_tokens(&self.caller(), &address, &call_def.amount());"
+change = "let status = self.checked_transfer_tokens(&self.caller(), &self.caller(), &call_def.amount());"
+
+[[mutations]]
+name = "b6_vm_new_child_uref_of_factory"
+file = "src/vm/odra_vm.rs"
+pattern = "let access_uref = URef::new(address.value(), AccessRights::READ_ADD_WRITE);"
+change = "let access_uref = URef::new(self.self_address().value(), AccessRights::READ_ADD_WRITE);"
+
+[[mutations]]
+name = "b6_vm_factory_child_frame_not_restored"
+file = "src/vm/odra_vm.rs"
+pattern = """
+            state.pop_callstack_element();
+            state.push_callstack_element(factory_frame);"""
+change = "            state.pop_callstack_element();"
+
+[[mutations]]
+name = "b6_vm_factory_child_error_dropped"
+file = "src/vm/odra_vm.rs"
+pattern = "        result.map(|_| ())"
+change = """
+        let _ = result;
+        Ok(())"""
+
+[[mutations]]
+name = "b6_vm_restore_code_keeps_versions"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        self.contract_register
+            .borrow_mut()
+            .revert_to(&code.versions);"""
+change = "        let _ = &code.versions;"
+
+[[mutations]]
+name = "b6_vm_install_restores_on_success"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        let result = f();
+        if result.is_err() {"""
+change = """
+        let result = f();
+        if result.is_ok() {"""
+
+[[mutations]]
+name = "b6_state_emit_to_caller"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn emit_event(&mut self, event_data: &Bytes) {
+        let contract_address = self.callstack.current().address();"""
+change = """
+    pub fn emit_event(&mut self, event_data: &Bytes) {
+        let contract_address = self.callstack.previous().address();"""
+
+[[mutations]]
+name = "b6_state_get_event_off_by_one"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let events = events.unwrap();
+        let event = events
+            .get(index as usize)
+            .ok_or(EventError::IndexOutOfBounds)?;
+        Ok(event.clone())
+    }
+
+    pub fn get_native_event"""
+change = """
+        let events = events.unwrap();
+        let event = events
+            .get(index as usize + 1)
+            .ok_or(EventError::IndexOutOfBounds)?;
+        Ok(event.clone())
+    }
+
+    pub fn get_native_event"""
+
+[[mutations]]
+name = "b6_state_removed_validator_twice"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        if !self.validators.contains_key(&validator) {
+            return;
+        }"""
+change = ""
+skip = "equivalent: OdraVmState::remove_validator is only called by OdraVm::remove_validator with get_validator(index), a key of the validators map, so the guard never fails"
+
+[[mutations]]
+name = "b6_state_delegate_transfers_to_delegator"
+file = "src/vm/odra_vm_state.rs"
+pattern = "self.transfer(&delegator, &validator_account, &amount)"
+change = "self.transfer(&delegator, &delegator, &amount)"
+
+[[mutations]]
+name = "b6_env_call_contract_to_self"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.call_contract(address, call_def)"
+change = "self.vm.call_contract(self.vm.self_address(), call_def)"
+
+[[mutations]]
+name = "b6_env_transfer_tokens_noop"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.transfer_tokens(to, amount)"
+change = "{ let _ = (to, amount); }"
+
+[[mutations]]
+name = "b6_host_get_account_shift"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.get_account(index)"
+change = "self.vm.get_account(index + 1)"
+
+[[mutations]]
+name = "b6_host_public_key_of_first"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.public_key(address)"
+change = "self.vm.public_key(&self.vm.get_account(0))"
