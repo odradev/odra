@@ -654,3 +654,239 @@ change = """
         let validators = key_pairs
             .iter()
             .clone()"""
+
+[[mutations]]
+name = "host_caller_first_account"
+file = "src/odra_vm_host.rs"
+pattern = "*self.vm.callstack_tip().address()"
+change = "self.vm.get_account(0)"
+
+[[mutations]]
+name = "host_call_error_always_panic"
+file = "src/odra_vm_host.rs"
+pattern = "Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))"
+change = "Err(OdraError::VmError(VmError::Panic))"
+
+[[mutations]]
+name = "host_deploy_skips_init"
+file = "src/odra_vm_host.rs"
+pattern = 'if entry_points_caller.has_entry_point("init") {'
+change = "if false {"
+
+[[mutations]]
+name = "host_deploy_no_post_install"
+file = "src/odra_vm_host.rs"
+pattern = """
+                CallDef::new(String::from("init"), true, init_args),
+                false
+            )?;
+            self.vm.post_install(address);"""
+change = """
+                CallDef::new(String::from("init"), true, init_args),
+                false
+            )?;"""
+
+[[mutations]]
+name = "host_deploy_no_deployer"
+file = "src/odra_vm_host.rs"
+pattern = """
+        self.vm.set_deployer(address, self.caller());
+
+        if entry_points_caller.has_entry_point("init") {"""
+change = """
+
+        if entry_points_caller.has_entry_point("init") {"""
+
+[[mutations]]
+name = "host_upgrade_replaces_deployer"
+file = "src/odra_vm_host.rs"
+pattern = "if self.vm.deployer(&address).is_none() {"
+change = "if true {"
+
+[[mutations]]
+name = "host_upgrade_skips_upgrader"
+file = "src/odra_vm_host.rs"
+pattern = 'if entry_points_caller.has_entry_point("upgrade") {'
+change = "if false {"
+
+[[mutations]]
+name = "host_upgrade_no_post_install"
+file = "src/odra_vm_host.rs"
+pattern = """
+                CallDef::new(String::from("upgrade"), true, upgrade_args),
+                false
+            )?;
+            self.vm.post_install(address);"""
+change = """
+                CallDef::new(String::from("upgrade"), true, upgrade_args),
+                false
+            )?;"""
+skip = "not reachable through HostEnv: HostEnv::upgrade_contract removes init before calling the backend (core/src/host.rs:281), and post_install only closes init, so an upgraded contract has no init to close"
+
+[[mutations]]
+name = "host_new_contract_not_installed"
+file = "src/odra_vm_host.rs"
+pattern = """
+        self.vm
+            .install(|| self.deploy(name, init_args, entry_points_caller))"""
+change = "        self.deploy(name, init_args, entry_points_caller)"
+
+[[mutations]]
+name = "host_upgrade_contract_not_installed"
+file = "src/odra_vm_host.rs"
+pattern = """
+        self.vm
+            .install(|| self.upgrade(name, contract_to_upgrade, upgrade_args, entry_points_caller))"""
+change = "        self.upgrade(name, contract_to_upgrade, upgrade_args, entry_points_caller)"
+
+[[mutations]]
+name = "host_transfer_reversed"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.checked_transfer_tokens(&caller, &to, &amount)"
+change = "self.vm.checked_transfer_tokens(&to, &caller, &amount)"
+
+[[mutations]]
+name = "host_advance_without_auctions"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.advance_with_auctions(time_diff)"
+change = "self.vm.advance_block_time_by(time_diff)"
+
+[[mutations]]
+name = "host_unbonding_is_auction_delay"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.unbonding_delay()"
+change = "self.vm.auction_delay()"
+
+[[mutations]]
+name = "host_no_child_contracts"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.take_child_contracts()"
+change = "Vec::new()"
+
+[[mutations]]
+name = "host_has_every_contract"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.has_contract(address)"
+change = "{ let _ = address; true }"
+
+[[mutations]]
+name = "host_remove_validator_noop"
+file = "src/odra_vm_host.rs"
+pattern = "self.vm.remove_validator(index);"
+change = "let _ = index;"
+
+[[mutations]]
+name = "env_hash_ignores_input"
+file = "src/odra_vm_contract_env.rs"
+pattern = "let _ = hasher.write(bytes);"
+change = "let _ = bytes;"
+
+[[mutations]]
+name = "env_opt_named_arg_none"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.get_named_arg(name).ok().map(Into::into)"
+change = "{ let _ = name; None }"
+
+[[mutations]]
+name = "env_delegate_as_caller"
+file = "src/odra_vm_contract_env.rs"
+pattern = """
+        let delegator = self.vm.callee();
+        self.vm.delegate(validator, delegator, amount);"""
+change = """
+        let delegator = self.vm.caller();
+        self.vm.delegate(validator, delegator, amount);"""
+
+[[mutations]]
+name = "env_undelegate_as_caller"
+file = "src/odra_vm_contract_env.rs"
+pattern = """
+        let delegator = self.vm.callee();
+        self.vm.undelegate(validator, delegator, amount);"""
+change = """
+        let delegator = self.vm.caller();
+        self.vm.undelegate(validator, delegator, amount);"""
+
+[[mutations]]
+name = "env_delegated_amount_of_caller"
+file = "src/odra_vm_contract_env.rs"
+pattern = """
+        let delegator = self.vm.callee();
+        self.vm.delegated_amount(delegator, validator)"""
+change = """
+        let delegator = self.vm.caller();
+        self.vm.delegated_amount(delegator, validator)"""
+
+[[mutations]]
+name = "env_verify_signature_always"
+file = "src/odra_vm_contract_env.rs"
+pattern = "casper_types::crypto::verify(message, signature, public_key).is_ok()"
+change = "{ let _ = (message, signature, public_key); true }"
+
+[[mutations]]
+name = "env_pseudorandom_zeros"
+file = "src/odra_vm_contract_env.rs"
+pattern = "rand::rng().fill(&mut bytes[..]);"
+change = ""
+
+[[mutations]]
+name = "env_self_balance_is_attached"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.self_balance()"
+change = "self.vm.attached_value()"
+
+[[mutations]]
+name = "env_named_value_unprefixed"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.get_named_key(name)"
+change = "self.vm.get_var(name.as_bytes())"
+
+[[mutations]]
+name = "env_validator_info_none"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.get_validator_info(validator)"
+change = "{ let _ = validator; None }"
+
+[[mutations]]
+name = "hook_error_name_swapped"
+file = "src/panic_hook.rs"
+pattern = 'return Some(format!("{}({})", message, code));'
+change = 'return Some(format!("{}({})", code, message));'
+
+[[mutations]]
+name = "hook_any_marked_panic_compact"
+file = "src/panic_hook.rs"
+pattern = """
+    if !panic_message.starts_with(REVERT_PREFIX) {
+        return false;
+    }"""
+change = ""
+skip = "unreachable: the only marked panic is OdraVm::revert, which marks right before panicking with a message that always starts with Revert: (odra_vm.rs revert), so the check never sees another message"
+
+[[mutations]]
+name = "hook_no_contract_line"
+file = "src/panic_hook.rs"
+pattern = "Some(contract_part.to_string())"
+change = "{ let _ = contract_part; None }"
+
+[[mutations]]
+name = "hook_error_name_dropped"
+file = "src/panic_hook.rs"
+pattern = """
+        if let Some(error_name) = extract_error_name(panic_message) {
+            eprintln!("💣 {error_name}");"""
+change = """
+        if let Some(error_name) = None::<String> {
+            eprintln!("💣 {error_name}");"""
+
+[[mutations]]
+name = "hook_symbol_name_cut_at_first"
+file = "src/panic_hook.rs"
+pattern = '.rfind("::")'
+change = '.find("::")'
+
+[[mutations]]
+name = "utils_address_padded_right"
+file = "src/vm/utils.rs"
+pattern = 'format!("package-{:0>width$}", i, width = KEY_HASH_LENGTH * 2)'
+change = 'format!("package-{:0<width$}", i, width = KEY_HASH_LENGTH * 2)'

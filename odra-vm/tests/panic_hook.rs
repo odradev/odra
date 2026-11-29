@@ -38,6 +38,32 @@ fn revert_prints_the_error_name() {
     let stderr = run_child("revert");
     assert!(stderr.contains("💣 Boom(7)"), "{stderr}");
     assert!(!stderr.contains("panicked at"), "{stderr}");
+    // The first line names the contract and the entry point that reverted.
+    let first = stderr.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("Contract(ContractPackageHash(") && first.ends_with("::fail"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn revert_in_generated_code_points_at_the_entry_point() {
+    let stderr = run_child("exec_parts");
+    assert!(stderr.contains("💣 Boom(7)"), "{stderr}");
+    // The frame below the generated one, named up to its last path segment, and its file.
+    let lines: Vec<&str> = stderr.lines().map(str::trim).collect();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("↳ panic_hook") && l.ends_with("::exec_parts")),
+        "{stderr}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("↳ at ") && l.contains("tests/panic_hook.rs:")),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -71,6 +97,9 @@ fn child() {
         "revert" => {
             assert!(call(&test_env(), "fail").is_err());
         }
+        "exec_parts" => {
+            assert!(call(&test_env(), "generated").is_err());
+        }
         "nested_revert" => {
             assert!(call(&test_env(), "nested").is_err());
         }
@@ -98,7 +127,7 @@ fn run_child(scenario: &str) -> String {
 
 fn test_env() -> (HostEnv, Address) {
     let env = HostEnv::new(OdraVmHost::new(OdraVm::new()));
-    let entry_points = ["ok", "fail", "nested"]
+    let entry_points = ["ok", "fail", "nested", "generated"]
         .into_iter()
         .map(|name| EntryPoint::new(String::from(name), vec![]))
         .collect();
@@ -119,6 +148,7 @@ fn call((env, address): &(HostEnv, Address), entry_point: &str) -> OdraResult<()
 fn entry_point(env: ContractEnv, call_def: CallDef) -> OdraResult<Bytes> {
     match call_def.entry_point() {
         "fail" => env.revert(OdraError::user(7, "Boom")),
+        "generated" => exec_parts::execute_generated(env),
         "nested" => env.call_contract::<()>(
             env.self_address(),
             CallDef::new("fail", true, RuntimeArgs::new())
@@ -126,4 +156,20 @@ fn entry_point(env: ContractEnv, call_def: CallDef) -> OdraResult<Bytes> {
         _ => {}
     }
     Ok(Bytes::from(().to_bytes().unwrap()))
+}
+
+/// Stands in for the code `#[odra::module]` generates: the hook looks for frames named
+/// `exec_parts::execute*` to find the entry point a revert came from.
+mod exec_parts {
+    use super::*;
+
+    #[inline(never)]
+    pub fn execute_generated(env: ContractEnv) {
+        reverting_entry_point(&env);
+    }
+
+    #[inline(never)]
+    fn reverting_entry_point(env: &ContractEnv) {
+        env.revert(OdraError::user(7, "Boom"))
+    }
 }

@@ -788,8 +788,11 @@ mod tests {
     use odra_core::casper_types::{CLValue, RuntimeArgs, Signature, U512};
     use odra_core::{prelude::*, CallDef, VmError};
 
+    use crate::odra_vm_contract_env::OdraVmContractEnv;
     use crate::vm::utils;
     use crate::{OdraVm, OdraVmHost};
+    use odra_core::host::HostContext;
+    use odra_core::ContractContext;
 
     const TEST_ENTRY_POINT: &str = "abc";
 
@@ -1426,6 +1429,209 @@ mod tests {
         };
         assert!(verify(&account).is_ok());
         assert!(verify(&instance.get_account(0)).is_err());
+    }
+
+    /// The environment of a contract running at `contract`, called by the default account.
+    fn contract_env_at(vm: &Rc<OdraVm>, contract: Address) -> Rc<RefCell<OdraVmContractEnv>> {
+        push_address(vm, &contract);
+        OdraVmContractEnv::new(vm.clone())
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn the_contract_env_hashes_with_blake2b_256() {
+        let vm = OdraVm::new();
+        let env = contract_env_at(&vm, utils::contract_address_from_u32(1));
+        let env = env.borrow();
+        assert_eq!(
+            hex(&env.hash(b"")),
+            "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8"
+        );
+        assert_eq!(
+            hex(&env.hash(b"abc")),
+            "bddd813c634239723171ef3fee98579b94964e3bb1cb3e427262c8c068d52319"
+        );
+    }
+
+    #[test]
+    fn a_contract_delegates_on_its_own_behalf() {
+        // given a contract holding tokens, called by an account
+        let (vm, env) = setup_env();
+        let account = env.caller();
+        let contract = env
+            .new_contract("Staker", RuntimeArgs::new(), no_entry_points())
+            .unwrap();
+        let min = U512::from(odra_core::consts::DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        vm.checked_transfer_tokens(&account, &contract, &(min * 3))
+            .unwrap();
+        let validator = vm.get_validator(0);
+        let contract_env = contract_env_at(&vm, contract);
+        let contract_env = contract_env.borrow();
+
+        // when it delegates and undelegates part of it
+        contract_env.delegate(validator.clone(), min * 2);
+        contract_env.undelegate(validator.clone(), min);
+
+        // then the delegation is the contract's, not its caller's
+        assert_eq!(contract_env.delegated_amount(validator.clone()), min);
+        assert_eq!(vm.delegated_amount(contract, validator.clone()), min);
+        assert_eq!(
+            vm.delegated_amount(account, validator.clone()),
+            U512::zero()
+        );
+        assert_eq!(vm.balance_of(&contract), min);
+        let info = contract_env.get_validator_info(validator.clone()).unwrap();
+        let expected = vm.state.borrow().validators[&validator].clone();
+        assert_eq!(info.staked_amount, expected.staked_amount);
+        assert_eq!(
+            info.minimum_delegation_amount,
+            expected.minimum_delegation_amount
+        );
+    }
+
+    #[test]
+    fn the_contract_env_reads_its_own_balance_args_and_named_values() {
+        let vm = OdraVm::new();
+        let contract = utils::contract_address_from_u32(1);
+        vm.register_contract(contract, "Contract", no_entry_points());
+        vm.checked_transfer_tokens(&vm.get_account(0), &contract, &U512::from(10))
+            .unwrap();
+        let mut args = RuntimeArgs::new();
+        args.insert("present", 7u32).unwrap();
+        let element = CallstackElement::new_contract_call(
+            String::from("Contract"),
+            contract,
+            CallDef::new(TEST_ENTRY_POINT, false, args)
+        );
+        vm.state.borrow_mut().push_callstack_element(element);
+        let env = OdraVmContractEnv::new(vm.clone());
+        let env = env.borrow();
+
+        assert_eq!(env.self_balance(), U512::from(10));
+        assert_eq!(env.attached_value(), U512::zero());
+        let seven = Bytes::from(7u32.to_bytes().unwrap());
+        assert_eq!(env.get_opt_named_arg_bytes("present"), Some(seven.clone()));
+        assert_eq!(env.get_opt_named_arg_bytes("missing"), None);
+        assert_eq!(env.get_named_arg_bytes("present"), Ok(seven));
+        assert_eq!(
+            env.get_named_arg_bytes("missing"),
+            Err(OdraError::ExecutionError(ExecutionError::MissingArg))
+        );
+
+        env.set_named_value("n", CLValue::from_t(5u8).unwrap());
+        assert_eq!(env.get_named_value("n"), Some(serialize(&5u8)));
+        assert_eq!(env.get_value(b"n"), None);
+    }
+
+    #[test]
+    fn the_contract_env_verifies_signatures_against_the_key() {
+        let vm = OdraVm::new();
+        let signer = vm.get_account(1);
+        let message = Bytes::from(b"hello".to_vec());
+        let signature = vm.sign_message(&message, &signer);
+        let (signature, _) = Signature::from_bytes(&signature).unwrap();
+        let env = contract_env_at(&vm, utils::contract_address_from_u32(1));
+        let env = env.borrow();
+        assert!(env.verify_signature(&message, &signature, &vm.public_key(&signer)));
+        let other = vm.public_key(&vm.get_account(0));
+        assert!(!env.verify_signature(&message, &signature, &other));
+    }
+
+    #[test]
+    fn the_contract_env_gives_fresh_random_bytes() {
+        let vm = OdraVm::new();
+        let env = contract_env_at(&vm, utils::contract_address_from_u32(1));
+        let env = env.borrow();
+        assert_ne!(env.pseudorandom_bytes(), env.pseudorandom_bytes());
+    }
+
+    #[test]
+    fn the_host_reads_the_caller_and_transfers_from_it() {
+        let vm = OdraVm::new();
+        let host = OdraVmHost::new(vm.clone());
+        let from = vm.get_account(3);
+        let to = vm.get_account(4);
+        host.set_caller(from);
+        assert_eq!(host.caller(), from);
+        let (from_balance, to_balance) = (vm.balance_of(&from), vm.balance_of(&to));
+        assert_eq!(host.transfer(to, U512::from(10)), Ok(()));
+        assert_eq!(vm.balance_of(&from), from_balance - 10);
+        assert_eq!(vm.balance_of(&to), to_balance + 10);
+    }
+
+    #[test]
+    fn the_host_knows_the_contracts_and_takes_the_children() {
+        let (vm, env) = setup_env();
+        let host = OdraVmHost::new(vm.clone());
+        let factory = deploy_kids_factory(&env);
+        assert!(host.has_contract(&factory));
+        assert!(!host.has_contract(&utils::contract_address_from_u32(99)));
+        let call_def = CallDef::new("new_child", true, RuntimeArgs::new());
+        let child = Address::from_bytes(&vm.call_contract(factory, call_def))
+            .unwrap()
+            .0;
+        assert_eq!(host.take_child_contracts(), vec![child]);
+    }
+
+    #[test]
+    fn the_host_runs_auctions_with_the_vm_delays() {
+        let vm = OdraVm::new();
+        let host = OdraVmHost::new(vm.clone());
+        assert_eq!(host.auction_delay(), vm.auction_delay());
+        assert_eq!(host.unbonding_delay(), vm.unbonding_delay());
+
+        let validator = host.get_validator(0);
+        let delegator = vm.get_account(0);
+        let min = U512::from(odra_core::consts::DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        vm.delegate(validator.clone(), delegator, min);
+        host.advance_with_auctions(vm.auction_delay());
+        assert!(host.delegated_amount(delegator, validator.clone()) > min);
+        assert_eq!(host.block_time(), vm.auction_delay());
+
+        host.remove_validator(0);
+        assert!(vm.state.borrow().removed_validators.contains(&validator));
+        assert_eq!(host.delegated_amount(delegator, validator), U512::zero());
+    }
+
+    #[test]
+    fn init_and_upgrade_run_once_when_deploying_and_upgrading() {
+        // given a contract deployed with an `init`
+        let (_vm, env) = setup_env();
+        let account = env.caller();
+        let address = env.new_contract("Kid", RuntimeArgs::new(), kid()).unwrap();
+        assert_eq!(kid_log(), [(String::from("init"), account)]);
+        assert_eq!(
+            call(&env, address, "init"),
+            Err(OdraError::VmError(VmError::InvalidContext))
+        );
+
+        // when it is upgraded to a version with an upgrader
+        env.upgrade_contract("Kid", address, RuntimeArgs::new(), kid())
+            .unwrap();
+
+        // then the upgrader ran once and init is still closed
+        assert_eq!(kid_log(), [(String::from("upgrade"), account)]);
+        assert!(call(&env, address, "init").is_err());
+        assert_eq!(call(&env, address, "ping"), Ok(Bytes::new()));
+    }
+
+    #[test]
+    fn a_reverted_upgrade_keeps_the_old_code() {
+        let (vm, env) = setup_env();
+        let address = env
+            .new_contract("Old", RuntimeArgs::new(), no_entry_points())
+            .unwrap();
+        let failing = EntryPointsCaller::new(
+            vec![EntryPoint::new(String::from("upgrade"), vec![])],
+            |_, _| Err(OdraError::user(3, "No"))
+        );
+        let result = env.upgrade_contract("New", address, RuntimeArgs::new(), failing);
+        assert_eq!(result, Err(OdraError::user(3, "No")));
+        let register = vm.contract_register.borrow();
+        assert_eq!(register.get(&address).map(|c| c.name()), Some("Old"));
     }
 
     thread_local! {
