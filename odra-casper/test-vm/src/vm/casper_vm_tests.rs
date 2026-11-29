@@ -307,6 +307,26 @@ fn a_snapshot_brings_back_balances_time_and_bookkeeping() {
 }
 
 #[test]
+fn a_snapshot_keeps_what_was_there_before_it() {
+    let mut vm = vm();
+    let removed = vm.get_validator(3);
+    vm.remove_validator(removed.clone());
+    vm.collect_gas();
+    let entity = EntityAddr::new_smart_contract([3; 32]);
+    let message = MessagePayload::Bytes(Bytes::from(vec![1u8]));
+    vm.messages.insert(entity, vec![message.clone()]);
+    vm.take_snapshot();
+
+    vm.collect_gas();
+    vm.messages.entry(entity).or_default().push(message.clone());
+    vm.restore_snapshot();
+
+    assert_eq!(vm.removed_validators, vec![removed]);
+    assert_eq!(vm.total_gas_used(vm.get_account(0)), *DEFAULT_PAYMENT);
+    assert_eq!(vm.messages.get(&entity), Some(&vec![message]));
+}
+
+#[test]
 fn a_snapshot_can_be_restored_twice_and_a_new_one_replaces_it() {
     let mut vm = vm();
     let to = vm.get_account(1);

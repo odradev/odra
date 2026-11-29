@@ -1482,6 +1482,144 @@ file = "src/offchain_contract_env.rs"
 pattern = '        panic!("Revert: {:?} - {}", error, revert_msg);'
 change = '        panic!("Revert: {}", revert_msg);'
 
+[[mutations]]
+name = "snapshot_takes_no_gas"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            gas_used: self.gas_used.clone(),
+            removed_validators: self.removed_validators.clone()
+        });"""
+change = """
+            gas_used: BTreeMap::new(),
+            removed_validators: self.removed_validators.clone()
+        });"""
+
+[[mutations]]
+name = "snapshot_takes_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            messages: self.messages.clone(),
+            gas_used: self.gas_used.clone(),"""
+change = """
+            messages: BTreeMap::new(),
+            gas_used: self.gas_used.clone(),"""
+
+[[mutations]]
+name = "snapshot_takes_no_removed_validators"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            removed_validators: self.removed_validators.clone()
+        });"""
+change = """
+            removed_validators: Vec::new()
+        });"""
+
+[[mutations]]
+name = "snapshot_takes_time_zero"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            block_time: self.block_time,
+            messages: self.messages.clone(),"""
+change = """
+            block_time: 0,
+            messages: self.messages.clone(),"""
+
+[[mutations]]
+name = "parse_user_cannot_override_keys_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::CannotOverrideKeys.code() => {
+                    OdraError::ExecutionError(ExecutionError::CannotOverrideKeys)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_unknown_constructor_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::UnknownConstructor.code() => {
+                    OdraError::ExecutionError(ExecutionError::UnknownConstructor)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_zero_address_as_creation_failed"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::ZeroAddress.code() => {
+                    OdraError::ExecutionError(ExecutionError::ZeroAddress)"""
+change = """
+                x if x == ExecutionError::ZeroAddress.code() => {
+                    OdraError::ExecutionError(ExecutionError::AddressCreationFailed)"""
+
+[[mutations]]
+name = "parse_user_key_not_found_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::KeyNotFound.code() => {
+                    OdraError::ExecutionError(ExecutionError::KeyNotFound)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_signature_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::CouldNotDeserializeSignature.code() => {
+                    OdraError::ExecutionError(ExecutionError::CouldNotDeserializeSignature)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_left_over_as_early_end"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::LeftOverBytes.code() => {
+                    OdraError::ExecutionError(ExecutionError::LeftOverBytes)"""
+change = """
+                x if x == ExecutionError::LeftOverBytes.code() => {
+                    OdraError::ExecutionError(ExecutionError::EarlyEndOfStream)"""
+
+[[mutations]]
+name = "remove_validator_signed_by_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let withdraw_request = ExecuteRequestBuilder::contract_call_by_hash(
+            validator.to_account_hash(),"""
+change = """
+        let withdraw_request = ExecuteRequestBuilder::contract_call_by_hash(
+            *self.accounts[0].as_account_hash().unwrap(),"""
+
+[[mutations]]
+name = "account_value_wrong_name"
+file = "src/vm/casper_vm.rs"
+pattern = "                .query(None, Key::Account(hash), &[name.to_string()]);"
+change = "                .query(None, Key::Account(hash), &[name.to_uppercase()]);"
+
+[[mutations]]
+name = "host_take_snapshot_restores"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow_mut().take_snapshot()"
+change = "        self.vm.borrow_mut().block_time();"
+
+[[mutations]]
+name = "host_native_events_count_plain"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_native_events_count(contract_address)"
+change = "        self.vm.borrow().get_events_count(contract_address)"
+
+[[mutations]]
+name = "host_dictionary_passthrough_wrong_name"
+file = "src/casper_host.rs"
+pattern = "            .get_dictionary_value(address, dictionary_name, key)"
+change = "            .get_dictionary_value(address, odra_core::consts::STATE_KEY, key)"
+
+[[mutations]]
+name = "host_named_value_passthrough"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_named_value(address, name)"
+change = "        self.vm.borrow().get_named_value(address, &name.to_uppercase())"
+
 [[multi-mutations]]
 name = "host_offchain_error_stale"
 mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]
