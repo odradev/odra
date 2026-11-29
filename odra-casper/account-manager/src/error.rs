@@ -178,4 +178,104 @@ mod tests {
         }
         assert_eq!(Error::from_code(0), None);
     }
+
+    /// The codes are compiled into the committed account_manager.wasm and read back by tools
+    /// from failed transactions, so they are written out here.
+    #[test]
+    fn codes_are_the_published_ones() {
+        let expected: [(Error, u16); 17] = [
+            (Error::EmptyChange, 1),
+            (Error::ZeroWeight, 2),
+            (Error::ZeroThreshold, 3),
+            (Error::ConflictingKey, 4),
+            (Error::MaxKeysLimit, 10),
+            (Error::AddKeyPermissionDenied, 11),
+            (Error::UpdateMissingKey, 20),
+            (Error::UpdateKeyPermissionDenied, 21),
+            (Error::UpdateKeyThresholdViolation, 22),
+            (Error::RemoveMissingKey, 30),
+            (Error::RemoveKeyPermissionDenied, 31),
+            (Error::RemoveKeyThresholdViolation, 32),
+            (Error::KeyManagementBelowDeployment, 40),
+            (Error::DeploymentAboveKeyManagement, 41),
+            (Error::SetThresholdPermissionDenied, 42),
+            (Error::ThresholdAboveTotalWeight, 43),
+            (Error::UnknownFailure, 99)
+        ];
+        for (error, code) in expected {
+            assert_eq!(error.code(), code, "{error:?}");
+            assert_eq!(Error::from_code(code), Some(error));
+            assert_eq!(ApiError::from(error), ApiError::User(code));
+        }
+    }
+
+    #[test]
+    fn engine_failures_map_to_their_own_errors() {
+        assert_eq!(
+            Error::from_add_key_failure(AddKeyFailure::MaxKeysLimit),
+            Error::MaxKeysLimit
+        );
+        assert_eq!(
+            Error::from_add_key_failure(AddKeyFailure::DuplicateKey),
+            Error::ConflictingKey
+        );
+        assert_eq!(
+            Error::from_add_key_failure(AddKeyFailure::PermissionDenied),
+            Error::AddKeyPermissionDenied
+        );
+        assert_eq!(
+            Error::from_update_key_failure(UpdateKeyFailure::MissingKey),
+            Error::UpdateMissingKey
+        );
+        assert_eq!(
+            Error::from_update_key_failure(UpdateKeyFailure::PermissionDenied),
+            Error::UpdateKeyPermissionDenied
+        );
+        assert_eq!(
+            Error::from_update_key_failure(UpdateKeyFailure::ThresholdViolation),
+            Error::UpdateKeyThresholdViolation
+        );
+        assert_eq!(
+            Error::from_remove_key_failure(RemoveKeyFailure::MissingKey),
+            Error::RemoveMissingKey
+        );
+        assert_eq!(
+            Error::from_remove_key_failure(RemoveKeyFailure::PermissionDenied),
+            Error::RemoveKeyPermissionDenied
+        );
+        assert_eq!(
+            Error::from_remove_key_failure(RemoveKeyFailure::ThresholdViolation),
+            Error::RemoveKeyThresholdViolation
+        );
+        assert_eq!(
+            Error::from_set_threshold_failure(SetThresholdFailure::KeyManagementThreshold),
+            Error::KeyManagementBelowDeployment
+        );
+        assert_eq!(
+            Error::from_set_threshold_failure(SetThresholdFailure::DeploymentThreshold),
+            Error::DeploymentAboveKeyManagement
+        );
+        assert_eq!(
+            Error::from_set_threshold_failure(SetThresholdFailure::PermissionDeniedError),
+            Error::SetThresholdPermissionDenied
+        );
+        assert_eq!(
+            Error::from_set_threshold_failure(SetThresholdFailure::InsufficientTotalWeight),
+            Error::ThresholdAboveTotalWeight
+        );
+    }
+
+    #[test]
+    fn every_error_has_its_own_description() {
+        for (i, error) in ALL.iter().enumerate() {
+            assert!(!error.description().is_empty(), "{error:?}");
+            for other in &ALL[i + 1..] {
+                assert_ne!(
+                    error.description(),
+                    other.description(),
+                    "{error:?} {other:?}"
+                );
+            }
+        }
+    }
 }

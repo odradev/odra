@@ -345,6 +345,40 @@ mod tests {
     }
 
     #[test]
+    fn removing_another_key_is_not_an_own_key_removed() {
+        let change = AccountChange::new().remove_key(key(3));
+        let plan = plan(&two_of_three(), &change, &own(&[1, 2])).unwrap();
+        assert_eq!(
+            plan.warnings,
+            vec![Warning::NoSpareKeyManagementWeight { weight: 2 }]
+        );
+    }
+
+    #[test]
+    fn a_new_key_both_set_and_removed_is_a_conflict_not_a_missing_key() {
+        // Like the wasm, which reports ConflictingKey before it touches any key.
+        let change = AccountChange::new().set_key(key(5), 1).remove_key(key(5));
+        assert_eq!(
+            plan(&two_of_three(), &change, &own(&[1, 2])),
+            Err(ValidationError::SetAndRemoved(key(5)))
+        );
+    }
+
+    #[test]
+    fn needs_more_signatures_counts_the_own_weight_before_the_change() {
+        // Raising the own key to 2 does not help: the engine checks the weight it has now.
+        let change = AccountChange::new().set_key(key(1), 2);
+        let plan = plan(&two_of_three(), &change, &own(&[1])).unwrap();
+        assert_eq!(
+            plan.warnings,
+            vec![Warning::NeedsMoreSignatures {
+                weight: 1,
+                required: 2
+            }]
+        );
+    }
+
+    #[test]
     fn warns_when_own_keys_cannot_sign_the_change() {
         let change = AccountChange::new().set_key(key(4), 1);
         let plan = plan(&two_of_three(), &change, &own(&[1])).unwrap();
@@ -355,6 +389,33 @@ mod tests {
                 required: 2
             }
         );
+    }
+
+    #[test]
+    fn needs_more_signatures_names_the_current_threshold() {
+        // The change raises key_management to 3, but it is signed against the current 2.
+        let change = AccountChange::new().key_management(3);
+        let checked = plan(&two_of_three(), &change, &own(&[1])).unwrap();
+        assert_eq!(
+            checked.warnings,
+            vec![
+                Warning::NeedsMoreSignatures {
+                    weight: 1,
+                    required: 2
+                },
+                Warning::NoSpareKeyManagementWeight { weight: 3 }
+            ]
+        );
+    }
+
+    #[test]
+    fn spare_weight_left_after_the_change_is_no_warning() {
+        let state = two_of_three();
+        let change = AccountChange::new().set_key(key(4), 1);
+        let checked = plan(&state, &change, &own(&[1, 2])).unwrap();
+        assert_eq!(checked.warnings, vec![]);
+        assert_eq!(checked.before, state);
+        assert_eq!(checked.after.total_weight(), 4);
     }
 
     #[test]
@@ -442,6 +503,62 @@ mod tests {
     }
 
     #[test]
+    fn the_hundredth_key_is_allowed() {
+        let mut change = AccountChange::new();
+        for n in 2..=100u8 {
+            change = change.set_key(key(n), 1);
+        }
+        let plan = plan(&AccountState::new(key(1)), &change, &own(&[1])).unwrap();
+        assert_eq!(plan.after.associated_keys.len(), MAX_ASSOCIATED_KEYS);
+    }
+
+    #[test]
+    fn a_full_account_can_update_a_key() {
+        let mut state = AccountState::new(key(1));
+        for n in 2..=100u8 {
+            state.associated_keys.insert(key(n), 1);
+        }
+        let change = AccountChange::new().set_key(key(5), 3);
+        let plan = plan(&state, &change, &own(&[1])).unwrap();
+        assert_eq!(plan.after.associated_keys.len(), MAX_ASSOCIATED_KEYS);
+        assert_eq!(plan.after.associated_keys[&key(5)], 3);
+    }
+
+    #[test]
+    fn deployment_above_total_weight_is_reported_as_deployment() {
+        // Both thresholds go above the total weight (3): deployment is checked first.
+        let change = AccountChange::new().deployment(4).key_management(4);
+        assert_eq!(
+            plan(&two_of_three(), &change, &own(&[1, 2])),
+            Err(ValidationError::ThresholdAboveTotalWeight {
+                kind: ThresholdKind::Deployment,
+                threshold: 4,
+                total_weight: 3
+            })
+        );
+        // Above the total weight and above key_management: the total weight is checked first.
+        let change = AccountChange::new().deployment(4).key_management(3);
+        assert_eq!(
+            plan(&two_of_three(), &change, &own(&[1, 2])),
+            Err(ValidationError::ThresholdAboveTotalWeight {
+                kind: ThresholdKind::Deployment,
+                threshold: 4,
+                total_weight: 3
+            })
+        );
+    }
+
+    #[test]
+    fn a_new_account_has_its_own_key_and_thresholds_at_one() {
+        let state = AccountState::new(key(1));
+        assert_eq!(
+            state.associated_keys.into_iter().collect::<Vec<_>>(),
+            vec![(key(1), 1)]
+        );
+        assert_eq!((state.deployment, state.key_management), (1, 1));
+    }
+
+    #[test]
     fn total_weight_saturates_like_the_engine() {
         let mut state = AccountState::new(key(1));
         state.associated_keys.insert(key(1), 200);
@@ -480,5 +597,14 @@ mod tests {
             .into_t()
             .unwrap();
         assert_eq!(key_management, None);
+    }
+
+    #[test]
+    fn setting_a_key_twice_keeps_the_last_weight() {
+        let change = AccountChange::new().set_key(key(2), 3).set_key(key(2), 5);
+        assert_eq!(
+            change.set_keys.into_iter().collect::<Vec<_>>(),
+            vec![(key(2), 5)]
+        );
     }
 }
