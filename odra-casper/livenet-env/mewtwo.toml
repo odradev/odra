@@ -1,0 +1,266 @@
+[mewtwo]
+build-command = "cargo build -p odra-casper-livenet-env --lib"
+test-all-command = "cargo test -p odra-casper-livenet-env --lib"
+test-one-command = "cargo test -p odra-casper-livenet-env --lib -- --exact TEST_NAME"
+timeout-seconds = 60
+
+[[mutations]]
+name = "err_internal_boundary_strict"
+file = "src/error.rs"
+pattern = "error_num >= ExecutionError::UserErrorTooHigh.code()"
+change = "error_num > ExecutionError::UserErrorTooHigh.code()"
+
+[[mutations]]
+name = "err_out_of_gas_not_recognized"
+file = "src/error.rs"
+pattern = 'if error_msg == "Out of gas error" {'
+change = 'if error_msg == "Out of gas" {'
+
+[[mutations]]
+name = "err_contract_name_key"
+file = "src/error.rs"
+pattern = '.filter(|schema| schema["contract_name"].as_str() == Some(name))'
+change = '.filter(|schema| schema["name"].as_str() == Some(name))'
+
+[[mutations]]
+name = "err_named_schema_ignored"
+file = "src/error.rs"
+pattern = "    let named = contract_name.and_then(|name| {"
+change = "    let named = contract_name.filter(|_| false).and_then(|name| {"
+
+[[mutations]]
+name = "err_fallback_dropped"
+file = "src/error.rs"
+pattern = """
+    named
+        .or_else(|| {
+            schemas
+                .iter()
+                .find_map(|schema| find_error_in_schema(schema, error_num))
+        })"""
+change = "    named"
+
+[[mutations]]
+name = "err_parent_schemas_not_read"
+file = "src/error.rs"
+pattern = "    while current_dir != root {"
+change = "    while false && current_dir != root {"
+
+[[mutations]]
+name = "err_current_dir_schemas_not_read"
+file = "src/error.rs"
+pattern = "    let mut schemas = read_schemas(current_dir.join(&schema_path));"
+change = "    let mut schemas = Vec::new();"
+
+[[mutations]]
+name = "err_discriminant_compare"
+file = "src/error.rs"
+pattern = 'if val["discriminant"].as_u64() == Some(error_num as u64) {'
+change = 'if val["discriminant"].as_u64() >= Some(error_num as u64) {'
+
+[[mutations]]
+name = "err_unparsable_schema_fails"
+file = "src/error.rs"
+pattern = """
+        .filter_map(|schema| serde_json::from_str(&schema).ok())
+"""
+change = """
+        .map(|schema| serde_json::from_str(&schema).unwrap())
+"""
+
+[[mutations]]
+name = "host_mut_call_runs_locally"
+file = "src/livenet_host.rs"
+pattern = """
+        if !call_def.is_mut() {
+            return self.execute_locally(address, call_def);"""
+change = """
+        if true {
+            return self.execute_locally(address, call_def);"""
+
+[[mutations]]
+name = "host_proxy_flag_ignored"
+file = "src/livenet_host.rs"
+pattern = "            true => client.deploy_entrypoint_call_with_proxy(*address, call_def, timestamp),"
+change = "            true => client.deploy_entrypoint_call(*address, call_def, timestamp),"
+
+[[mutations]]
+name = "host_direct_flag_ignored"
+file = "src/livenet_host.rs"
+pattern = "            false => client.deploy_entrypoint_call(*address, call_def, timestamp)"
+change = "            false => client.deploy_entrypoint_call_with_proxy(*address, call_def, timestamp)"
+
+[[mutations]]
+name = "host_error_named_without_contract"
+file = "src/livenet_host.rs"
+pattern = "let contract_name = address.and_then(|address| register.get_name(address));"
+change = "let contract_name = address.and(None);"
+
+[[mutations]]
+name = "host_error_other_message_lost"
+file = "src/livenet_host.rs"
+pattern = "            _ => OdraError::VmError(VmError::Other(error_msg))"
+change = "            _ => OdraError::VmError(VmError::Other(String::new()))"
+
+[[mutations]]
+name = "host_call_error_not_decoded"
+file = "src/livenet_host.rs"
+pattern = "result.map_err(|e| self.error_msg_to_odra_error(e.error_message(), Some(address)))"
+change = "result.map_err(|e| OdraError::VmError(VmError::Other(e.to_string())))"
+
+[[mutations]]
+name = "host_transfer_error_not_decoded"
+file = "src/livenet_host.rs"
+pattern = ".map_err(|e| self.error_msg_to_odra_error(e.error_message(), None))"
+change = ".map_err(|e| OdraError::VmError(VmError::Other(e.to_string())))"
+skip = "needs a node/nctl (no-keys rule): offline a transfer fails only before execution (pinned reads, invalid target), and for those errors error_message() equals to_string(), so the mutant is equivalent; a node message to decode needs an executed transfer"
+
+[[mutations]]
+name = "host_block_time_not_waited"
+file = "src/livenet_host.rs"
+pattern = """
+        sleep(std::time::Duration::from_millis(time_diff));
+"""
+change = ""
+
+[[mutations]]
+name = "host_auctions_not_waited"
+file = "src/livenet_host.rs"
+pattern = """
+        sleep(std::time::Duration::from_millis(diff));
+"""
+change = ""
+
+[[mutations]]
+name = "host_set_gas_ignored"
+file = "src/livenet_host.rs"
+pattern = """
+        self.casper_client.borrow_mut().set_gas(gas);
+"""
+change = """
+        let _ = gas;
+"""
+
+[[mutations]]
+name = "host_set_caller_ignored"
+file = "src/livenet_host.rs"
+pattern = """
+        self.casper_client.borrow_mut().set_caller(caller);
+"""
+change = """
+        let _ = caller;
+"""
+
+[[mutations]]
+name = "host_get_account_first"
+file = "src/livenet_host.rs"
+pattern = """
+        self.casper_client.borrow().get_account(index)
+"""
+change = """
+        self.casper_client.borrow().get_account(index.min(0))
+"""
+
+[[mutations]]
+name = "host_get_event_error_variant"
+file = "src/livenet_host.rs"
+pattern = """
+            .map_err(|_| EventError::CouldntExtractEventData)
+"""
+change = """
+            .map_err(|_| EventError::IndexOutOfBounds)
+"""
+
+[[mutations]]
+name = "host_thread_env_caller_lost"
+file = "src/livenet_host.rs"
+pattern = """
+            env.set_caller(caller);
+"""
+change = """
+            let _ = caller;
+"""
+
+[[mutations]]
+name = "host_thread_env_gas_lost"
+file = "src/livenet_host.rs"
+pattern = """
+            env.set_gas(gas);
+"""
+change = """
+            let _ = gas;
+"""
+
+[[mutations]]
+name = "host_storage_read_failure_named"
+file = "src/livenet_host.rs"
+pattern = """
+            .get_value(address, key)
+            .unwrap_or_else(|e| read_failed("state value", address, e))
+    }
+
+    fn get_named_value"""
+change = """
+            .get_value(address, key)
+            .unwrap_or_else(|e| read_failed("value", address, e))
+    }
+
+    fn get_named_value"""
+
+[[mutations]]
+name = "host_read_failed_message"
+file = "src/livenet_host.rs"
+pattern = '"Livenet: reading {what} of {} failed: {}",'
+change = '"Livenet: reading of {} failed: {}",'
+
+[[mutations]]
+name = "host_has_contract_failure_false"
+file = "src/livenet_host.rs"
+pattern = '.unwrap_or_else(|e| read_failed("contract package", address, e))'
+change = ".unwrap_or(false)"
+
+[[mutations]]
+name = "host_deploy_missing_wasm_unwrapped"
+file = "src/livenet_host.rs"
+pattern = """
+        let timestamp = Timestamp::now();
+        let wasm_path = find_wasm_file_path(name)?;
+        let wasm_bytes = fs::read(wasm_path).unwrap();
+        let address = {"""
+change = """
+        let timestamp = Timestamp::now();
+        let wasm_path = find_wasm_file_path(name).unwrap();
+        let wasm_bytes = fs::read(wasm_path).unwrap();
+        let address = {"""
+
+[[mutations]]
+name = "host_deploy_error_not_decoded"
+file = "src/livenet_host.rs"
+pattern = """
+                    log::error!("Error deploying contract: {}", e);
+                    return Err(deployment_error(e, name));
+                }
+            }
+        };"""
+change = """
+                    log::error!("Error deploying contract: {}", e);
+                    return Err(OdraError::VmError(VmError::Other(e.to_string())));
+                }
+            }
+        };"""
+
+[[mutations]]
+name = "host_upgrade_error_not_decoded"
+file = "src/livenet_host.rs"
+pattern = """
+                log::error!("Error deploying contract: {}", e);
+                return Err(deployment_error(e, name));
+            }
+        }
+        // The new code"""
+change = """
+                log::error!("Error deploying contract: {}", e);
+                return Err(OdraError::VmError(VmError::Other(e.to_string())));
+            }
+        }
+        // The new code"""
