@@ -616,3 +616,145 @@ pattern = """
                 panic!("Last call result is not an error");
             }"""
 change = "            Ok(_) => OdraError::VmError(crate::VmError::Panic),"
+
+[[mutations]]
+name = "addr_new_legacy_as_account"
+file = "src/address.rs"
+pattern = "LEGACY_CONTRACT_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),"
+change = "LEGACY_CONTRACT_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),"
+
+[[mutations]]
+name = "addr_new_account_as_contract"
+file = "src/address.rs"
+pattern = "ACCOUNT_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),"
+change = "ACCOUNT_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),"
+
+[[mutations]]
+name = "addr_is_contract_inverted"
+file = "src/address.rs"
+pattern = "self.as_contract_package_hash().is_some()"
+change = "self.as_contract_package_hash().is_none()"
+
+[[mutations]]
+name = "addr_formatted_account_as_key"
+file = "src/address.rs"
+pattern = "Address::Account(_) => EntityAddr::Account(self.value()).to_formatted_string(),"
+change = "Address::Account(_) => Key::from(*self).to_formatted_string(),"
+
+[[mutations]]
+name = "addr_try_from_key_rejects_hash"
+file = "src/address.rs"
+pattern = "Key::Hash(hash_addr) => Ok(Self::from(PackageHash::new(hash_addr))),"
+change = "Key::Hash(_) => Err(AddressError::AddressCreationError),"
+
+[[mutations]]
+name = "addr_zero_check_any"
+file = "src/address.rs"
+pattern = ".all(|&x| x == 0)"
+change = ".any(|&x| x == 0)"
+
+[[mutations]]
+name = "addr_from_str_rejects_hash"
+file = "src/address.rs"
+pattern = "Key::Account(_) | Key::Hash(_) => match key.try_into() {"
+change = "Key::Account(_) => match key.try_into() {"
+
+[[mutations]]
+name = "addr_decode_nibbles_swapped"
+file = "src/address.rs"
+pattern = "output[j] = (high_value << 4) | low_value;"
+change = "output[j] = (low_value << 4) | high_value;"
+
+[[mutations]]
+name = "addr_hex_upper_no_offset"
+file = "src/address.rs"
+pattern = "b'A'..=b'F' => Ok(c - b'A' + 10),"
+change = "b'A'..=b'F' => Ok(c - b'A'),"
+
+[[mutations]]
+name = "addr_hex_lower_off_by_one"
+file = "src/address.rs"
+pattern = "b'a'..=b'f' => Ok(c - b'a' + 10),"
+change = "b'a'..=b'f' => Ok(c - b'a' + 11),"
+
+[[mutations]]
+name = "addr_contract_key_as_account"
+file = "src/address.rs"
+pattern = "Address::Contract(package_hash) => Key::Hash(package_hash.value())"
+change = "Address::Contract(package_hash) => Key::Account(AccountHash::new(package_hash.value()))"
+
+[[mutations]]
+name = "addr_value_of_contract_zero"
+file = "src/address.rs"
+pattern = "Address::Contract(package_hash) => package_hash.value()"
+change = "Address::Contract(package_hash) => { let _ = package_hash; [0u8; 32] }"
+
+[[mutations]]
+name = "err_vm_error_code_one"
+file = "src/error.rs"
+pattern = "OdraError::VmError(_e) => 0"
+change = "OdraError::VmError(_e) => 1"
+
+[[mutations]]
+name = "err_user_bound_off_by_one"
+file = "src/error.rs"
+pattern = """
+    pub fn user(code: u16, msg: &str) -> Self {
+        if code >= ExecutionError::UserErrorTooHigh.code() {"""
+change = """
+    pub fn user(code: u16, msg: &str) -> Self {
+        if code > ExecutionError::UserErrorTooHigh.code() {"""
+
+[[mutations]]
+name = "err_arith_sub_as_add"
+file = "src/error.rs"
+pattern = "ArithmeticsError::SubtractingOverflow => Self::SubtractionOverflow,"
+change = "ArithmeticsError::SubtractingOverflow => Self::AdditionOverflow,"
+
+[[mutations]]
+name = "err_bytesrepr_leftover_as_formatting"
+file = "src/error.rs"
+pattern = "casper_types::bytesrepr::Error::LeftOverBytes => Self::LeftOverBytes,"
+change = "casper_types::bytesrepr::Error::LeftOverBytes => Self::Formatting,"
+
+[[mutations]]
+name = "err_odra_bytesrepr_eos_as_formatting"
+file = "src/error.rs"
+pattern = "BytesReprError::EarlyEndOfStream => ExecutionError::EarlyEndOfStream,"
+change = "BytesReprError::EarlyEndOfStream => ExecutionError::Formatting,"
+
+[[mutations]]
+name = "err_zero_address_as_creation_failed"
+file = "src/error.rs"
+pattern = "AddressError::ZeroAddress => Self::ZeroAddress,"
+change = "AddressError::ZeroAddress => Self::AddressCreationFailed,"
+
+[[mutations]]
+name = "err_anyhow_drops_message"
+file = "src/error.rs"
+pattern = "OdraError::VmError(VmError::Other(value.to_string()))"
+change = "OdraError::VmError(VmError::Other({ let _ = value; String::new() }))"
+
+[[mutations]]
+name = "err_user_eq_generic_needs_both"
+file = "src/error.rs"
+pattern = "if self.message == CASPER_ERROR_GENERIC_NAME || other.message == CASPER_ERROR_GENERIC_NAME {"
+change = "if self.message == CASPER_ERROR_GENERIC_NAME && other.message == CASPER_ERROR_GENERIC_NAME {"
+
+[[mutations]]
+name = "err_user_eq_ignores_message"
+file = "src/error.rs"
+pattern = "self.code == other.code && self.message == other.message"
+change = "self.code == other.code"
+
+[[mutations]]
+name = "err_clvalue_serialization_as_deserialization"
+file = "src/error.rs"
+pattern = "CLValueError::Serialization(_) => OdraError::VmError(Serialization),"
+change = "CLValueError::Serialization(_) => OdraError::VmError(VmError::Deserialization),"
+
+[[mutations]]
+name = "err_collection_index_as_unwrap"
+file = "src/error.rs"
+pattern = "CollectionError::IndexOutOfBounds => Self::IndexOutOfBounds"
+change = "CollectionError::IndexOutOfBounds => Self::UnwrapError"

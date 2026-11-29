@@ -491,4 +491,82 @@ mod tests {
         };
         assert_eq!(address, caller.into());
     }
+
+    /// The hash of [MIXED_CASE_HEX], byte by byte.
+    const MIXED_CASE_BYTES: [u8; 32] = [
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
+        0xff, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+        0x88, 0x99
+    ];
+
+    #[test]
+    fn new_decodes_lower_and_upper_case_hex() {
+        let address = Address::new(
+            "account-hash-00112233445566778899aabbccddeeffAABBCCDDEEFF00112233445566778899"
+        )
+        .unwrap();
+        assert_eq!(
+            address,
+            Address::Account(AccountHash::new(MIXED_CASE_BYTES))
+        );
+    }
+
+    #[test]
+    fn new_reads_a_legacy_contract_package_hash() {
+        let address = Address::new(
+            "contract-package-wasm00112233445566778899aabbccddeeffaabbccddeeff00112233445566778899"
+        )
+        .unwrap();
+        assert_eq!(
+            address,
+            Address::Contract(ContractPackageHash::new(MIXED_CASE_BYTES))
+        );
+    }
+
+    #[test]
+    fn formatted_string_of_an_account_and_a_contract() {
+        let account = Address::Account(AccountHash::new([0xab; 32]));
+        let contract = Address::Contract(ContractPackageHash::new([0xcd; 32]));
+
+        assert_eq!(
+            account.to_formatted_string(),
+            format!("entity-account-{}", "ab".repeat(32))
+        );
+        assert_eq!(
+            contract.to_formatted_string(),
+            format!("contract-package-{}", "cd".repeat(32))
+        );
+        assert_eq!(contract.value(), [0xcd; 32]);
+        assert_eq!(contract.as_key(), Key::Hash([0xcd; 32]));
+    }
+
+    #[test]
+    fn a_hash_key_is_a_contract() {
+        let address = Address::try_from(Key::Hash([7; 32])).unwrap();
+        assert_eq!(
+            address,
+            Address::Contract(ContractPackageHash::new([7; 32]))
+        );
+
+        let address = Address::from_str(&format!("hash-{}", "07".repeat(32))).unwrap();
+        assert_eq!(
+            address,
+            Address::Contract(ContractPackageHash::new([7; 32]))
+        );
+    }
+
+    #[test]
+    fn from_33_bytes_rejects_only_the_zero_account() {
+        assert_eq!(
+            Address::try_from(&[0u8; 33]),
+            Err(AddressError::ZeroAddress)
+        );
+
+        let mut bytes = [1u8; 33];
+        bytes[0] = 0;
+        assert_eq!(
+            Address::try_from(&bytes),
+            Ok(Address::Account(AccountHash::new([1; 32])))
+        );
+    }
 }

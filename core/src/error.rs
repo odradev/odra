@@ -555,4 +555,85 @@ mod tests {
         }
         errors
     }
+
+    use super::{AddressError, CollectionError, OdraError, VmError, CASPER_ERROR_GENERIC_NAME};
+    use crate::arithmetic::ArithmeticsError;
+    use casper_types::bytesrepr::Error as BytesReprError;
+    use casper_types::{CLType, CLTypeMismatch, CLValueError};
+
+    fn user_error(code: u16, message: &str) -> UserError {
+        UserError {
+            code,
+            message: message.to_string()
+        }
+    }
+
+    #[test]
+    fn a_vm_error_has_code_zero() {
+        assert_eq!(OdraError::VmError(VmError::Panic).code(), 0);
+        assert_eq!(OdraError::from(ReentrantCall).code(), ReentrantCall.code());
+    }
+
+    #[test]
+    fn a_user_error_code_must_be_below_user_error_too_high() {
+        let too_high = UserErrorTooHigh.code();
+        assert_eq!(OdraError::user(too_high, "x"), UserErrorTooHigh.into());
+        assert_eq!(
+            OdraError::user(too_high - 1, "x"),
+            User(user_error(too_high - 1, "x")).into()
+        );
+    }
+
+    #[test]
+    fn a_user_error_equals_another_by_code_and_message() {
+        assert_eq!(user_error(1, "a"), user_error(1, "a"));
+        assert_ne!(user_error(1, "a"), user_error(1, "b"));
+        assert_ne!(user_error(1, "a"), user_error(2, "a"));
+        // A Casper error carries only the code: it equals any message with that code.
+        assert_eq!(user_error(1, CASPER_ERROR_GENERIC_NAME), user_error(1, "a"));
+        assert_eq!(user_error(1, "a"), user_error(1, CASPER_ERROR_GENERIC_NAME));
+        assert_ne!(user_error(1, CASPER_ERROR_GENERIC_NAME), user_error(2, "a"));
+    }
+
+    #[test]
+    fn conversions_keep_the_kind_of_error() {
+        assert_eq!(
+            OdraError::from(ArithmeticsError::SubtractingOverflow),
+            SubtractionOverflow.into()
+        );
+        assert_eq!(
+            ExecutionError::from(BytesReprError::LeftOverBytes),
+            LeftOverBytes
+        );
+        assert_eq!(
+            OdraError::from(BytesReprError::EarlyEndOfStream),
+            EarlyEndOfStream.into()
+        );
+        assert_eq!(
+            OdraError::from(AddressError::ZeroAddress),
+            ZeroAddress.into()
+        );
+        assert_eq!(
+            OdraError::from(CollectionError::IndexOutOfBounds),
+            IndexOutOfBounds.into()
+        );
+        assert_eq!(
+            OdraError::from(CLValueError::Serialization(BytesReprError::Formatting)),
+            OdraError::VmError(VmError::Serialization)
+        );
+        assert_eq!(
+            OdraError::from(CLValueError::Type(CLTypeMismatch {
+                expected: CLType::U8,
+                found: CLType::Bool
+            })),
+            OdraError::VmError(VmError::TypeMismatch {
+                expected: CLType::U8,
+                found: CLType::Bool
+            })
+        );
+        assert_eq!(
+            OdraError::from(anyhow::anyhow!("boom")),
+            OdraError::VmError(VmError::Other("boom".to_string()))
+        );
+    }
 }
