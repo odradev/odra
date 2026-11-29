@@ -606,3 +606,101 @@ impl Default for OdraVmState {
         backend
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state_in_contract(address: &Address) -> OdraVmState {
+        let mut state = OdraVmState::default();
+        state.push_callstack_element(CallstackElement::new_account(*address));
+        state
+    }
+
+    #[test]
+    fn the_first_error_is_kept() {
+        let mut state = OdraVmState::default();
+        state.set_error(OdraError::user(1, "first"));
+        state.set_error(OdraError::user(2, "second"));
+        assert_eq!(state.error(), Some(OdraError::user(1, "first")));
+        state.clear_error();
+        assert_eq!(state.error(), None);
+    }
+
+    #[test]
+    fn accounts_have_no_events() {
+        let state = OdraVmState::default();
+        let account = state.accounts[0];
+        assert_eq!(
+            state.get_event(&account, 0),
+            Err(EventError::ContractDoesntSupportEvents)
+        );
+        assert_eq!(
+            state.get_native_event(&account, 0),
+            Err(EventError::ContractDoesntSupportEvents)
+        );
+        assert_eq!(
+            state.get_events_count(&account),
+            Err(EventError::ContractDoesntSupportEvents)
+        );
+        assert_eq!(
+            state.get_native_events_count(&account),
+            Err(EventError::ContractDoesntSupportEvents)
+        );
+    }
+
+    #[test]
+    fn a_contract_without_events_reports_them_missing() {
+        let state = OdraVmState::default();
+        let contract = utils::contract_address_from_u32(1);
+        assert_eq!(
+            state.get_event(&contract, 0),
+            Err(EventError::IndexOutOfBounds)
+        );
+        assert_eq!(
+            state.get_native_event(&contract, 0),
+            Err(EventError::IndexOutOfBounds)
+        );
+        assert_eq!(
+            state.get_events_count(&contract),
+            Err(EventError::CouldntExtractEventData)
+        );
+        assert_eq!(
+            state.get_native_events_count(&contract),
+            Err(EventError::CouldntExtractEventData)
+        );
+    }
+
+    #[test]
+    fn native_events_are_kept_apart_from_events() {
+        let contract = utils::contract_address_from_u32(1);
+        let mut state = state_in_contract(&contract);
+        let event = Bytes::from(vec![1]);
+        let native = Bytes::from(vec![2]);
+        state.emit_event(&event);
+        state.emit_native_event(&native);
+        state.emit_native_event(&event);
+
+        assert_eq!(state.get_events_count(&contract), Ok(1));
+        assert_eq!(state.get_native_events_count(&contract), Ok(2));
+        assert_eq!(state.get_event(&contract, 0), Ok(event.clone()));
+        assert_eq!(state.get_native_event(&contract, 0), Ok(native));
+        assert_eq!(state.get_native_event(&contract, 1), Ok(event));
+        assert_eq!(
+            state.get_native_event(&contract, 2),
+            Err(EventError::IndexOutOfBounds)
+        );
+    }
+
+    #[test]
+    fn a_native_event_alone_is_not_an_event() {
+        let contract = utils::contract_address_from_u32(1);
+        let mut state = state_in_contract(&contract);
+        state.emit_native_event(&Bytes::from(vec![2]));
+        assert_eq!(
+            state.get_events_count(&contract),
+            Err(EventError::CouldntExtractEventData)
+        );
+        assert_eq!(state.get_native_events_count(&contract), Ok(1));
+    }
+}

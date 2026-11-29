@@ -1,0 +1,209 @@
+# Mutation testing of odra-vm with mewtwo (cargo mewtwo skill).
+# Tier 1 is the crate's own tests; tier 2 runs the OdraVM suites that use it
+# (odra-modules and the examples), only on a mutant that tier 1 lets through.
+[mewtwo]
+build-command = "cargo build -p odra-vm --lib"
+test-all-command = [
+    "cargo test -p odra-vm",
+    "cargo test -p odra-modules --lib && cargo test -p odra-examples --lib",
+]
+test-one-command = "cargo test -p odra-vm -- --exact TEST_NAME"
+
+[[mutations]]
+name = "balance_increase_subtracts"
+file = "src/vm/balance.rs"
+pattern = ".checked_add(amount)"
+change = ".checked_sub(amount)"
+
+[[mutations]]
+name = "balance_reduce_adds"
+file = "src/vm/balance.rs"
+pattern = ".checked_sub(amount)"
+change = ".checked_add(amount)"
+
+[[mutations]]
+name = "balance_reduce_keeps_value"
+file = "src/vm/balance.rs"
+pattern = """
+            .context("Subtraction overflow")?;
+        self.prev_value = self.value;
+        self.value = result;"""
+change = """
+            .context("Subtraction overflow")?;
+        self.prev_value = self.value;"""
+
+[[mutations]]
+name = "storage_transfer_no_debit"
+file = "src/vm/storage.rs"
+pattern = "from_balance.reduce(*amount)?;"
+change = "let _ = from_balance;"
+
+[[mutations]]
+name = "storage_transfer_credits_sender"
+file = "src/vm/storage.rs"
+pattern = 'let to_balance = self.balances.get_mut(to).context("Unknown address")?;'
+change = 'let to_balance = self.balances.get_mut(from).context("Unknown address")?;'
+
+[[mutations]]
+name = "storage_transfer_unknown_recipient_created"
+file = "src/vm/storage.rs"
+pattern = """
+        let to_balance = self.balances.get_mut(to).context("Unknown address")?;
+        to_balance.increase(*amount)"""
+change = "        self.balances.entry(*to).or_default().increase(*amount)"
+skip = "behaviour in question, reported as a bug in post 1576392312672485577: a transfer to an account OdraVM does not know fails with BalanceExceeded after debiting the sender; the mutant creates the account as Casper would, so a test would pin the bug"
+
+[[mutations]]
+name = "storage_key_ignores_address"
+file = "src/vm/storage.rs"
+pattern = """
+        address.hash(&mut hasher);
+"""
+change = ""
+
+[[mutations]]
+name = "storage_dicts_share_one_map"
+file = "src/vm/storage.rs"
+pattern = "        let dict_values = self.named_state.entry(dict).or_default();"
+change = "        let dict_values = self.named_state.entry(0).or_default();"
+
+[[mutations]]
+name = "storage_remove_dict_noop"
+file = "src/vm/storage.rs"
+pattern = "self.named_state.remove(&dict);"
+change = "let _ = dict;"
+
+[[mutations]]
+name = "storage_restore_keeps_named_state"
+file = "src/vm/storage.rs"
+pattern = """
+            self.named_state = snapshot;
+"""
+change = ""
+
+[[mutations]]
+name = "storage_restore_keeps_balances"
+file = "src/vm/storage.rs"
+pattern = """
+            self.balances = snapshot;
+"""
+change = ""
+
+[[mutations]]
+name = "storage_snapshot_skips_balances"
+file = "src/vm/storage.rs"
+pattern = "self.balances_snapshot = Some(self.balances.clone());"
+change = "self.balances_snapshot = None;"
+
+[[mutations]]
+name = "storage_restore_keeps_snapshot"
+file = "src/vm/storage.rs"
+pattern = """
+            self.state = snapshot;
+            self.state_snapshot = None;"""
+change = "            self.state = snapshot;"
+
+[[mutations]]
+name = "state_event_overwrites"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let events = self.events.get_mut(contract_address).map(|events| {
+            events.push(event_data.clone());"""
+change = """
+        let events = self.events.get_mut(contract_address).map(|events| {
+            *events = vec![event_data.clone()];"""
+
+[[mutations]]
+name = "state_native_event_into_events"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+            self.native_events
+                .insert(*contract_address, vec![event_data.clone()]);"""
+change = """
+            self.events
+                .insert(*contract_address, vec![event_data.clone()]);"""
+
+[[mutations]]
+name = "state_get_event_account_allowed"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn get_event(&self, address: &Address, index: u32) -> Result<Bytes, EventError> {
+        if !address.is_contract() {"""
+change = """
+    pub fn get_event(&self, address: &Address, index: u32) -> Result<Bytes, EventError> {
+        if false {"""
+
+[[mutations]]
+name = "state_get_event_no_events_error"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let events = self.events.get(address);
+        if events.is_none() {
+            return Err(EventError::IndexOutOfBounds);
+        }"""
+change = """
+        let events = self.events.get(address);
+        if events.is_none() {
+            return Err(EventError::CouldntExtractEventData);
+        }"""
+
+[[mutations]]
+name = "state_get_native_event_reads_events"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let events = self.native_events.get(address);
+        if events.is_none() {
+            return Err(EventError::IndexOutOfBounds);
+        }"""
+change = """
+        let events = self.events.get(address);
+        if events.is_none() {
+            return Err(EventError::IndexOutOfBounds);
+        }"""
+
+[[mutations]]
+name = "state_events_count_no_events_zero"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        let events = self.events.get(address);
+        if events.is_none() {
+            return Err(EventError::CouldntExtractEventData);
+        }"""
+change = """
+        let events = self.events.get(address);
+        if events.is_none() {
+            return Ok(0);
+        }"""
+
+[[mutations]]
+name = "state_native_events_count_account_allowed"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn get_native_events_count(&self, address: &Address) -> Result<u32, EventError> {
+        if !address.is_contract() {"""
+change = """
+    pub fn get_native_events_count(&self, address: &Address) -> Result<u32, EventError> {
+        if false {"""
+
+[[mutations]]
+name = "state_restore_snapshot_keeps_events"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+            self.events = events;
+            self.native_events = native_events;"""
+change = "            self.native_events = native_events;"
+
+[[mutations]]
+name = "state_set_error_overwrites"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+        if self.error.is_none() {
+            self.error = Some(error.into());
+        }"""
+change = "        self.error = Some(error.into());"
+
+[[mutations]]
+name = "state_next_address_reuses"
+file = "src/vm/odra_vm_state.rs"
+pattern = "self.contract_counter += 1;"
+change = "self.contract_counter += 0;"
