@@ -117,3 +117,137 @@ pattern = """
     utils
 };"""
 change = "};"
+
+[[mutations]]
+name = "nk_base64_dropped"
+file = "src/lib.rs"
+pattern = "base64_encoded_key_value_storage, compound"
+change = "compound"
+
+[[mutations]]
+name = "nk_compound_dropped"
+file = "src/lib.rs"
+pattern = "compound_key_value_storage, dictionary"
+change = "dictionary"
+
+[[mutations]]
+name = "nk_dictionary_dropped"
+file = "src/lib.rs"
+pattern = "dictionary_value_storage,"
+change = ""
+
+[[mutations]]
+name = "nk_key_value_dropped"
+file = "src/lib.rs"
+pattern = "key_value_storage, single_value_storage"
+change = "single_value_storage"
+
+[[mutations]]
+name = "nk_single_dropped"
+file = "src/lib.rs"
+pattern = ", single_value_storage"
+change = ""
+
+[[mutations]]
+name = "ces_dropped"
+file = "src/lib.rs"
+pattern = "{casper_event_standard, casper_event_standard::Event,"
+change = "{casper_event_standard::Event,"
+
+[[mutations]]
+name = "ces_event_dropped"
+file = "src/lib.rs"
+pattern = "casper_event_standard::Event, casper_types}"
+change = "casper_types}"
+
+[[mutations]]
+name = "casper_types_dropped"
+file = "src/lib.rs"
+pattern = ", casper_types};"
+change = "};"
+
+[[mutations]]
+name = "type_AddressError_dropped"
+file = "src/lib.rs"
+pattern = "AddressError, "
+change = ""
+
+[[mutations]]
+name = "type_CallDef_dropped"
+file = "src/lib.rs"
+pattern = "CallDef, "
+change = ""
+
+[[mutations]]
+name = "type_CollectionError_dropped"
+file = "src/lib.rs"
+pattern = "CollectionError, "
+change = ""
+
+[[mutations]]
+name = "type_ContractAddress_dropped"
+file = "src/lib.rs"
+pattern = "ContractAddress, "
+change = ""
+
+[[mutations]]
+name = "type_ContractCallResult_dropped"
+file = "src/lib.rs"
+pattern = "ContractCallResult, "
+change = ""
+
+[[mutations]]
+name = "type_ContractEnv_dropped"
+file = "src/lib.rs"
+pattern = "ContractEnv, "
+change = ""
+
+[[mutations]]
+name = "type_ContractRef_dropped"
+file = "src/lib.rs"
+pattern = "ContractRef, "
+change = ""
+
+[[mutations]]
+name = "type_DeployReport_dropped"
+file = "src/lib.rs"
+pattern = "DeployReport, "
+change = ""
+
+[[mutations]]
+name = "type_EventError_dropped"
+file = "src/lib.rs"
+pattern = "EventError, "
+change = ""
+
+[[mutations]]
+name = "type_ExecutionEnv_dropped"
+file = "src/lib.rs"
+pattern = "ExecutionEnv, "
+change = ""
+
+[[mutations]]
+name = "type_GasReport_dropped"
+file = "src/lib.rs"
+pattern = "GasReport, "
+change = ""
+
+[[mutations]]
+name = "type_ContractContext_dropped"
+file = "src/lib.rs"
+pattern = "ContractContext,"
+change = ""
+
+[[mutations]]
+name = "type_OdraContract_dropped"
+file = "src/lib.rs"
+pattern = "OdraContract,"
+change = ""
+
+[[mutations]]
+name = "type_VmError_dropped"
+file = "src/lib.rs"
+pattern = """
+    VmError
+};"""
+change = "};"

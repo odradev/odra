@@ -94,3 +94,75 @@ impl Counter {
         self.count.get_or_default()
     }
 }
+
+#[test]
+fn casper_event_standard_and_its_event_derive() {
+    #[derive(odra::Event, PartialEq, Eq, Debug)]
+    struct Pinged {
+        times: u32
+    }
+
+    assert_eq!(
+        <Pinged as odra::casper_event_standard::EventInstance>::name(),
+        "Pinged"
+    );
+    assert_eq!(odra::casper_event_standard::EVENTS_DICT, "__events");
+}
+
+#[test]
+fn the_core_types_are_at_the_crate_root() {
+    use core::any::type_name;
+    assert_eq!(
+        type_name::<odra::AddressError>(),
+        "odra_core::error::AddressError"
+    );
+    assert_eq!(
+        type_name::<odra::CollectionError>(),
+        "odra_core::error::CollectionError"
+    );
+    assert_eq!(
+        type_name::<odra::EventError>(),
+        "odra_core::error::EventError"
+    );
+    assert_eq!(type_name::<odra::VmError>(), "odra_core::error::VmError");
+    assert_eq!(
+        type_name::<odra::GasReport>(),
+        "odra_core::gas_report::GasReport"
+    );
+    assert_eq!(
+        type_name::<odra::DeployReport>(),
+        "odra_core::gas_report::DeployReport"
+    );
+    assert_eq!(
+        type_name::<odra::ExecutionEnv>(),
+        "odra_core::contract_env::ExecutionEnv"
+    );
+    assert_eq!(
+        type_name::<dyn odra::ContractContext>(),
+        "dyn odra_core::contract_context::ContractContext"
+    );
+    assert_eq!(
+        type_name::<dyn odra::ContractAddress>(),
+        "dyn odra_core::contract_env::ContractAddress"
+    );
+}
+
+odra::named_keys::single_value_storage!(NkSingle, u32, "nk_single");
+odra::named_keys::key_value_storage!(NkKeyValue, "nk_key_value", u32);
+// Needs base64 among the dev-dependencies: the macro names `base64::` directly (reported in the
+// mewtwo post, not a requirement).
+odra::named_keys::base64_encoded_key_value_storage!(NkBase64, "nk_base64", Address, u32);
+odra::named_keys::dictionary_value_storage!(NkDictionary, u32, "nk_dictionary", "value");
+odra::named_keys::compound_key_value_storage!(NkCompound, "nk_compound", Address, u32, u32);
+
+#[test]
+fn named_keys_macros_make_modules() {
+    fn module<T: odra::module::Module>() -> &'static str {
+        core::any::type_name::<T>()
+    }
+    assert!(module::<NkSingle>().ends_with("NkSingle"));
+    assert!(module::<NkKeyValue>().ends_with("NkKeyValue"));
+    assert!(module::<NkBase64>().ends_with("NkBase64"));
+    assert!(module::<NkDictionary>().ends_with("NkDictionary"));
+    assert!(module::<NkCompound>().ends_with("NkCompound"));
+}
