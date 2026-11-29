@@ -127,4 +127,14 @@ mod tests {
             "Contract call: test - 1.0 CSPR"
         );
     }
+
+    #[test]
+    fn cspr_keeps_every_decimal() {
+        assert_eq!(cspr_pretty_string(&U512::from(1_500_000_000u64)), "1.5");
+        assert_eq!(
+            cspr_pretty_string(&U512::from(2_000_000_001u64)),
+            "2.000000001"
+        );
+        assert_eq!(cspr_pretty_string(&U512::zero()), "0.0");
+    }
 }

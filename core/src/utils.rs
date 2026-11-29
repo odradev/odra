@@ -210,4 +210,12 @@ mod tests {
     fn storage_key_preimage_is_the_index_then_the_mapping_data() {
         assert_eq!(storage_key_preimage(&[1, 2], &[9]), vec![0, 0, 0, 0x12, 9]);
     }
+
+    #[test]
+    fn extract_event_name_of_bytes_that_are_not_a_string() {
+        assert_eq!(
+            extract_event_name(&[1]),
+            Err(EventError::CouldntExtractName)
+        );
+    }
 }

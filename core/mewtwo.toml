@@ -1937,3 +1937,85 @@ name = "cr_bytes_of_error_empty"
 file = "src/call_result.rs"
 pattern = 'panic!("Last call result is an error: {:?}", error);'
 change = "let _ = error; Bytes::new()"
+
+[[mutations]]
+name = "env_dict_get_empty_key"
+file = "src/contract_env.rs"
+pattern = ".get_dictionary_value(dictionary_name, key);"
+change = ".get_dictionary_value(dictionary_name, { let _ = key; &[] });"
+
+[[mutations]]
+name = "exec_missing_required_arg_other_error"
+file = "src/contract_env.rs"
+pattern = "Err(err) => self.env.revert(err)"
+change = "Err(_) => self.env.revert(ExecutionError::UnwrapError)"
+
+[[mutations]]
+name = "host_upgrade_inits_events_while_not_capturing"
+file = "src/host.rs"
+pattern = "if newly_known && *self.captures_events.borrow() {"
+change = "if newly_known {"
+
+[[mutations]]
+name = "addr_hex_digit_off_by_one"
+file = "src/address.rs"
+pattern = "b'0'..=b'9' => Ok(c - b'0'),"
+change = "b'0'..=b'9' => Ok((c - b'0' + 1) % 16),"
+
+[[mutations]]
+name = "list_iter_starts_at_one"
+file = "src/list.rs"
+pattern = "start: 0,"
+change = "start: 1.min(list.len()),"
+
+[[mutations]]
+name = "sub_module_event_schemas_dropped"
+file = "src/module.rs"
+pattern = "M::event_schemas()"
+change = "crate::prelude::BTreeMap::new()"
+
+[[mutations]]
+name = "utils_event_name_error_variant"
+file = "src/utils.rs"
+pattern = ".map_err(|_| EventError::CouldntExtractName)?"
+change = ".map_err(|_| EventError::Parsing)?"
+
+[[mutations]]
+name = "epc_argument_any_type"
+file = "src/entry_point_callback.rs"
+pattern = "ty: T::cl_type()"
+change = "ty: CLType::Any"
+
+[[mutations]]
+name = "err_execution_error_code_zero"
+file = "src/error.rs"
+pattern = "OdraError::ExecutionError(e) => e.code(),"
+change = "OdraError::ExecutionError(_e) => 0,"
+
+[[mutations]]
+name = "cdef_blueprint_name_empty"
+file = "src/contract_def.rs"
+pattern = "name: T::ident(),"
+change = "name: String::new(),"
+
+[[mutations]]
+name = "dep_load_name_empty"
+file = "src/host/deployer.rs"
+pattern = "let contract_name = T::HostRef::ident();"
+change = "let contract_name = String::new();"
+
+[[mutations]]
+name = "gas_bottom_modulo_wrong"
+file = "src/gas_report.rs"
+pattern = "let cspr_bottom = cspr % U512::from(1_000_000_000);"
+change = "let cspr_bottom = cspr % U512::from(100_000_000);"
+
+[[mutations]]
+name = "host_new_contract_not_remembered"
+file = "src/host.rs"
+pattern = """
+        self.deployed_contracts.borrow_mut().insert(
+            contract_address,
+            DeployedContract::with_name(contract_address, name)
+        );"""
+change = ""

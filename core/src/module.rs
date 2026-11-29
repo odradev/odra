@@ -180,6 +180,19 @@ mod tests {
                 args: vec![]
             }]
         }
+
+        fn event_schemas() -> BTreeMap<String, casper_event_standard::Schema> {
+            BTreeMap::from([(
+                String::from("Counted"),
+                casper_event_standard::Schema::new()
+            )])
+        }
+    }
+
+    #[test]
+    fn a_submodule_has_the_event_schemas_of_its_module() {
+        let schemas = SubModule::<Counter>::event_schemas();
+        assert_eq!(schemas.keys().collect::<Vec<_>>(), vec!["Counted"]);
     }
 
     #[test]

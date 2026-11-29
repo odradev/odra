@@ -956,4 +956,22 @@ mod test {
         assert_eq!(last.callee_contract_caller(), account(3));
         assert_eq!(last.callee_contract_gas_used(), 7);
     }
+
+    #[test]
+    fn a_contract_first_seen_in_an_upgrade_while_events_are_not_captured_starts_when_capturing_does(
+    ) {
+        let (env, host) = fake_env();
+        let address = contract(4);
+        host.events.borrow_mut().insert(address, vec![event(1)]);
+        env.set_captures_events(false);
+        env.upgrade_contract("C", address, RuntimeArgs::new(), entry_points(&[]))
+            .unwrap();
+        emit_next(&host, address, 2, false);
+        call(&env, address).unwrap();
+
+        env.set_captures_events(true);
+        call(&env, address).unwrap();
+
+        assert!(env.last_call_result(address).events().is_empty());
+    }
 }

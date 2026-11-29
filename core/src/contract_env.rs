@@ -833,6 +833,13 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "MissingArg")]
+    fn a_missing_required_arg_reverts_with_the_backend_error() {
+        let (env, _) = with_context(MemoryContext::default());
+        ExecutionEnv::new(env).get_named_arg::<u32>("x");
+    }
+
+    #[test]
     fn pseudorandom_bytes_start_with_the_seed() {
         let seed = [7u8; 32];
         let (env, _) = with_context(MemoryContext {

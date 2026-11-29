@@ -180,4 +180,9 @@ mod tests {
             .collect();
         assert_eq!(kinds, vec![(false, false), (true, false), (false, true)]);
     }
+
+    #[test]
+    fn an_argument_has_the_cl_type_of_its_rust_type() {
+        assert_eq!(Argument::new::<u32>(String::from("a")).ty, CLType::U32);
+    }
 }
