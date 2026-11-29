@@ -430,13 +430,15 @@ mod tests {
     use odra_casper_rpc_client::casper_client::configuration::CasperClientConfiguration;
     use odra_casper_rpc_client::error::LivenetError;
     use odra_core::callstack::CallstackElement;
+    use odra_core::casper_types::account::AccountHash;
     use odra_core::casper_types::bytesrepr::{Bytes, ToBytes};
     use odra_core::casper_types::contracts::ContractPackageHash;
-    use odra_core::casper_types::{RuntimeArgs, SecretKey};
+    use odra_core::casper_types::{runtime_args, Digest, PublicKey, RuntimeArgs, SecretKey, U512};
     use odra_core::entry_point_callback::{EntryPoint, EntryPointsCaller};
     use odra_core::host::{HostContext, HostEnv};
     use odra_core::prelude::*;
     use odra_core::ContractContext;
+    use odra_core::EventError;
     use odra_core::{CallDef, ContractEnv, VmError};
     use std::process::Command;
 
@@ -674,7 +676,8 @@ mod tests {
             "panic",
             "nested_probe",
             "nested_fail",
-            "nested_unknown"
+            "nested_unknown",
+            "nested_mut"
         ]
         .into_iter()
         .map(|name| EntryPoint::new(String::from(name), vec![]))
@@ -711,8 +714,369 @@ mod tests {
             "nested_probe" => nested("probe"),
             "nested_fail" => nested("fail"),
             "nested_unknown" => nested("unknown"),
+            "nested_mut" => env.call_contract::<Probe>(
+                env.self_address(),
+                CallDef::new("probe", true, RuntimeArgs::new())
+            ),
             _ => (env.caller(), env.call_stack())
         };
         Ok(Bytes::from(result.to_bytes().unwrap()))
+    }
+
+    /// A host with two test accounts (keys from fixed seeds) whose reads are pinned to a past
+    /// state root hash: every transaction is refused before anything is sent.
+    fn pinned_setup() -> (Rc<LivenetHost>, HostEnv) {
+        let configuration = CasperClientConfiguration {
+            node_address: String::from("http://127.0.0.1:1"),
+            events_url: String::from("http://127.0.0.1:1/events"),
+            chain_name: String::from("casper-test"),
+            secret_keys: vec![
+                SecretKey::ed25519_from_bytes([1; 32]).unwrap(),
+                SecretKey::ed25519_from_bytes([2; 32]).unwrap(),
+            ],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 60,
+            state_root_hash: Some(Digest::hash(b"past"))
+        };
+        let host = Rc::new(LivenetHost::with_configuration(configuration));
+        let env = HostEnv::new(host.clone());
+        host.register_contract(ADDRESS, String::from("Second"), no_entry_points());
+        (host, env)
+    }
+
+    const ACCOUNT: Address = Address::Account(AccountHash::new([9; 32]));
+
+    fn vm_error_message(result: OdraResult<Bytes>) -> String {
+        match result {
+            Err(OdraError::VmError(VmError::Other(message))) => message,
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn mutable_call_is_sent_as_a_transaction() {
+        let (host, _env) = pinned_setup();
+        let call_def = CallDef::new("probe", true, RuntimeArgs::new());
+        let message = vm_error_message(host.call_contract(&ADDRESS, call_def, false));
+        assert!(
+            message.contains("Transactions are disabled while reads are pinned"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn proxy_flag_picks_the_kind_of_transaction() {
+        let (host, _env) = pinned_setup();
+        let call_def = || CallDef::new("probe", true, RuntimeArgs::new());
+        // The node message of an execution error, without the "Livenet execution error" prefix.
+        let proxy = vm_error_message(host.call_contract(&ACCOUNT, call_def(), true));
+        assert!(proxy.starts_with("Address "), "{proxy}");
+        assert!(proxy.contains("is not a contract package hash"), "{proxy}");
+        let direct = vm_error_message(host.call_contract(&ACCOUNT, call_def(), false));
+        assert!(
+            direct.starts_with("Invalid target address for transfer"),
+            "{direct}"
+        );
+    }
+
+    #[test]
+    fn transaction_errors_are_named_after_the_called_contract() {
+        let (host, _env) = pinned_setup();
+        assert_eq!(
+            host.error_msg_to_odra_error(String::from("User error: 1"), Some(&ADDRESS)),
+            OdraError::user(1, "SecondError")
+        );
+        assert_eq!(
+            host.error_msg_to_odra_error(String::from("User error: 1"), None),
+            OdraError::user(1, "FirstError")
+        );
+        assert_eq!(
+            host.error_msg_to_odra_error(String::from("Casper Engine error"), Some(&ADDRESS)),
+            OdraError::VmError(VmError::Other(String::from("Casper Engine error")))
+        );
+    }
+
+    #[test]
+    fn waiting_takes_the_given_time() {
+        let (host, _env) = pinned_setup();
+        let started = std::time::Instant::now();
+        host.advance_block_time(60);
+        assert!(started.elapsed() >= std::time::Duration::from_millis(60));
+        let started = std::time::Instant::now();
+        host.advance_with_auctions(60);
+        assert!(started.elapsed() >= std::time::Duration::from_millis(60));
+    }
+
+    #[test]
+    fn caller_and_gas_are_set_on_the_client() {
+        let (host, env) = pinned_setup();
+        let second = env.get_account(1);
+        assert_ne!(second, env.get_account(0));
+        assert_eq!(
+            second,
+            Address::from(PublicKey::from(
+                &SecretKey::ed25519_from_bytes([2; 32]).unwrap()
+            ))
+        );
+        env.set_caller(second);
+        assert_eq!(env.caller(), second);
+        host.set_gas(5);
+        assert_eq!(host.casper_client.borrow().gas(), U512::from(5));
+    }
+
+    #[test]
+    fn event_that_cannot_be_read_is_an_event_error() {
+        let (host, _env) = pinned_setup();
+        assert_eq!(
+            host.get_event(&ADDRESS, 0),
+            Err(EventError::CouldntExtractEventData)
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading state value of contract-package-")]
+    fn failed_storage_read_panics_with_the_reason() {
+        let (host, _env) = pinned_setup();
+        host.get_storage_value(&ADDRESS, b"key");
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading contract package of contract-package-")]
+    fn failed_contract_lookup_panics_with_the_reason() {
+        let (host, _env) = pinned_setup();
+        host.has_contract(&ADDRESS);
+    }
+
+    /// A wasm file `wasm/<name>.wasm` in the crate directory, removed (with the directory, if it
+    /// created it) when dropped.
+    struct WasmFile {
+        created_dir: Option<std::path::PathBuf>,
+        path: std::path::PathBuf
+    }
+
+    impl WasmFile {
+        fn new(name: &str) -> Self {
+            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("wasm");
+            let created_dir = (!dir.exists()).then(|| dir.clone());
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(name).with_extension("wasm");
+            std::fs::write(&path, b"\0asm").unwrap();
+            Self { created_dir, path }
+        }
+    }
+
+    impl Drop for WasmFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            if let Some(dir) = &self.created_dir {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
+
+    #[test]
+    fn deploying_without_a_wasm_file_is_a_deployment_error() {
+        let (host, _env) = pinned_setup();
+        assert_eq!(
+            host.new_contract("MewtwoMissingWasm", RuntimeArgs::new(), no_entry_points()),
+            Err(
+                ExecutionError::ContractDeploymentError(String::from("Failed to find wasm file"))
+                    .into()
+            )
+        );
+    }
+
+    #[test]
+    fn failed_deployment_and_upgrade_are_deployment_errors() {
+        let name = format!("MewtwoDeploy{}", std::process::id());
+        let _wasm = WasmFile::new(&name);
+        let (host, _env) = pinned_setup();
+        let missing_arg = LivenetError::ExecutionError(String::from(
+            "Missing required argument: odra_cfg_package_hash_key_name"
+        ))
+        .to_string();
+        assert_eq!(
+            host.new_contract(&name, RuntimeArgs::new(), no_entry_points()),
+            Err(ExecutionError::ContractDeploymentError(missing_arg.clone()).into())
+        );
+        assert_eq!(
+            host.upgrade_contract(&name, ADDRESS, RuntimeArgs::new(), no_entry_points()),
+            Err(ExecutionError::ContractDeploymentError(missing_arg).into())
+        );
+        let args = runtime_args! {
+            "odra_cfg_package_hash_key_name" => String::from("probe_package_hash")
+        };
+        assert_eq!(
+            host.new_contract(&name, args, no_entry_points()),
+            Err(ExecutionError::ContractDeploymentError(String::from("Gas not set")).into())
+        );
+    }
+
+    #[test]
+    fn worker_environments_get_the_caller_and_the_gas_of_the_host() {
+        // The worker builds its host from the environment: test keys from fixed seeds, written
+        // to a scratch directory, and reads pinned so nothing is sent.
+        let _lock = crate::tests::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("odra-livenet-env-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let key_path = |seed: u8| {
+            let path = dir.join(format!("key_{seed}.pem"));
+            SecretKey::ed25519_from_bytes([seed; 32])
+                .unwrap()
+                .to_file(&path)
+                .unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let variables = [
+            ("ODRA_CASPER_LIVENET_SECRET_KEY_PATH", key_path(1)),
+            ("ODRA_CASPER_LIVENET_KEY_1", key_path(2)),
+            (
+                "ODRA_CASPER_LIVENET_NODE_ADDRESS",
+                String::from("http://127.0.0.1:1")
+            ),
+            (
+                "ODRA_CASPER_LIVENET_EVENTS_URL",
+                String::from("http://127.0.0.1:1/events")
+            ),
+            (
+                "ODRA_CASPER_LIVENET_CHAIN_NAME",
+                String::from("casper-test")
+            ),
+            (
+                "ODRA_CASPER_LIVENET_STATE_ROOT_HASH",
+                String::from("0303030303030303030303030303030303030303030303030303030303030303")
+            )
+        ];
+        for (name, value) in &variables {
+            std::env::set_var(name, value);
+        }
+        let name = format!("MewtwoWorker{}", std::process::id());
+        let _wasm = WasmFile::new(&name);
+        let (host, env) = pinned_setup();
+        let second = env.get_account(1);
+        env.set_caller(second);
+
+        let without_gas = host.thread_env_factory().unwrap().build();
+        assert_eq!(without_gas.caller(), second);
+        let args = || {
+            runtime_args! {
+                "odra_cfg_package_hash_key_name" => String::from("probe_package_hash")
+            }
+        };
+        assert_eq!(
+            without_gas.new_contract(&name, args(), no_entry_points()),
+            Err(ExecutionError::ContractDeploymentError(String::from("Gas not set")).into())
+        );
+        host.set_gas(5);
+        let with_gas = host.thread_env_factory().unwrap().build();
+        match with_gas.new_contract(&name, args(), no_entry_points()) {
+            Err(OdraError::ExecutionError(ExecutionError::ContractDeploymentError(message))) => {
+                assert!(message.contains("Transactions are disabled"), "{message}")
+            }
+            other => panic!("unexpected {other:?}")
+        }
+
+        for (name, _) in &variables {
+            std::env::remove_var(name);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn getter_cannot_call_a_mutable_entry_point() {
+        let (_host, env) = setup();
+        assert_eq!(
+            call(&env, "nested_mut"),
+            Err(OdraError::VmError(VmError::Panic))
+        );
+    }
+
+    /// A contract context whose current frame is a call of `call_def` on [ADDRESS], made by the
+    /// first account; reads are pinned, so nothing is sent.
+    fn context_in_a_call(call_def: CallDef) -> (Rc<LivenetHost>, Rc<RefCell<LivenetContractEnv>>) {
+        let (host, env) = pinned_setup();
+        let context = LivenetContractEnv::new(
+            host.casper_client.clone(),
+            host.callstack.clone(),
+            host.contract_register.clone(),
+            host.error.clone()
+        );
+        let mut callstack = host.callstack.borrow_mut();
+        callstack.push(CallstackElement::Account(env.caller()));
+        callstack.push(CallstackElement::new_contract_call(
+            String::from("Second"),
+            ADDRESS,
+            call_def
+        ));
+        drop(callstack);
+        (host, context)
+    }
+
+    fn getter() -> CallDef {
+        CallDef::new("get", false, RuntimeArgs::new())
+    }
+
+    #[test]
+    fn attached_value_and_args_are_those_of_the_current_call() {
+        let call_def =
+            CallDef::new("get", true, runtime_args! { "x" => 7u32 }).with_amount(U512::from(5));
+        let (_host, context) = context_in_a_call(call_def);
+        let context = context.borrow();
+        assert_eq!(context.attached_value(), U512::from(5));
+        assert_eq!(
+            context.get_opt_named_arg_bytes("x"),
+            Some(Bytes::from(7u32.to_bytes().unwrap()))
+        );
+        assert_eq!(context.get_opt_named_arg_bytes("y"), None);
+    }
+
+    #[test]
+    fn hash_is_blake2b_256() {
+        let (_host, context) = context_in_a_call(getter());
+        assert_eq!(context.borrow().hash(b"abc"), Digest::hash(b"abc").value());
+    }
+
+    #[test]
+    fn signatures_are_verified_against_the_public_key() {
+        let (_host, context) = context_in_a_call(getter());
+        let secret_key = SecretKey::ed25519_from_bytes([1; 32]).unwrap();
+        let public_key = PublicKey::from(&secret_key);
+        let signature = odra_core::casper_types::crypto::sign(b"hello", &secret_key, &public_key);
+        let context = context.borrow();
+        assert!(context.verify_signature(b"hello", &signature, &public_key));
+        let other = PublicKey::from(&SecretKey::ed25519_from_bytes([2; 32]).unwrap());
+        assert!(!context.verify_signature(b"hello", &signature, &other));
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading state value of contract-package-")]
+    fn failed_state_read_in_a_contract_panics_with_the_reason() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().get_value(b"key");
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading total_supply of contract-package-")]
+    fn failed_named_value_read_in_a_contract_panics_with_the_reason() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().get_named_value("total_supply");
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading balances of contract-package-")]
+    fn failed_dictionary_read_in_a_contract_panics_with_the_reason() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().get_dictionary_value("balances", b"key");
+    }
+
+    #[test]
+    #[should_panic(expected = "Failed to get balance")]
+    fn failed_balance_read_in_a_contract_panics() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().self_balance();
     }
 }
