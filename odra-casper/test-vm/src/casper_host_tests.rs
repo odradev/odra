@@ -489,6 +489,12 @@ fn a_failed_call_is_charged_and_reported() {
     );
     let report: Vec<_> = host.gas_report().into_iter().collect();
     assert_eq!(report.len(), 2);
+    // The direct call fails at once, the proxy runs its session code first and costs more.
+    let gas = |entry: &DeployReport| match entry {
+        DeployReport::ContractCall { gas, .. } => *gas,
+        other => panic!("{other:?}")
+    };
+    assert!(gas(&report[0]) < gas(&report[1]), "{report:?}");
     assert!(report.iter().all(|entry| matches!(entry,
         DeployReport::ContractCall { contract_address, call_def, .. }
             if *contract_address == FAKE && call_def.entry_point() == "anything")));

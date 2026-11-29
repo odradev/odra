@@ -1203,6 +1203,191 @@ change = """
     fn self_address(&self) -> Address {
         self.caller()"""
 
+[[mutations]]
+name = "call_direct_no_args"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                    call_def.entry_point(),
+                    call_def.args().clone()
+                )"""
+change = """
+                    call_def.entry_point(),
+                    RuntimeArgs::new()
+                )"""
+
+[[mutations]]
+name = "call_proxy_args_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = "                ARGS_ARG => Bytes::from(args_bytes),"
+change = "                ARGS_ARG => Bytes::from(RuntimeArgs::new().to_bytes().unwrap()),"
+
+[[mutations]]
+name = "call_proxy_as_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                .with_authorization_keys(&[self.active_account_hash()])
+                .with_address(self.active_account_hash())
+                .with_session_bytes(session_code, args)"""
+change = """
+                .with_authorization_keys(&[*self.accounts[0].as_account_hash().unwrap()])
+                .with_address(*self.accounts[0].as_account_hash().unwrap())
+                .with_session_bytes(session_code, args)"""
+
+[[mutations]]
+name = "call_direct_as_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                .with_authorization_keys(&[self.active_account_hash()])
+                .with_address(self.active_account_hash())
+                .with_stored_versioned_contract_by_hash("""
+change = """
+                .with_authorization_keys(&[*self.accounts[0].as_account_hash().unwrap()])
+                .with_address(*self.accounts[0].as_account_hash().unwrap())
+                .with_stored_versioned_contract_by_hash("""
+
+[[mutations]]
+name = "deploy_wasm_no_args"
+file = "src/vm/casper_vm.rs"
+pattern = "            .with_session_bytes(module_bytes, args.clone())"
+change = "            .with_session_bytes(module_bytes, RuntimeArgs::new())"
+
+[[mutations]]
+name = "deploy_as_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_address(self.active_account_hash())
+            .with_session_bytes(module_bytes, args.clone())"""
+change = """
+            .with_address(*self.accounts[0].as_account_hash().unwrap())
+            .with_session_bytes(module_bytes, args.clone())"""
+
+[[mutations]]
+name = "package_hash_from_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = "            .get_named_keys_by_account_hash(self.active_account_hash());"
+change = "            .get_named_keys_by_account_hash(*self.accounts[0].as_account_hash().unwrap());"
+
+[[mutations]]
+name = "get_account_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.accounts[index]"
+change = "        self.accounts[(index + 1) % self.accounts.len()]"
+
+[[mutations]]
+name = "result_of_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let active_account = self.active_account_hash();
+        let bytes: Bytes = self"""
+change = """
+        let active_account = *self.accounts[0].as_account_hash().unwrap();
+        let bytes: Bytes = self"""
+
+[[mutations]]
+name = "messages_from_first_exec"
+file = "src/vm/casper_vm.rs"
+pattern = "        let messages = self.context.get_last_exec_result().unwrap();"
+change = "        let messages = self.context.get_exec_result_owned(0).unwrap();"
+
+[[mutations]]
+name = "contract_balance_no_purse_panics"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        match purse_uref {
+            None => U512::zero(),"""
+change = """
+        match purse_uref {
+            None => panic!("no purse"),"""
+
+[[mutations]]
+name = "genesis_validator_balance"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            let validator_account = GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BALANCE),"""
+change = """
+            let validator_account = GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BID_AMOUNT),"""
+
+[[mutations]]
+name = "genesis_regular_balance"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            accounts.push(GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BALANCE),"""
+change = """
+            accounts.push(GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BID_AMOUNT),"""
+
+[[mutations]]
+name = "bid_amount_doubled"
+file = "src/vm/casper_vm.rs"
+pattern = "                    ARG_AMOUNT => U512::from(DEFAULT_BID_AMOUNT),"
+change = "                    ARG_AMOUNT => U512::from(DEFAULT_BID_AMOUNT) * 2,"
+
+[[mutations]]
+name = "parse_user_unwrap_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::UnwrapError.code() => {
+                    OdraError::ExecutionError(ExecutionError::UnwrapError)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_non_payable_as_transfer"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::NonPayable.code() => {
+                    OdraError::ExecutionError(ExecutionError::NonPayable)"""
+change = """
+                x if x == ExecutionError::NonPayable.code() => {
+                    OdraError::ExecutionError(ExecutionError::TransferToContract)"""
+
+[[mutations]]
+name = "parse_user_type_mismatch_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::TypeMismatch.code() => {
+                    OdraError::ExecutionError(ExecutionError::TypeMismatch)
+                }"""
+change = ""
+
+[[mutations]]
+name = "host_transfer_to_caller"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow_mut().transfer(to, amount)"
+change = "        self.vm.borrow_mut().transfer(self.caller(), amount)"
+
+[[mutations]]
+name = "host_balance_of_caller"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().balance_of(address)"
+change = "        self.vm.borrow().balance_of(&self.caller())"
+
+[[mutations]]
+name = "host_events_count_native"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_events_count(address)"
+change = "        self.vm.borrow().get_native_events_count(address)"
+
+[[mutations]]
+name = "host_proxy_flag_dropped"
+file = "src/casper_host.rs"
+pattern = "                    .call_contract(address, call_def, use_proxy)"
+change = "                    .call_contract(address, call_def, true)"
+
+[[mutations]]
+name = "off_args_of_account_frame"
+file = "src/offchain_contract_env.rs"
+pattern = "            CallstackElement::Account(_) => None,"
+change = "            CallstackElement::Account(_) => Some(Bytes::new()),"
+skip = "not reachable: call_offchain pushes the contract frame on top of the account frame before the function runs, and a nested call pushes its own, so the current frame is never an account while arguments are read"
+
 [[multi-mutations]]
 name = "host_offchain_error_stale"
 mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]
