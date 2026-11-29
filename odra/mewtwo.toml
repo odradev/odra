@@ -1,0 +1,119 @@
+# Mutation testing of the odra facade crate with mewtwo (cargo mewtwo skill).
+# src/lib.rs is re-exports plus one macro_rules (link_contract_crates). A mutant removes or
+# changes a part of the public surface, so the tests that kill it are the ones naming it by its
+# odra:: path. Tier 1 is the crate's own integration tests; tier 2 the trybuild suite (pass and
+# fail cases against odra); tier 3 the examples on OdraVM, whose build script writes the file
+# link_contract_crates includes. A later tier runs only on a mutant the earlier ones let through.
+[mewtwo]
+build-command = "cargo build -p odra"
+test-all-command = [
+    "cargo test -p odra --test error_codes --test facade",
+    "cargo test -p odra --test macros",
+    "cargo test -p odra-examples --lib",
+]
+test-one-command = "cargo test -p odra --test error_codes --test facade -- --exact TEST_NAME"
+
+[[mutations]]
+name = "lcc_wrong_file_name"
+file = "src/lib.rs"
+pattern = '"/odra_contract_crates.rs"'
+change = '"/odra_contract_crate.rs"'
+
+[[mutations]]
+name = "lcc_no_path_separator"
+file = "src/lib.rs"
+pattern = 'env!("OUT_DIR"), "/odra_contract_crates.rs"'
+change = 'env!("OUT_DIR"), "odra_contract_crates.rs"'
+
+[[mutations]]
+name = "lcc_manifest_dir"
+file = "src/lib.rs"
+pattern = 'env!("OUT_DIR")'
+change = 'env!("CARGO_MANIFEST_DIR")'
+
+[[mutations]]
+name = "lcc_empty_body"
+file = "src/lib.rs"
+pattern = 'include!(concat!(env!("OUT_DIR"), "/odra_contract_crates.rs"));'
+change = ""
+skip = "not observable natively: the included file holds only extern crate NAME as _ items (odra-build contract_crates_source), which bind no name; their one effect is linking the crate into a wasm binary that does not name it, so only a wasm build of such a contract (plan step 14, CasperVM) can tell"
+
+[[mutations]]
+name = "lcc_not_exported"
+file = "src/lib.rs"
+pattern = "#[macro_export]"
+change = ""
+
+[[mutations]]
+name = "schema_cfg_flipped"
+file = "src/lib.rs"
+pattern = '#[cfg(not(target_arch = "wasm32"))]'
+change = '#[cfg(target_arch = "wasm32")]'
+
+[[mutations]]
+name = "macros_glob_dropped"
+file = "src/lib.rs"
+pattern = "pub use odra_macros::*;"
+change = ""
+
+[[mutations]]
+name = "core_mod_args_dropped"
+file = "src/lib.rs"
+pattern = "args, consts,"
+change = "consts,"
+
+[[mutations]]
+name = "core_mod_consts_dropped"
+file = "src/lib.rs"
+pattern = "args, consts, contract_def,"
+change = "args, contract_def,"
+
+[[mutations]]
+name = "core_mod_contract_def_dropped"
+file = "src/lib.rs"
+pattern = "consts, contract_def, entry_point,"
+change = "consts, entry_point,"
+
+[[mutations]]
+name = "core_mod_entry_point_dropped"
+file = "src/lib.rs"
+pattern = "contract_def, entry_point, entry_point_callback,"
+change = "contract_def, entry_point_callback,"
+
+[[mutations]]
+name = "core_mod_entry_point_callback_dropped"
+file = "src/lib.rs"
+pattern = "entry_point_callback, host,"
+change = "host,"
+
+[[mutations]]
+name = "core_mod_host_dropped"
+file = "src/lib.rs"
+pattern = "host, module,"
+change = "module,"
+
+[[mutations]]
+name = "core_mod_module_dropped"
+file = "src/lib.rs"
+pattern = "module, prelude,"
+change = "prelude,"
+
+[[mutations]]
+name = "core_mod_prelude_dropped"
+file = "src/lib.rs"
+pattern = "prelude, uints,"
+change = "uints,"
+
+[[mutations]]
+name = "core_mod_uints_dropped"
+file = "src/lib.rs"
+pattern = " uints,"
+change = ""
+
+[[mutations]]
+name = "core_mod_utils_dropped"
+file = "src/lib.rs"
+pattern = """
+    utils
+};"""
+change = "};"
