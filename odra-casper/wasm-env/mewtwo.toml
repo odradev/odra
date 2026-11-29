@@ -608,3 +608,45 @@ name = "install_factory_not_detected"
 file = "src/host_functions.rs"
 pattern = '    let is_factory = entry_points.has_entry_point("new_contract");'
 change = "    let is_factory = false;"
+
+[[mutations]]
+name = "concat_drops_suffix"
+file = "src/host_functions.rs"
+pattern = "    result.push_str(b);"
+change = ""
+
+[[mutations]]
+name = "caller_contract_package_from_wrong_field"
+file = "src/host_functions.rs"
+pattern = """
+                .get_field_by_index(2)
+"""
+change = """
+                .get_field_by_index(1)
+"""
+
+[[mutations]]
+name = "nth_caller_from_the_front"
+file = "src/host_functions.rs"
+pattern = "        .nth_back(n)"
+change = "        .nth(n)"
+
+[[mutations]]
+name = "validator_info_always_none"
+file = "src/host_functions.rs"
+pattern = "            BidKind::Validator(bid) => Some(*bid),"
+change = "            BidKind::Validator(bid) => None::<ValidatorBid>,"
+
+[[mutations]]
+name = "undelegate_half_amount"
+file = "src/host_functions.rs"
+pattern = """
+    args.insert(auction::ARG_AMOUNT, amount).unwrap_or_revert();
+
+    runtime::call_contract::<U512>(contract_hash, auction::METHOD_UNDELEGATE, args);
+"""
+change = """
+    args.insert(auction::ARG_AMOUNT, amount / 2).unwrap_or_revert();
+
+    runtime::call_contract::<U512>(contract_hash, auction::METHOD_UNDELEGATE, args);
+"""
