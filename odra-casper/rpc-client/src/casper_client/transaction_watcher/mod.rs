@@ -116,3 +116,71 @@ impl TransactionWatch {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The events URL is a local port: closed (the connection is refused) or bound by a socket
+    //! that never answers. Nothing reaches a node.
+    use super::TransactionWatcher;
+    use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::error::LivenetError;
+    use casper_types::TransactionHash;
+    use std::time::Duration;
+
+    fn watcher(events_url: &str, timeout: Duration) -> TransactionWatcher {
+        let configuration = CasperClientConfiguration {
+            node_address: "http://127.0.0.1:1".to_string(),
+            events_url: events_url.to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: None
+        };
+        TransactionWatcher::new(&configuration, timeout)
+    }
+
+    fn wait(watcher: TransactionWatcher) -> LivenetError {
+        crate::utils::block_on(async {
+            let watch = watcher.start_watching().await.unwrap();
+            watch
+                .wait_for_transaction_hash(&TransactionHash::from_raw([1; 32]))
+                .await
+                .unwrap_err()
+        })
+    }
+
+    #[test]
+    fn waiting_past_the_timeout_is_an_execution_error() {
+        // Accepts the connection (the kernel does), never sends a byte back.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/events", silent.local_addr().unwrap());
+        let started = std::time::Instant::now();
+        match wait(watcher(&url, Duration::from_millis(300))) {
+            LivenetError::ExecutionError(message) => {
+                assert_eq!(message, "Timeout waiting for transaction to be processed.")
+            }
+            other => panic!("unexpected {other:?}")
+        }
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(300), "{waited:?}");
+    }
+
+    #[test]
+    fn a_stream_that_cannot_be_read_is_a_client_error() {
+        match wait(watcher(
+            "http://127.0.0.1:1/events",
+            Duration::from_secs(30)
+        )) {
+            LivenetError::ClientError(message) => {
+                assert!(
+                    message.starts_with("Error reading event stream"),
+                    "{message}"
+                )
+            }
+            other => panic!("unexpected {other:?}")
+        }
+    }
+}

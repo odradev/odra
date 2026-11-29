@@ -86,6 +86,7 @@ fn match_hash(event: &serde_json::Value, expected_hash: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::find_result;
+    use crate::error::LivenetError;
     use casper_types::bytesrepr::Bytes;
     use casper_types::contract_messages::{Message, MessagePayload, TopicNameHash};
     use casper_types::execution::{Effects, ExecutionResult, ExecutionResultV2};
@@ -151,5 +152,90 @@ mod tests {
     fn another_transaction_is_skipped() {
         let other = "02".repeat(32);
         assert!(find_result(&event(None), &other).unwrap().is_none());
+    }
+
+    fn processed_event(hash: serde_json::Value) -> String {
+        serde_json::json!({ "TransactionProcessed": {
+            "transaction_hash": hash,
+            "execution_result": execution_result()
+        }})
+        .to_string()
+    }
+
+    #[test]
+    fn a_legacy_deploy_is_matched_by_its_deploy_hash() {
+        let event = processed_event(serde_json::json!({ "Deploy": HASH }));
+        assert!(find_result(&event, HASH).unwrap().is_some());
+        let other = "02".repeat(32);
+        assert!(find_result(&event, &other).unwrap().is_none());
+    }
+
+    #[test]
+    fn an_event_without_a_readable_hash_is_skipped() {
+        let no_hash = serde_json::json!({ "TransactionProcessed": {
+            "execution_result": execution_result()
+        }})
+        .to_string();
+        assert!(find_result(&no_hash, HASH).unwrap().is_none());
+        let not_a_string = processed_event(serde_json::json!({ "Version1": 1 }));
+        assert!(find_result(&not_a_string, HASH).unwrap().is_none());
+        let unknown_kind = processed_event(serde_json::json!({ "Version2": HASH }));
+        assert!(find_result(&unknown_kind, HASH).unwrap().is_none());
+    }
+
+    #[test]
+    fn other_events_are_skipped() {
+        let api_version = serde_json::json!({ "ApiVersion": "2.0.0" }).to_string();
+        assert!(find_result(&api_version, HASH).unwrap().is_none());
+    }
+
+    fn client_error(result: Result<Option<super::ProcessedTransaction>, LivenetError>) -> String {
+        match result {
+            Err(LivenetError::ClientError(message)) => message,
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn an_event_that_is_not_json_is_an_error() {
+        let message = client_error(find_result("data: not json", HASH));
+        assert!(
+            message.starts_with("Failed to parse event JSON"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_matching_event_must_have_a_valid_execution_result() {
+        let missing = serde_json::json!({ "TransactionProcessed": {
+            "transaction_hash": { "Version1": HASH }
+        }})
+        .to_string();
+        assert_eq!(
+            client_error(find_result(&missing, HASH)),
+            "Invalid event format"
+        );
+        let invalid = serde_json::json!({ "TransactionProcessed": {
+            "transaction_hash": { "Version1": HASH },
+            "execution_result": { "Version3": {} }
+        }})
+        .to_string();
+        let message = client_error(find_result(&invalid, HASH));
+        assert!(
+            message.starts_with("Failed to parse `execution_result`"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn invalid_messages_are_an_error() {
+        let message = client_error(find_result(
+            &event(Some(serde_json::json!("garbage"))),
+            HASH
+        ));
+        assert!(
+            message.starts_with("Failed to parse `messages`"),
+            "{message}"
+        );
     }
 }

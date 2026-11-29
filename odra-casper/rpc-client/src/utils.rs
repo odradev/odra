@@ -258,12 +258,124 @@ mod tests {
     #[test]
     fn gives_up_after_the_last_attempt() {
         let calls = Cell::new(0);
+        let started = std::time::Instant::now();
         let result: Result<(), TestError> = run(retry_on_rate_limit("test", || {
             calls.set(calls.get() + 1);
             async { Err(TestError::RateLimited) }
         }));
         assert!(matches!(result, Err(TestError::RateLimited)));
         assert_eq!(calls.get(), RATE_LIMIT_ATTEMPTS);
+        assert_eq!(calls.get(), 5);
+        // Four waits before the retries: 200 + 400 + 800 + 1600 ms.
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(3000), "{waited:?}");
+    }
+
+    fn rpc_error(data: Option<serde_json::Value>) -> casper_client::Error {
+        casper_client::Error::ResponseIsRpcError {
+            rpc_id: casper_client::JsonRpcId::String("1".to_string()),
+            rpc_method: "query_global_state",
+            error: serde_json::from_value(serde_json::json!({
+                "code": -32018,
+                "message": "Node request failure",
+                "data": data
+            }))
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn a_node_throttling_the_request_is_rate_limited() {
+        let throttled = serde_json::json!("query: request was throttled by the node");
+        assert!(rpc_error(Some(throttled)).is_rate_limited());
+        assert!(!rpc_error(Some(serde_json::json!("no such key"))).is_rate_limited());
+        assert!(!rpc_error(None).is_rate_limited());
+        assert!(!casper_client::Error::EmptyKeygenPath.is_rate_limited());
+    }
+
+    #[test]
+    fn a_cli_error_is_rate_limited_when_its_core_error_is() {
+        use casper_client::cli::CliError;
+        let throttled = serde_json::json!("request was throttled by the node");
+        assert!(CliError::Core(rpc_error(Some(throttled))).is_rate_limited());
+        assert!(!CliError::Core(rpc_error(None)).is_rate_limited());
+        assert!(!CliError::InvalidCLValue("throttled".to_string()).is_rate_limited());
+    }
+
+    #[test]
+    fn missing_env_variable_is_named_in_the_error() {
+        let name = "ODRA_RPC_CLIENT_TEST_SURELY_UNSET_VARIABLE";
+        match get_env_variable(name) {
+            Err(LivenetError::EnvVariableNotSet(missing)) => assert_eq!(missing, name),
+            other => panic!("unexpected {other:?}")
+        }
+        assert_eq!(get_optional_env_variable(name), None);
+        assert_eq!(
+            get_optional_env_variable("PATH"),
+            std::env::var("PATH").ok()
+        );
+    }
+
+    /// A wasm file `wasm/<name>.wasm` under `dir`, removed (with the directories it created)
+    /// when dropped.
+    struct WasmFile {
+        created_dir: Option<PathBuf>,
+        path: PathBuf
+    }
+
+    impl WasmFile {
+        fn new(dir: PathBuf, name: &str) -> Self {
+            let wasm_dir = dir.join("wasm");
+            let created_dir = (!wasm_dir.exists()).then(|| wasm_dir.clone());
+            std::fs::create_dir_all(&wasm_dir).unwrap();
+            let path = wasm_dir.join(name).with_extension("wasm");
+            std::fs::write(&path, b"\0asm").unwrap();
+            Self { created_dir, path }
+        }
+    }
+
+    impl Drop for WasmFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+            if let Some(dir) = &self.created_dir {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
+
+    fn crate_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn wasm_file_is_found_in_the_current_directory() {
+        let name = format!("MewtwoProbeHere{}", std::process::id());
+        let file = WasmFile::new(path::absolute(".").unwrap(), &name);
+        assert_eq!(find_wasm_file_path(&name).unwrap(), file.path);
+    }
+
+    #[test]
+    fn wasm_file_is_found_in_a_parent_directory() {
+        let name = format!("MewtwoProbeParent{}", std::process::id());
+        let file = WasmFile::new(crate_dir().parent().unwrap().to_path_buf(), &name);
+        assert_eq!(find_wasm_file_path(&name).unwrap(), file.path);
+    }
+
+    #[test]
+    fn wasm_file_is_found_in_the_project_root() {
+        let name = format!("MewtwoProbeRoot{}", std::process::id());
+        let file = WasmFile::new(project_root::get_project_root().unwrap(), &name);
+        assert_eq!(find_wasm_file_path(&name).unwrap(), file.path);
+    }
+
+    #[test]
+    fn missing_wasm_file_is_a_deployment_error() {
+        assert_eq!(
+            find_wasm_file_path("MewtwoProbeMissing"),
+            Err(OdraError::ExecutionError(
+                ExecutionError::ContractDeploymentError("Failed to find wasm file".to_string())
+            ))
+        );
     }
 
     #[test]

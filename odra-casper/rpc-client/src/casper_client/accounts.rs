@@ -98,3 +98,81 @@ impl super::CasperClient {
         JsonRpcId::String("1".to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::casper_client::CasperClient;
+    use casper_types::bytesrepr::{Bytes, FromBytes};
+    use casper_types::{crypto, PublicKey, SecretKey, Signature, U512};
+    use odra_core::prelude::*;
+
+    /// A test key generated from a fixed seed.
+    fn key(seed: u8) -> SecretKey {
+        SecretKey::ed25519_from_bytes([seed; 32]).unwrap()
+    }
+
+    fn public_key(seed: u8) -> PublicKey {
+        PublicKey::from(&key(seed))
+    }
+
+    fn client() -> CasperClient {
+        CasperClient::new(CasperClientConfiguration {
+            node_address: "http://localhost:1".to_string(),
+            events_url: "http://localhost:1/events".to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![key(1), key(2)],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: None
+        })
+    }
+
+    #[test]
+    fn gas_is_what_was_set() {
+        let mut client = client();
+        assert_eq!(client.gas(), U512::zero());
+        client.set_gas(7);
+        assert_eq!(client.gas(), U512::from(7));
+    }
+
+    #[test]
+    fn the_first_account_is_the_caller_until_another_is_selected() {
+        let mut client = client();
+        assert_eq!(client.caller(), Address::from(public_key(1)));
+        assert_eq!(client.get_account(0), Address::from(public_key(1)));
+        assert_eq!(client.get_account(1), Address::from(public_key(2)));
+        client.set_caller(client.get_account(1));
+        assert_eq!(client.caller(), Address::from(public_key(2)));
+        assert_eq!(client.public_key(), public_key(2));
+        assert_eq!(PublicKey::from(client.secret_key()), public_key(2));
+    }
+
+    #[test]
+    #[should_panic(expected = "Key for account with index 2 is not loaded")]
+    fn account_past_the_loaded_keys_panics() {
+        client().get_account(2);
+    }
+
+    #[test]
+    #[should_panic(expected = "is not loaded")]
+    fn selecting_an_account_without_a_key_panics() {
+        let mut client = client();
+        client.set_caller(Address::from(public_key(3)));
+    }
+
+    #[test]
+    fn messages_are_signed_with_the_key_of_the_given_address() {
+        let client = client();
+        let second = client.get_account(1);
+        assert_eq!(client.address_public_key(&second), public_key(2));
+        let message = Bytes::from(b"hello".to_vec());
+        let signature = client.sign_message(&message, &second).unwrap();
+        let (signature, rest) = Signature::from_bytes(&signature).unwrap();
+        assert!(rest.is_empty());
+        assert!(crypto::verify(&message, &signature, &public_key(2)).is_ok());
+        assert!(crypto::verify(&message, &signature, &public_key(1)).is_err());
+    }
+}
