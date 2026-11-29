@@ -105,3 +105,49 @@ impl Deref for URef {
         &self.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_from_hex() {
+        let uref = URef::new(&"07".repeat(32), AccessRights::READ_ADD_WRITE.bits()).unwrap();
+        assert_eq!(*uref, _URef::new([7; 32], AccessRights::READ_ADD_WRITE));
+        assert_eq!(
+            uref.to_formatted_string(),
+            _URef::new([7; 32], AccessRights::READ_ADD_WRITE).to_formatted_string()
+        );
+    }
+
+    #[test]
+    fn new_rejects_a_wrong_length() {
+        assert_eq!(
+            URef::new(&"07".repeat(31), 7),
+            Err(String::from("Invalid URefAddr length"))
+        );
+        assert_eq!(
+            URef::new(&"07".repeat(33), 7),
+            Err(String::from("Invalid URefAddr length"))
+        );
+        assert!(URef::new("zz", 7)
+            .unwrap_err()
+            .starts_with("Invalid hex string"));
+    }
+
+    #[test]
+    fn from_bytes_keeps_the_access_rights() {
+        let uref = URef::from_bytes(vec![3; 32], AccessRights::READ.bits()).unwrap();
+        assert_eq!(*uref, _URef::new([3; 32], AccessRights::READ));
+    }
+
+    #[test]
+    fn formatted_string_round_trip() {
+        let uref = _URef::new([5; 32], AccessRights::ADD);
+        assert_eq!(
+            *URef::from_formatted_str(&uref.to_formatted_string()).unwrap(),
+            uref
+        );
+        assert!(URef::from_formatted_str("uref-zz").is_err());
+    }
+}

@@ -50,3 +50,36 @@ impl From<_Verbosity> for Verbosity {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbosity_as_number() {
+        for (verbosity, number) in [
+            (Verbosity::Low, 0u64),
+            (Verbosity::Medium, 1),
+            (Verbosity::High, 2)
+        ] {
+            assert_eq!(u64::from(verbosity), number);
+            assert_eq!(Verbosity::from(number), verbosity);
+        }
+        assert_eq!(Verbosity::from(7u64), Verbosity::Low);
+    }
+
+    #[test]
+    fn verbosity_of_the_casper_client() {
+        for (verbosity, client) in [
+            (Verbosity::Low, _Verbosity::Low),
+            (Verbosity::Medium, _Verbosity::Medium),
+            (Verbosity::High, _Verbosity::High)
+        ] {
+            assert_eq!(
+                format!("{:?}", _Verbosity::from(verbosity)),
+                format!("{client:?}")
+            );
+            assert_eq!(Verbosity::from(client), verbosity);
+        }
+    }
+}

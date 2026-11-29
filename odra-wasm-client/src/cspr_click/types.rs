@@ -644,4 +644,103 @@ mod tests {
         let args = result.data.map(|d| d.args_map()).expect("No args found");
         assert_eq!(args.len(), 5);
     }
+
+    #[test]
+    fn transaction_status_from_str() {
+        for (text, status) in [
+            ("sent", TransactionStatus::SENT),
+            ("processed", TransactionStatus::PROCESSED),
+            ("expired", TransactionStatus::EXPIRED),
+            ("cancelled", TransactionStatus::CANCELLED),
+            ("timeout", TransactionStatus::TIMEOUT),
+            ("error", TransactionStatus::ERROR),
+            ("ping", TransactionStatus::PING)
+        ] {
+            assert_eq!(TransactionStatus::from_str(text), Ok(status));
+        }
+        assert_eq!(
+            TransactionStatus::from_str("SENT"),
+            Err("Unknown transaction status: SENT".to_string())
+        );
+    }
+
+    #[test]
+    fn tx_hash_prefers_the_transaction_hash() {
+        let result: TransactionResult = serde_json::from_str(
+            r#"{ "cancelled": true, "deployHash": "dd", "transactionHash": "tt", "extra": [1, 2] }"#
+        )
+        .unwrap();
+        assert!(result.is_cancelled);
+        assert_eq!(result.transaction_hash().as_deref(), Some("tt"));
+        let result: TransactionResult =
+            serde_json::from_str(r#"{ "cancelled": false, "deployHash": "dd" }"#).unwrap();
+        assert_eq!(result.transaction_hash().as_deref(), Some("dd"));
+        assert_eq!(result.status, None);
+        assert!(result.error_data.is_null());
+    }
+
+    #[test]
+    fn transaction_result_needs_cancelled() {
+        let err = serde_json::from_str::<TransactionResult>(r#"{ "deployHash": "dd" }"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("missing field `cancelled`"), "{err}");
+    }
+
+    #[test]
+    fn user_error_code_needs_the_full_prefix() {
+        let result: TransactionResult =
+            serde_json::from_str(r#"{ "cancelled": false, "error": "User error:7" }"#).unwrap();
+        assert_eq!(result.error_code, None);
+    }
+
+    #[test]
+    fn account_balances() {
+        let key = casper_types::PublicKey::from(
+            &casper_types::SecretKey::ed25519_from_bytes([1u8; 32]).unwrap()
+        );
+        let hex = crate::types::PublicKey::from(key.clone()).to_string();
+        let account: AccountInfo = serde_json::from_value(serde_json::json!({
+            "provider": "casper-wallet",
+            "providerSupports": ["sign-deploy"],
+            "cspr_name": null,
+            "public_key": hex,
+            "connected_at": 1,
+            "token": null,
+            "custom": null,
+            "balance": "300",
+            "liquid_balance": "100",
+            "logo": null
+        }))
+        .unwrap();
+        assert_eq!(
+            account.provider_supports,
+            Some(vec!["sign-deploy".to_string()])
+        );
+        assert_eq!(*account.balance(), casper_types::U512::from(300));
+        assert_eq!(*account.liquid_balance(), casper_types::U512::from(100));
+        assert_eq!(
+            *account.address().unwrap(),
+            odra_core::prelude::Address::from(key)
+        );
+    }
+
+    #[test]
+    fn sign_result_fields() {
+        let result: SignResult = serde_json::from_str(
+            r#"{ "cancelled": true, "signatureHex": "0102", "signature": [1, 2], "transaction": null, "error": "no" }"#
+        )
+        .unwrap();
+        assert!(result.is_cancelled);
+        assert_eq!(result.signature_hex.as_deref(), Some("0102"));
+        assert_eq!(result.signature, vec![1, 2]);
+        assert_eq!(result.error.as_deref(), Some("no"));
+    }
+
+    #[test]
+    fn user_error_code_keeps_trailing_zeros() {
+        let result: TransactionResult =
+            serde_json::from_str(r#"{ "cancelled": false, "error": "User error: 100" }"#).unwrap();
+        assert_eq!(result.error_code, Some(100));
+    }
 }
