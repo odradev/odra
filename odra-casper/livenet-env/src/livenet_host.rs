@@ -676,7 +676,8 @@ mod tests {
             "panic",
             "nested_probe",
             "nested_fail",
-            "nested_unknown"
+            "nested_unknown",
+            "nested_mut"
         ]
         .into_iter()
         .map(|name| EntryPoint::new(String::from(name), vec![]))
@@ -713,6 +714,10 @@ mod tests {
             "nested_probe" => nested("probe"),
             "nested_fail" => nested("fail"),
             "nested_unknown" => nested("unknown"),
+            "nested_mut" => env.call_contract::<Probe>(
+                env.self_address(),
+                CallDef::new("probe", true, RuntimeArgs::new())
+            ),
             _ => (env.caller(), env.call_stack())
         };
         Ok(Bytes::from(result.to_bytes().unwrap()))
@@ -913,6 +918,9 @@ mod tests {
     fn worker_environments_get_the_caller_and_the_gas_of_the_host() {
         // The worker builds its host from the environment: test keys from fixed seeds, written
         // to a scratch directory, and reads pinned so nothing is sent.
+        let _lock = crate::tests::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("odra-livenet-env-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let key_path = |seed: u8| {
@@ -976,5 +984,99 @@ mod tests {
             std::env::remove_var(name);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn getter_cannot_call_a_mutable_entry_point() {
+        let (_host, env) = setup();
+        assert_eq!(
+            call(&env, "nested_mut"),
+            Err(OdraError::VmError(VmError::Panic))
+        );
+    }
+
+    /// A contract context whose current frame is a call of `call_def` on [ADDRESS], made by the
+    /// first account; reads are pinned, so nothing is sent.
+    fn context_in_a_call(call_def: CallDef) -> (Rc<LivenetHost>, Rc<RefCell<LivenetContractEnv>>) {
+        let (host, env) = pinned_setup();
+        let context = LivenetContractEnv::new(
+            host.casper_client.clone(),
+            host.callstack.clone(),
+            host.contract_register.clone(),
+            host.error.clone()
+        );
+        let mut callstack = host.callstack.borrow_mut();
+        callstack.push(CallstackElement::Account(env.caller()));
+        callstack.push(CallstackElement::new_contract_call(
+            String::from("Second"),
+            ADDRESS,
+            call_def
+        ));
+        drop(callstack);
+        (host, context)
+    }
+
+    fn getter() -> CallDef {
+        CallDef::new("get", false, RuntimeArgs::new())
+    }
+
+    #[test]
+    fn attached_value_and_args_are_those_of_the_current_call() {
+        let call_def =
+            CallDef::new("get", true, runtime_args! { "x" => 7u32 }).with_amount(U512::from(5));
+        let (_host, context) = context_in_a_call(call_def);
+        let context = context.borrow();
+        assert_eq!(context.attached_value(), U512::from(5));
+        assert_eq!(
+            context.get_opt_named_arg_bytes("x"),
+            Some(Bytes::from(7u32.to_bytes().unwrap()))
+        );
+        assert_eq!(context.get_opt_named_arg_bytes("y"), None);
+    }
+
+    #[test]
+    fn hash_is_blake2b_256() {
+        let (_host, context) = context_in_a_call(getter());
+        assert_eq!(context.borrow().hash(b"abc"), Digest::hash(b"abc").value());
+    }
+
+    #[test]
+    fn signatures_are_verified_against_the_public_key() {
+        let (_host, context) = context_in_a_call(getter());
+        let secret_key = SecretKey::ed25519_from_bytes([1; 32]).unwrap();
+        let public_key = PublicKey::from(&secret_key);
+        let signature = odra_core::casper_types::crypto::sign(b"hello", &secret_key, &public_key);
+        let context = context.borrow();
+        assert!(context.verify_signature(b"hello", &signature, &public_key));
+        let other = PublicKey::from(&SecretKey::ed25519_from_bytes([2; 32]).unwrap());
+        assert!(!context.verify_signature(b"hello", &signature, &other));
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading state value of contract-package-")]
+    fn failed_state_read_in_a_contract_panics_with_the_reason() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().get_value(b"key");
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading total_supply of contract-package-")]
+    fn failed_named_value_read_in_a_contract_panics_with_the_reason() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().get_named_value("total_supply");
+    }
+
+    #[test]
+    #[should_panic(expected = "Livenet: reading balances of contract-package-")]
+    fn failed_dictionary_read_in_a_contract_panics_with_the_reason() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().get_dictionary_value("balances", b"key");
+    }
+
+    #[test]
+    #[should_panic(expected = "Failed to get balance")]
+    fn failed_balance_read_in_a_contract_panics() {
+        let (_host, context) = context_in_a_call(getter());
+        context.borrow().self_balance();
     }
 }

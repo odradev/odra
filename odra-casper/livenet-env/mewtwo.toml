@@ -264,3 +264,228 @@ change = """
             }
         }
         // The new code"""
+
+[[mutations]]
+name = "cenv_get_value_reads_named_value"
+file = "src/livenet_contract_env.rs"
+pattern = """
+            .get_value(address, key)
+            .unwrap_or_else(|e| read_failed("state value", address, e))"""
+change = """
+            .get_value(address, key)
+            .unwrap_or_else(|e| read_failed("value", address, e))"""
+
+[[mutations]]
+name = "cenv_named_value_failure_none"
+file = "src/livenet_contract_env.rs"
+pattern = """
+            .unwrap_or_else(|e| read_failed(name, address, e))
+"""
+change = """
+            .unwrap_or_default()
+"""
+
+[[mutations]]
+name = "cenv_dictionary_failure_none"
+file = "src/livenet_contract_env.rs"
+pattern = """
+            .unwrap_or_else(|e| read_failed(dictionary_name, address, e))
+"""
+change = """
+            .unwrap_or_default()
+"""
+
+[[mutations]]
+name = "cenv_mut_cross_call_allowed"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        if call_def.is_mut() {
+"""
+change = """
+        if false && call_def.is_mut() {
+"""
+
+[[mutations]]
+name = "cenv_attached_value_zero"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        self.callstack.borrow().attached_value()
+"""
+change = """
+        U512::zero()
+"""
+
+[[mutations]]
+name = "cenv_named_arg_serialized"
+file = "src/livenet_contract_env.rs"
+pattern = ".map(|cl_value| cl_value.inner_bytes().to_vec())"
+change = ".map(|cl_value| odra_core::casper_types::bytesrepr::ToBytes::to_bytes(cl_value).unwrap())"
+
+[[mutations]]
+name = "cenv_named_arg_missing_variant"
+file = "src/livenet_contract_env.rs"
+pattern = ".ok_or(OdraError::ExecutionError(ExecutionError::MissingArg))"
+change = ".ok_or(OdraError::ExecutionError(ExecutionError::UnexpectedError))"
+
+[[mutations]]
+name = "cenv_hash_ignores_input"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        let _ = hasher.write(bytes);
+"""
+change = ""
+
+[[mutations]]
+name = "cenv_verify_signature_inverted"
+file = "src/livenet_contract_env.rs"
+pattern = "crypto::verify(message, signature, public_key).is_ok()"
+change = "crypto::verify(message, signature, public_key).is_err()"
+
+[[mutations]]
+name = "cenv_revert_message_without_entry_point"
+file = "src/livenet_contract_env.rs"
+pattern = 'revert_msg = format!("{:?}::{}", address, call_def.entry_point());'
+change = 'revert_msg = format!("{:?}", address);'
+skip = "not observable: the revert message is only logged and put in a panic whose output the revert hook suppresses; the error itself is asserted by the revert tests"
+
+[[mutations]]
+name = "cenv_self_balance_failure_zero"
+file = "src/livenet_contract_env.rs"
+pattern = '            .unwrap_or_else(|e| panic!("Failed to get balance: {}", e.error_message()))'
+change = "            .unwrap_or_default()"
+
+[[mutations]]
+name = "cenv_unregistered_error_variant"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        return Err(OdraError::VmError(VmError::InvalidContractAddress));
+"""
+change = """
+        return Err(OdraError::VmError(VmError::NoSuchMethod(String::new())));
+"""
+
+[[mutations]]
+name = "cenv_frame_not_popped"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        self.0.borrow_mut().pop();
+"""
+change = ""
+
+[[mutations]]
+name = "cenv_set_contract_env_dropped"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        *self.contract_env.borrow_mut() = Rc::downgrade(contract_env);
+"""
+change = """
+        let _ = contract_env;
+"""
+
+[[mutations]]
+name = "lib_env_safe_panics"
+file = "src/lib.rs"
+pattern = """
+    let env = LivenetHost::new_safe()?;
+    Ok(HostEnv::new(env))"""
+change = "    Ok(env())"
+
+[[mutations]]
+name = "host_local_call_without_caller_frame"
+file = "src/livenet_host.rs"
+pattern = """
+        let _caller_frame = CallFrame::push(&self.callstack, caller);
+"""
+change = """
+        drop(caller);
+"""
+
+[[mutations]]
+name = "host_local_panic_error_variant"
+file = "src/livenet_host.rs"
+pattern = "Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))"
+change = "Err(error.unwrap_or(OdraError::VmError(VmError::Other(String::new()))))"
+
+[[mutations]]
+name = "host_register_replaces_known_code"
+file = "src/livenet_host.rs"
+pattern = """
+        if register.is_registered(&address, &contract_name) {
+"""
+change = """
+        if false && register.is_registered(&address, &contract_name) {
+"""
+
+[[mutations]]
+name = "cenv_caller_is_self"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        *self.callstack.borrow().previous().address()
+"""
+change = """
+        *self.callstack.borrow().current().address()
+"""
+
+[[mutations]]
+name = "cenv_self_address_is_caller"
+file = "src/livenet_contract_env.rs"
+pattern = """
+        *self.callstack.borrow().current().address()
+"""
+change = """
+        *self.callstack.borrow().previous().address()
+"""
+
+[[mutations]]
+name = "err_prefix_without_space"
+file = "src/error.rs"
+pattern = '.strip_prefix("User error: ")'
+change = '.strip_prefix("User error:")'
+
+[[mutations]]
+name = "host_deployment_error_not_named"
+file = "src/livenet_host.rs"
+pattern = "if let Ok(error) = error::find(error_msg, Some(contract_name)) {"
+change = "if let Ok(error) = error::find(error_msg, None) {"
+
+[[mutations]]
+name = "host_decoded_error_dropped"
+file = "src/livenet_host.rs"
+pattern = """
+            Ok(err) => err,
+"""
+change = """
+            Ok(_err) => OdraError::VmError(VmError::Other(error_msg)),
+"""
+
+[[mutations]]
+name = "host_thread_env_first_account"
+file = "src/livenet_host.rs"
+pattern = """
+        let caller = client.caller();
+"""
+change = """
+        let caller = client.get_account(0);
+"""
+
+[[mutations]]
+name = "host_thread_env_no_gas"
+file = "src/livenet_host.rs"
+pattern = """
+        let gas = client.gas().as_u64();
+"""
+change = """
+        let gas = 0u64.min(client.gas().as_u64());
+"""
+
+[[mutations]]
+name = "err_user_error_name_dropped"
+file = "src/error.rs"
+pattern = ".map(|msg| OdraError::user(error_num, msg))"
+change = '.map(|_msg| OdraError::user(error_num, ""))'
+
+[[mutations]]
+name = "err_errors_key"
+file = "src/error.rs"
+pattern = '    schema["errors"]'
+change = '    schema["error"]'
