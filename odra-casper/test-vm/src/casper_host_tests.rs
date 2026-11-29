@@ -446,7 +446,11 @@ fn a_failed_install_reports_the_vm_error_and_charges_the_caller() {
             if *file_name == format!("{name}.wasm") && !gas.is_zero()),
         "{report:?}"
     );
-    assert!(host.last_call_gas_cost() > 0);
+    // The cost is what the install consumed, less than the payment made for it.
+    let cost = host.last_call_gas_cost();
+    assert!(cost > 0);
+    assert!(U512::from(cost) < *DEFAULT_PAYMENT, "{cost}");
+    assert!(matches!(&report[0], DeployReport::WasmDeploy { gas, .. } if *gas == U512::from(cost)));
 }
 
 #[test]

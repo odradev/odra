@@ -51,8 +51,10 @@ fn genesis_has_twenty_accounts_and_the_last_five_are_validators() {
 
 #[test]
 fn a_new_vm_starts_at_time_zero_with_the_first_account_as_caller() {
-    let vm = vm();
+    let mut vm = vm();
     assert_eq!(vm.block_time(), 0);
+    // Genesis is followed by the unbonding delay (7 eras) and the auction delay (1 era).
+    assert_eq!(vm.context.get_era().value(), 8);
     assert_eq!(vm.get_caller(), vm.get_account(0));
     assert_eq!(vm.accounts.len(), 20);
     assert_ne!(vm.get_account(0), vm.get_account(1));

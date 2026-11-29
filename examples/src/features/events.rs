@@ -101,6 +101,17 @@ mod tests {
     use odra::prelude::*;
 
     #[test]
+    fn raw_native_event_out_of_range() {
+        let test_env = odra_test::env();
+        let party_contract = PartyContract::deploy(&test_env, NoArgs);
+        assert!(test_env.get_native_event_bytes(&party_contract, 0).is_ok());
+        assert_eq!(
+            test_env.get_native_event_bytes(&party_contract, 1),
+            Err(odra::EventError::IndexOutOfBounds)
+        );
+    }
+
+    #[test]
     fn the_install_sees_the_block_time() {
         let test_env = odra_test::env();
         test_env.advance_block_time(Duration::from_millis(1234));

@@ -1,13 +1,14 @@
 # Mutation testing of odra-casper-test-vm with mewtwo (cargo mewtwo skill).
 # Tier 1 is the crate's own tests (no wasm needed); tier 2 runs the examples suite on
-# CasperVM, only on a mutant that tier 1 lets through. Tier 2 needs the examples' wasm
-# files: run `cd examples && cargo odra build` once first. test-vm is host-side only, so a
-# mutant never rebuilds the wasm.
+# CasperVM and tier 3 the modules suite on CasperVM, each only on a mutant the earlier tiers
+# let through. Tiers 2 and 3 need the wasm files: run `cargo odra build` once in `examples`
+# and in `modules` first. test-vm is host-side only, so a mutant never rebuilds the wasm.
 [mewtwo]
 build-command = "cargo build -p odra-casper-test-vm"
 test-all-command = [
     "cargo test -p odra-casper-test-vm --lib",
     "cd ../../examples && ODRA_BACKEND=casper cargo test --lib",
+    "cd ../../modules && ODRA_BACKEND=casper cargo test --lib",
 ]
 test-one-command = "cargo test -p odra-casper-test-vm --lib -- --exact TEST_NAME"
 
@@ -987,6 +988,220 @@ name = "lookup_dir_counts"
 file = "src/vm/wasm_lookup.rs"
 pattern = "        .find(|path| path.is_file())"
 change = "        .find(|path| path.exists())"
+
+[[mutations]]
+name = "named_value_wrong_key"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let key = self.package_named_key(package_hash, name)?;
+        let stored_value = self.context.query(None, key, &[]).ok()?;"""
+change = """
+        let key = self.package_named_key(package_hash, &name[1..])?;
+        let stored_value = self.context.query(None, key, &[]).ok()?;"""
+
+[[mutations]]
+name = "dictionary_wrong_seed"
+file = "src/vm/casper_vm.rs"
+pattern = "        let seed_key = self.package_named_key(package_hash, dictionary_name)?;"
+change = "        let seed_key = self.package_named_key(package_hash, STATE_KEY)?;"
+
+[[mutations]]
+name = "named_keys_of_first_version"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .current_entity_hash()
+            .unwrap();"""
+change = """
+            .versions()
+            .contract_hashes()
+            .next()
+            .copied()
+            .unwrap();"""
+skip = "equivalent: an upgrade installs the new version with the named keys of the old one, so every version names the same URefs; events_count after an upgrade (examples native_events_carry_on_across_an_upgrade) passes on the first version's keys"
+
+[[mutations]]
+name = "events_count_named_key"
+file = "src/vm/casper_vm.rs"
+pattern = "        let key = self.package_named_key(package_hash, EVENTS_LENGTH);"
+change = "        let key = self.package_named_key(package_hash, EVENTS);"
+
+[[mutations]]
+name = "native_events_count_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        Ok(self.native_events(contract_address).count() as u32)"
+change = "        Ok(self.native_events(contract_address).count().saturating_sub(1) as u32)"
+
+[[mutations]]
+name = "native_event_out_of_range_error"
+file = "src/vm/casper_vm.rs"
+pattern = "            .ok_or(EventError::IndexOutOfBounds)?;"
+change = "            .ok_or(EventError::CouldntExtractEventData)?;"
+
+[[mutations]]
+name = "event_no_events_dictionary_error"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            None => Err(EventError::CouldntExtractEventData),
+            Some(uref) =>"""
+change = """
+            None => Err(EventError::IndexOutOfBounds),
+            Some(uref) =>"""
+skip = "not reachable: every Odra contract is installed with the events dictionary (wasm-env host_functions.rs initial_named_keys)"
+
+[[mutations]]
+name = "gas_cost_is_payment"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.context.last_exec_gas_consumed().value()"
+change = "        *DEFAULT_PAYMENT"
+
+[[mutations]]
+name = "public_key_of_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let (_, public_key) = self.key_pairs.get(address).unwrap();
+        public_key.clone()"""
+change = """
+        let (_, public_key) = self.key_pairs.values().next().unwrap();
+        public_key.clone()"""
+
+[[mutations]]
+name = "sign_with_first_key"
+file = "src/vm/casper_vm.rs"
+pattern = "        let (secret_key, public_key) = self.key_pairs.get(address).unwrap();"
+change = "        let (secret_key, public_key) = self.key_pairs.values().next().unwrap();"
+
+[[mutations]]
+name = "account_balance_of_active"
+file = "src/vm/casper_vm.rs"
+pattern = "            Address::Account(account_hash) => self.get_account_cspr_balance(account_hash),"
+change = "            Address::Account(account_hash) => self.get_account_cspr_balance(&self.active_account_hash()),"
+
+[[mutations]]
+name = "transfer_initiator_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = "        let initiator = self.active_account_hash();"
+change = "        let initiator = *self.accounts[0].as_account_hash().unwrap();"
+
+[[mutations]]
+name = "transfer_no_block_time"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_authorization_keys([initiator])
+            .with_block_time(self.block_time)"""
+change = "            .with_authorization_keys([initiator])"
+skip = "not observable: nothing the VM reads back (balances, named keys, events) depends on the block time of a native transfer"
+
+[[mutations]]
+name = "contract_purse_wrong_key"
+file = "src/vm/casper_vm.rs"
+pattern = "        let purse_key = self.package_named_key(package_hash, CONTRACT_MAIN_PURSE);"
+change = "        let purse_key = self.package_named_key(package_hash, STATE_KEY);"
+
+[[mutations]]
+name = "delegated_amount_staked_zero"
+file = "src/vm/casper_vm.rs"
+pattern = "            Some(bid_kind) => bid_kind.staked_amount().unwrap_or_default()"
+change = "            Some(bid_kind) => U512::zero()"
+
+[[mutations]]
+name = "genesis_no_era_advance"
+file = "src/vm/casper_vm.rs"
+pattern = "        builder.advance_eras_by(unbonding_delay + auction_delay);"
+change = "        builder.advance_eras_by(auction_delay);"
+
+[[mutations]]
+name = "bid_minimum_delegation_other"
+file = "src/vm/casper_vm.rs"
+pattern = "                    ARG_MINIMUM_DELEGATION_AMOUNT => DEFAULT_MINIMUM_DELEGATION_AMOUNT,"
+change = "                    ARG_MINIMUM_DELEGATION_AMOUNT => DEFAULT_MINIMUM_DELEGATION_AMOUNT * 2,"
+
+[[mutations]]
+name = "bid_delegation_rate"
+file = "src/vm/casper_vm.rs"
+pattern = "                    ARG_DELEGATION_RATE=> 0u8,"
+change = "                    ARG_DELEGATION_RATE=> 10u8,"
+
+[[mutations]]
+name = "gas_used_contract_zero"
+file = "src/vm/casper_vm.rs"
+pattern = """            Address::Contract(address) => panic!("Contract {} can't burn gas.", address)"""
+change = "            Address::Contract(address) => U512::zero()"
+
+[[mutations]]
+name = "parse_user_index_out_of_bounds_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::IndexOutOfBounds.code() => {
+                    OdraError::ExecutionError(ExecutionError::IndexOutOfBounds)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_missing_arg_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::MissingArg.code() => {
+                    OdraError::ExecutionError(ExecutionError::MissingArg)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_invalid_context_other"
+file = "src/vm/casper_vm.rs"
+pattern = "            execution::ExecError::InvalidContext => OdraError::VmError(VmError::InvalidContext),"
+change = ""
+
+[[mutations]]
+name = "host_remove_validator_noop"
+file = "src/casper_host.rs"
+pattern = "        backend.remove_validator(validator);"
+change = "        let _ = validator;"
+
+[[mutations]]
+name = "host_storage_value_passthrough"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_storage_value(address, key)"
+change = "        self.vm.borrow().get_storage_value(address, &key[..key.len() / 2])"
+
+[[mutations]]
+name = "host_last_call_gas_zero"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().last_call_gas_cost()"
+change = "        0"
+
+[[mutations]]
+name = "off_dictionary_wrong_name"
+file = "src/offchain_contract_env.rs"
+pattern = "            .get_dictionary_value(&address, dictionary_name, key)"
+change = "            .get_dictionary_value(&address, odra_core::consts::STATE_KEY, key)"
+skip = "not observable in this repo: no offchain function reads a named dictionary (the named-keys storage of cep18, cep96 and the dapp registry has no offchain functions); the VM read itself is killed by tier 3 (dictionary_wrong_seed)"
+
+[[mutations]]
+name = "off_named_value_wrong_address"
+file = "src/offchain_contract_env.rs"
+pattern = """
+        let address = self.current_address();
+        self.vm.borrow().get_named_value(&address, name)"""
+change = """
+        let address = *self.callstack.borrow().previous().address();
+        self.vm.borrow().get_named_value(&address, name)"""
+skip = "not observable in this repo: no offchain function reads a named key (Var and Mapping go through the state dictionary); the VM read itself is killed by tier 3 (named_value_wrong_key)"
+
+[[mutations]]
+name = "off_call_stack_reversed"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.callstack.borrow().addresses()"
+change = "        self.callstack.borrow().addresses().into_iter().rev().collect()"
+
+[[mutations]]
+name = "off_self_address_caller"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn self_address(&self) -> Address {
+        self.current_address()"""
+change = """
+    fn self_address(&self) -> Address {
+        self.caller()"""
 
 [[multi-mutations]]
 name = "host_offchain_error_stale"
