@@ -650,4 +650,16 @@ mod tests {
             vec![(contract(3), String::from("Probe"))]
         );
     }
+
+    #[test]
+    fn a_contract_with_an_event_that_cannot_be_emitted_is_not_upgraded() {
+        let (env, host) = fake_env();
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = BadProbe::try_upgrade(&env, contract(4), NoArgs);
+        }));
+
+        assert!(result.is_err());
+        assert!(host.installs.borrow().is_empty());
+    }
 }

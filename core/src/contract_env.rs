@@ -964,4 +964,24 @@ mod tests {
         );
         assert!(ctx.native_events.borrow().is_empty());
     }
+
+    #[test]
+    fn delegate_and_undelegate_go_to_the_backend() {
+        let (env, ctx) = with_context(MemoryContext::default());
+        let key = PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap());
+
+        env.delegate(key.clone(), U512::from(5));
+        env.undelegate(key, U512::from(2));
+
+        assert_eq!(
+            *ctx.borrow().delegations.borrow(),
+            vec![("delegate", U512::from(5)), ("undelegate", U512::from(2))]
+        );
+    }
+
+    #[test]
+    fn hash_is_the_backend_hash_of_the_value() {
+        let (env, _) = with_context(MemoryContext::default());
+        assert_eq!(env.hash(b"abc"), casper_types::Digest::hash(b"abc").value());
+    }
 }

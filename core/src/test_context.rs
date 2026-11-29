@@ -43,7 +43,9 @@ pub(crate) struct MemoryContext {
     /// The address of each child by name; a child not in here is unknown to an upgrade.
     pub child_addresses: BTreeMap<String, Address>,
     /// `handle_attached_value` and `clear_attached_value` calls, in order.
-    pub attached_value_calls: RefCell<Vec<&'static str>>
+    pub attached_value_calls: RefCell<Vec<&'static str>>,
+    /// `delegate` and `undelegate` calls with their amounts, in order.
+    pub delegations: RefCell<Vec<(&'static str, U512)>>
 }
 
 /// A fresh [ContractEnv] on an empty [MemoryContext], and the context to inspect it.
@@ -172,12 +174,12 @@ impl ContractContext for MemoryContext {
         Digest::hash(bytes).value()
     }
 
-    fn delegate(&self, _validator: PublicKey, _amount: U512) {
-        unimplemented!()
+    fn delegate(&self, _validator: PublicKey, amount: U512) {
+        self.delegations.borrow_mut().push(("delegate", amount));
     }
 
-    fn undelegate(&self, _validator: PublicKey, _amount: U512) {
-        unimplemented!()
+    fn undelegate(&self, _validator: PublicKey, amount: U512) {
+        self.delegations.borrow_mut().push(("undelegate", amount));
     }
 
     fn delegated_amount(&self, _validator: PublicKey) -> U512 {

@@ -349,4 +349,15 @@ mod tests {
         assert_eq!(args.get("a").unwrap().clone().into_t::<u32>().unwrap(), 5);
         assert!(args.get("b").is_none());
     }
+
+    #[test]
+    fn batch_upgrade_args_are_a_map_of_bytes_by_name() {
+        assert_eq!(
+            <BatchUpgradeArgs<RuntimeArgs> as EntrypointArgument>::cl_type(),
+            CLType::Map {
+                key: Box::new(CLType::String),
+                value: Box::new(CLType::List(Box::new(CLType::U8)))
+            }
+        );
+    }
 }

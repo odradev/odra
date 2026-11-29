@@ -446,6 +446,19 @@ mod tests {
     }
 
     #[test]
+    fn get_native_event_of_bytes_that_do_not_parse() {
+        let (env, host) = env_with_events();
+        host.native_events
+            .borrow_mut()
+            .insert(contract(2), vec![Bytes::from(vec![1])]);
+
+        assert_eq!(
+            env.get_native_event::<Burned, _>(&contract(2), 0),
+            Err(EventError::Parsing)
+        );
+    }
+
+    #[test]
     fn get_event_rejects_bytes_left_over() {
         let (env, host) = env_with_events();
         let mut bytes = Minted { amount: 1 }.to_bytes().unwrap();

@@ -172,4 +172,22 @@ mod tests {
         let values = ctx.borrow().values.borrow().clone();
         assert!(values.contains_key(&key_of(&[0, 0, 0, 0x20])));
     }
+
+    impl crate::contract_def::HasEvents for Counter {
+        fn events() -> Vec<crate::contract_def::Event> {
+            vec![crate::contract_def::Event {
+                name: String::from("Counted"),
+                args: vec![]
+            }]
+        }
+    }
+
+    #[test]
+    fn a_submodule_has_the_events_of_its_module() {
+        let names: Vec<String> = SubModule::<Counter>::events()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, vec!["Counted"]);
+    }
 }

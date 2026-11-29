@@ -1839,3 +1839,101 @@ name = "epc_call_ignores_call_def"
 file = "src/entry_point_callback.rs"
 pattern = "(self.f)(contract_env, call_def)"
 change = '{ let _ = call_def; (self.f)(contract_env, CallDef::new("", false, Default::default())) }'
+
+[[mutations]]
+name = "host_captures_off_by_default"
+file = "src/host.rs"
+pattern = "captures_events: Rc::new(RefCell::new(true))"
+change = "captures_events: Rc::new(RefCell::new(false))"
+
+[[mutations]]
+name = "ev_get_event_parse_error_as_formatting"
+file = "src/host/events.rs"
+pattern = "let (event, remainder) = T::from_bytes(&bytes).map_err(|_| EventError::Parsing)?;"
+change = "let (event, remainder) = T::from_bytes(&bytes).map_err(|_| EventError::Formatting)?;"
+
+[[mutations]]
+name = "ev_get_native_event_parse_error_as_formatting"
+file = "src/host/events.rs"
+pattern = """
+        T::from_bytes(&bytes)
+            .map_err(|_| EventError::Parsing)
+            .map(|r| r.0)"""
+change = """
+        T::from_bytes(&bytes)
+            .map_err(|_| EventError::Formatting)
+            .map(|r| r.0)"""
+
+[[mutations]]
+name = "env_delegate_undelegates"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().delegate(validator, amount)"
+change = "self.backend.borrow().undelegate(validator, amount)"
+
+[[mutations]]
+name = "env_migrate_schemas_forgets_old"
+file = "src/contract_env.rs"
+pattern = "self.env.get_named_value(EVENTS_SCHEMA).unwrap_or_default()"
+change = "Schemas::new()"
+
+[[mutations]]
+name = "env_hash_of_nothing"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().hash(value.as_ref())"
+change = "{ let _ = value; self.backend.borrow().hash(&[]) }"
+
+[[mutations]]
+name = "args_parameter_of_optional_some"
+file = "src/args.rs"
+pattern = "false => None"
+change = "false => Some(Parameter::new(name, T::cl_type()))"
+
+[[mutations]]
+name = "args_batch_cl_type_value_u32"
+file = "src/args.rs"
+pattern = """
+        CLType::Map {
+            key: Box::new(CLType::String),
+            value: Box::new(CLType::List(Box::new(CLType::U8)))"""
+change = """
+        CLType::Map {
+            key: Box::new(CLType::String),
+            value: Box::new(CLType::List(Box::new(CLType::U32)))"""
+
+[[mutations]]
+name = "dep_upgrade_skips_event_check"
+file = "src/host/deployer.rs"
+pattern = """
+        crate::contract_def::assert_events_can_be_emitted(&contract_ident, &R::contract_events());
+        let entry_points_caller = R::HostRef::entry_points_caller();"""
+change = "        let entry_points_caller = R::HostRef::entry_points_caller();"
+
+[[mutations]]
+name = "list_replace_out_of_bounds_other_error"
+file = "src/list.rs"
+pattern = "self.env.revert(CollectionError::IndexOutOfBounds);"
+change = "self.env.revert(ExecutionError::UnwrapError);"
+
+[[mutations]]
+name = "sub_module_events_dropped"
+file = "src/module.rs"
+pattern = "M::events()"
+change = "Vec::new()"
+
+[[mutations]]
+name = "seq_next_skips_one"
+file = "src/sequence.rs"
+pattern = "let next = value + T::one();"
+change = "let next = value + T::one() + T::one();"
+
+[[mutations]]
+name = "crypto_one_key_too_many"
+file = "src/crypto.rs"
+pattern = "for i in 0..amount {"
+change = "for i in 0..=amount {"
+
+[[mutations]]
+name = "cr_bytes_of_error_empty"
+file = "src/call_result.rs"
+pattern = 'panic!("Last call result is an error: {:?}", error);'
+change = "let _ = error; Bytes::new()"
