@@ -422,4 +422,219 @@ mod tests {
         let address = Address::Account(AccountHash::new([0; 32]));
         MockTestRef::load(&env, address);
     }
+
+    use crate::contract_def::Event;
+    use crate::test_context::{contract, FakeHost};
+    use casper_types::CLType;
+
+    /// A contract without code: its host ref is all a deploy needs.
+    struct Probe;
+
+    /// Same, with an event that cannot be emitted.
+    struct BadProbe;
+
+    struct ProbeRef {
+        address: Address,
+        env: HostEnv
+    }
+
+    struct ProbeContractRef {
+        address: Address
+    }
+
+    impl crate::ContractRef for ProbeContractRef {
+        fn new(_env: Rc<ContractEnv>, address: Address) -> Self {
+            Self { address }
+        }
+
+        fn address(&self) -> &Address {
+            &self.address
+        }
+
+        fn with_tokens(&self, _tokens: U512) -> Self {
+            Self {
+                address: self.address
+            }
+        }
+    }
+
+    impl HasIdent for ProbeRef {
+        fn ident() -> String {
+            String::from("Probe")
+        }
+    }
+
+    impl EntryPointsCallerProvider for ProbeRef {
+        fn entry_points_caller() -> EntryPointsCaller {
+            EntryPointsCaller::new(vec![], |_, _| Ok(Bytes::default()))
+        }
+    }
+
+    impl HostRef for ProbeRef {
+        fn new(address: Address, env: HostEnv) -> Self {
+            Self { address, env }
+        }
+
+        fn with_tokens(&self, _tokens: U512) -> Self {
+            Self::new(self.address, self.env.clone())
+        }
+
+        fn contract_address(&self) -> Address {
+            self.address
+        }
+
+        fn env(&self) -> &HostEnv {
+            &self.env
+        }
+
+        fn get_event<T>(&self, index: i32) -> Result<T, EventError>
+        where
+            T: FromBytes + EventInstance + 'static
+        {
+            self.env.get_event(&self.address, index)
+        }
+
+        fn last_call(&self) -> ContractCallResult {
+            self.env.last_call_result(self.address)
+        }
+    }
+
+    impl crate::contract_def::HasEvents for Probe {
+        fn events() -> Vec<Event> {
+            Vec::new()
+        }
+    }
+
+    impl crate::contract_def::HasEvents for BadProbe {
+        fn events() -> Vec<Event> {
+            vec![Event {
+                name: String::from("Bad"),
+                args: vec![crate::contract_def::Argument {
+                    name: String::from("a"),
+                    ty: CLType::Any,
+                    is_ref: false,
+                    is_slice: false,
+                    is_required: true
+                }]
+            }]
+        }
+    }
+
+    impl OdraContract for Probe {
+        type HostRef = ProbeRef;
+        type ContractRef = ProbeContractRef;
+        type InitArgs = NoArgs;
+        type UpgradeArgs = NoArgs;
+    }
+
+    impl OdraContract for BadProbe {
+        type HostRef = ProbeRef;
+        type ContractRef = ProbeContractRef;
+        type InitArgs = NoArgs;
+        type UpgradeArgs = NoArgs;
+    }
+
+    fn fake_env() -> (HostEnv, Rc<FakeHost>) {
+        let host = Rc::new(FakeHost::default());
+        (HostEnv::new(host.clone()), host)
+    }
+
+    fn arg<T: casper_types::CLTyped + FromBytes>(host: &FakeHost, n: usize, name: &str) -> T {
+        let args = host.install_args.borrow();
+        args[n]
+            .get(name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .clone()
+            .into_t()
+            .unwrap()
+    }
+
+    #[test]
+    fn try_deploy_installs_a_contract_that_cannot_be_upgraded() {
+        let (env, host) = fake_env();
+
+        let probe = Probe::try_deploy(&env, NoArgs).unwrap();
+
+        assert_eq!(probe.contract_address(), contract(1));
+        assert!(!arg::<bool>(&host, 0, consts::IS_UPGRADABLE_ARG));
+        assert!(!arg::<bool>(&host, 0, consts::IS_UPGRADE_ARG));
+        assert!(arg::<bool>(&host, 0, consts::ALLOW_KEY_OVERRIDE_ARG));
+        assert_eq!(
+            arg::<String>(&host, 0, consts::PACKAGE_HASH_KEY_NAME_ARG),
+            "Probe_package_hash"
+        );
+    }
+
+    #[test]
+    fn deploy_with_cfg_passes_the_config_on() {
+        let (env, host) = fake_env();
+
+        Probe::deploy_with_cfg(&env, NoArgs, InstallConfig::upgradable::<ProbeRef>());
+        let cfg = InstallConfig {
+            package_named_key: String::from("Other"),
+            is_upgradable: false,
+            allow_key_override: false
+        };
+        Probe::deploy_with_cfg(&env, NoArgs, cfg);
+
+        assert!(arg::<bool>(&host, 0, consts::IS_UPGRADABLE_ARG));
+        assert!(arg::<bool>(&host, 0, consts::ALLOW_KEY_OVERRIDE_ARG));
+        assert!(!arg::<bool>(&host, 1, consts::IS_UPGRADABLE_ARG));
+        assert!(!arg::<bool>(&host, 1, consts::ALLOW_KEY_OVERRIDE_ARG));
+        assert_eq!(
+            arg::<String>(&host, 1, consts::PACKAGE_HASH_KEY_NAME_ARG),
+            "Other_package_hash"
+        );
+    }
+
+    #[test]
+    fn try_upgrade_names_the_package_to_upgrade() {
+        let (env, host) = fake_env();
+
+        let probe = Probe::try_upgrade(&env, contract(4), NoArgs).unwrap();
+
+        assert_eq!(probe.contract_address(), contract(4));
+        assert!(arg::<bool>(&host, 0, consts::IS_UPGRADE_ARG));
+        assert_eq!(
+            arg::<[u8; 32]>(&host, 0, consts::PACKAGE_HASH_TO_UPGRADE_ARG),
+            [4; 32]
+        );
+        assert!(arg::<bool>(&host, 0, consts::ALLOW_KEY_OVERRIDE_ARG));
+        assert!(!arg::<bool>(&host, 0, consts::CREATE_UPGRADE_GROUP));
+        assert_eq!(
+            arg::<String>(&host, 0, consts::PACKAGE_HASH_KEY_NAME_ARG),
+            "Probe_package_hash"
+        );
+    }
+
+    #[test]
+    fn try_upgrade_with_cfg_passes_the_config_on() {
+        let (env, host) = fake_env();
+        let cfg = UpgradeConfig {
+            package_named_key: String::from("Other"),
+            force_create_upgrade_group: true,
+            allow_key_override: false
+        };
+
+        Probe::try_upgrade_with_cfg(&env, contract(4), NoArgs, cfg).unwrap();
+
+        assert!(arg::<bool>(&host, 0, consts::CREATE_UPGRADE_GROUP));
+        assert!(!arg::<bool>(&host, 0, consts::ALLOW_KEY_OVERRIDE_ARG));
+        assert_eq!(
+            arg::<String>(&host, 0, consts::PACKAGE_HASH_KEY_NAME_ARG),
+            "Other_package_hash"
+        );
+    }
+
+    #[test]
+    fn a_contract_with_an_event_that_cannot_be_emitted_is_not_deployed() {
+        let (env, host) = fake_env();
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = BadProbe::try_deploy(&env, NoArgs);
+        }));
+
+        assert!(result.is_err());
+        assert!(host.installs.borrow().is_empty());
+    }
 }

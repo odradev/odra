@@ -246,3 +246,102 @@ fn upgrader(args: Vec<Option<Parameter>>) -> casper_types::EntityEntryPoint {
         casper_types::EntryPointPayment::Caller
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract_def::{Entrypoint, EntrypointAttribute, EntrypointType};
+    use casper_types::{EntityEntryPoint, EntryPointAccess, EntryPointType, Group};
+
+    fn regular(is_non_reentrant: bool, is_payable: bool) -> EntryPoint {
+        EntryPoint::Regular {
+            name: "run",
+            args: vec![Some(Parameter::new("x", CLType::U8)), None],
+            ret_ty: CLType::Bool,
+            is_non_reentrant,
+            is_payable
+        }
+    }
+
+    fn attributes(ep: EntryPoint) -> Vec<EntrypointAttribute> {
+        Entrypoint::try_from(ep).unwrap().attributes
+    }
+
+    #[test]
+    fn a_regular_entry_point_keeps_its_attributes() {
+        use EntrypointAttribute::*;
+        assert_eq!(attributes(regular(false, false)), vec![]);
+        assert_eq!(attributes(regular(true, false)), vec![NonReentrant]);
+        assert_eq!(attributes(regular(false, true)), vec![Payable]);
+        assert_eq!(attributes(regular(true, true)), vec![NonReentrant, Payable]);
+
+        let def = Entrypoint::try_from(regular(false, false)).unwrap();
+        assert_eq!(def.name, "run");
+        assert_eq!(def.return_ty, CLType::Bool);
+        assert_eq!(def.ty, EntrypointType::Public);
+        assert_eq!(def.args.len(), 1);
+        assert_eq!(def.args[0].name, "x");
+    }
+
+    #[test]
+    fn the_definitions_of_the_constructor_and_the_factory() {
+        let init = Entrypoint::try_from(EntryPoint::Constructor { args: vec![] }).unwrap();
+        assert_eq!(init.name, "init");
+        assert_eq!(init.ty, EntrypointType::Constructor);
+        assert_eq!(init.return_ty, CLType::Unit);
+
+        let factory = Entrypoint::try_from(EntryPoint::Factory { args: vec![] }).unwrap();
+        assert_eq!(factory.name, "new_contract");
+        assert_eq!(factory.ty, EntrypointType::Public);
+
+        let upgrade = Entrypoint::try_from(EntryPoint::FactoryUpgrade { args: vec![] }).unwrap();
+        assert_eq!(upgrade.name, "upgrade_child_contract");
+
+        assert!(Entrypoint::try_from(EntryPoint::Upgrader { args: vec![] }).is_err());
+    }
+
+    fn casper(ep: EntryPoint) -> EntityEntryPoint {
+        ep.into()
+    }
+
+    fn group(name: &str) -> EntryPointAccess {
+        EntryPointAccess::Groups(vec![Group::new(name)])
+    }
+
+    #[test]
+    fn the_casper_entry_points_and_their_access() {
+        let run = casper(regular(true, true));
+        assert_eq!(run.name(), "run");
+        assert_eq!(run.access(), &EntryPointAccess::Public);
+        assert_eq!(run.args(), &[Parameter::new("x", CLType::U8)]);
+        assert_eq!(run.ret(), &CLType::Bool);
+
+        let init = casper(EntryPoint::Constructor { args: vec![] });
+        assert_eq!(init.name(), "init");
+        assert_eq!(init.access(), &group("constructor_group"));
+
+        let template = casper(EntryPoint::Template {
+            name: "t",
+            args: vec![],
+            ret_ty: CLType::Unit
+        });
+        assert_eq!(template.access(), &EntryPointAccess::Template);
+
+        let factory = casper(EntryPoint::Factory { args: vec![] });
+        assert_eq!(factory.name(), "new_contract");
+        assert_eq!(factory.entry_point_type(), EntryPointType::Factory);
+        assert_eq!(factory.access(), &EntryPointAccess::Public);
+
+        let upgrader = casper(EntryPoint::Upgrader { args: vec![] });
+        assert_eq!(upgrader.name(), "upgrade");
+        assert_eq!(upgrader.access(), &group("upgrader_group"));
+
+        let upgrade_child = casper(EntryPoint::FactoryUpgrade { args: vec![] });
+        assert_eq!(upgrade_child.name(), "upgrade_child_contract");
+        assert_eq!(upgrade_child.access(), &group("factory_group"));
+
+        let batch = casper(EntryPoint::FactoryBatchUpgrade);
+        assert_eq!(batch.name(), "batch_upgrade_child_contract");
+        assert_eq!(batch.access(), &group("factory_group"));
+    }
+}

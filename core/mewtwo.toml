@@ -1004,3 +1004,215 @@ pattern = """
 change = """
             is_payable: false,
             is_offchain: false"""
+
+[[mutations]]
+name = "dep_try_deploy_upgradable"
+file = "src/host/deployer.rs"
+pattern = "InstallConfig::new::<<R as OdraContract>::HostRef>(false, true)"
+change = "InstallConfig::new::<<R as OdraContract>::HostRef>(true, true)"
+
+[[mutations]]
+name = "dep_try_deploy_no_key_override"
+file = "src/host/deployer.rs"
+pattern = "InstallConfig::new::<<R as OdraContract>::HostRef>(false, true)"
+change = "InstallConfig::new::<<R as OdraContract>::HostRef>(false, false)"
+
+[[mutations]]
+name = "dep_upgradable_cfg_not_upgradable"
+file = "src/host/deployer.rs"
+pattern = "InstallConfig::new::<T>(true, true)"
+change = "InstallConfig::new::<T>(false, true)"
+
+[[mutations]]
+name = "dep_install_is_upgrade"
+file = "src/host/deployer.rs"
+pattern = "init_args.insert(consts::IS_UPGRADE_ARG, false)?;"
+change = "init_args.insert(consts::IS_UPGRADE_ARG, true)?;"
+
+[[mutations]]
+name = "dep_install_override_inverted"
+file = "src/host/deployer.rs"
+pattern = "init_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, cfg.allow_key_override)?;"
+change = "init_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, !cfg.allow_key_override)?;"
+
+[[mutations]]
+name = "dep_install_upgradable_inverted"
+file = "src/host/deployer.rs"
+pattern = "init_args.insert(consts::IS_UPGRADABLE_ARG, cfg.is_upgradable)?;"
+change = "init_args.insert(consts::IS_UPGRADABLE_ARG, !cfg.is_upgradable)?;"
+
+[[mutations]]
+name = "dep_install_package_key_without_suffix"
+file = "src/host/deployer.rs"
+pattern = """
+        init_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}_package_hash", cfg.package_named_key)"""
+change = """
+        init_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}", cfg.package_named_key)"""
+
+[[mutations]]
+name = "dep_install_skips_event_check"
+file = "src/host/deployer.rs"
+pattern = """
+        crate::contract_def::assert_events_can_be_emitted(&contract_ident, &R::contract_events());
+        let caller = R::HostRef::entry_points_caller();"""
+change = "        let caller = R::HostRef::entry_points_caller();"
+
+[[mutations]]
+name = "dep_upgrade_not_upgrade"
+file = "src/host/deployer.rs"
+pattern = "upgrade_args.insert(consts::IS_UPGRADE_ARG, true)?;"
+change = "upgrade_args.insert(consts::IS_UPGRADE_ARG, false)?;"
+
+[[mutations]]
+name = "dep_upgrade_zero_package_hash"
+file = "src/host/deployer.rs"
+pattern = "contract_to_upgrade.value()"
+change = "[0u8; 32]"
+
+[[mutations]]
+name = "dep_upgrade_always_new_group"
+file = "src/host/deployer.rs"
+pattern = "upgrade_args.insert(consts::CREATE_UPGRADE_GROUP, cfg.force_create_upgrade_group)?;"
+change = "upgrade_args.insert(consts::CREATE_UPGRADE_GROUP, true)?;"
+
+[[mutations]]
+name = "dep_upgrade_override_inverted"
+file = "src/host/deployer.rs"
+pattern = "upgrade_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, cfg.allow_key_override)?;"
+change = "upgrade_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, !cfg.allow_key_override)?;"
+
+[[mutations]]
+name = "dep_upgrade_package_key_without_suffix"
+file = "src/host/deployer.rs"
+pattern = """
+        upgrade_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}_package_hash", cfg.package_named_key)"""
+change = """
+        upgrade_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}", cfg.package_named_key)"""
+
+[[mutations]]
+name = "dep_upgrade_cfg_forces_group"
+file = "src/host/deployer.rs"
+pattern = "force_create_upgrade_group: false,"
+change = "force_create_upgrade_group: true,"
+
+[[mutations]]
+name = "cdef_validate_plural_for_one"
+file = "src/contract_def.rs"
+pattern = '1 => ("field", "has"),'
+change = '1 => ("fields", "have"),'
+
+[[mutations]]
+name = "cdef_assert_events_needs_two_errors"
+file = "src/contract_def.rs"
+pattern = "if !errors.is_empty() {"
+change = "if errors.len() > 1 {"
+
+[[mutations]]
+name = "cdef_has_any_needs_all"
+file = "src/contract_def.rs"
+pattern = "self.args.iter().any(|arg| cl_type_has_any(&arg.ty))"
+change = "self.args.iter().all(|arg| cl_type_has_any(&arg.ty))"
+
+[[mutations]]
+name = "cdef_result_ignores_err"
+file = "src/contract_def.rs"
+pattern = "CLType::Result { ok, err } => cl_type_has_any(ok) || cl_type_has_any(err),"
+change = "CLType::Result { ok, err } => { let _ = err; cl_type_has_any(ok) }"
+
+[[mutations]]
+name = "cdef_tuple3_last_only"
+file = "src/contract_def.rs"
+pattern = "cl_type_has_any(ty1) || cl_type_has_any(ty2) || cl_type_has_any(ty3)"
+change = "{ let _ = (ty1, ty2); cl_type_has_any(ty3) }"
+
+[[mutations]]
+name = "cdef_tuple2_last_only"
+file = "src/contract_def.rs"
+pattern = "CLType::Tuple2([ty1, ty2]) => cl_type_has_any(ty1) || cl_type_has_any(ty2),"
+change = "CLType::Tuple2([ty1, ty2]) => { let _ = ty1; cl_type_has_any(ty2) }"
+
+[[mutations]]
+name = "ep_regular_non_reentrant_lost"
+file = "src/entry_point.rs"
+pattern = """
+                    (true, false) => vec![
+                        crate::contract_def::EntrypointAttribute::NonReentrant
+                    ],"""
+change = "                    (true, false) => vec![],"
+
+[[mutations]]
+name = "ep_regular_payable_lost"
+file = "src/entry_point.rs"
+pattern = """
+                    (false, true) => vec![
+                        crate::contract_def::EntrypointAttribute::Payable
+                    ],"""
+change = "                    (false, true) => vec![],"
+
+[[mutations]]
+name = "ep_constructor_wrong_name"
+file = "src/entry_point.rs"
+pattern = 'name: crate::prelude::String::from("init"),'
+change = 'name: crate::prelude::String::from("constructor"),'
+
+[[mutations]]
+name = "ep_constructor_public"
+file = "src/entry_point.rs"
+pattern = "ty: crate::contract_def::EntrypointType::Constructor,"
+change = "ty: crate::contract_def::EntrypointType::Public,"
+
+[[mutations]]
+name = "ep_factory_def_wrong_name"
+file = "src/entry_point.rs"
+pattern = 'name: crate::prelude::string::String::from("new_contract"),'
+change = 'name: crate::prelude::string::String::from("new"),'
+
+[[mutations]]
+name = "ep_casper_constructor_public"
+file = "src/entry_point.rs"
+pattern = 'casper_types::EntryPointAccess::Groups(vec![casper_types::Group::new("constructor_group")]),'
+change = "casper_types::EntryPointAccess::Public,"
+
+[[mutations]]
+name = "ep_casper_template_public"
+file = "src/entry_point.rs"
+pattern = "casper_types::EntryPointAccess::Template,"
+change = "casper_types::EntryPointAccess::Public,"
+
+[[mutations]]
+name = "ep_casper_factory_called"
+file = "src/entry_point.rs"
+pattern = "casper_types::EntryPointType::Factory,"
+change = "casper_types::EntryPointType::Called,"
+
+[[mutations]]
+name = "ep_casper_upgrader_factory_group"
+file = "src/entry_point.rs"
+pattern = 'casper_types::Group::new("upgrader_group")'
+change = 'casper_types::Group::new("factory_group")'
+
+[[mutations]]
+name = "ep_casper_upgrader_as_factory_upgrade"
+file = "src/entry_point.rs"
+pattern = "EntryPoint::Upgrader { args } => upgrader(args),"
+change = "EntryPoint::Upgrader { args } => factory_upgrade(args),"
+
+[[mutations]]
+name = "gas_bottom_not_padded"
+file = "src/gas_report.rs"
+pattern = 'format!("{:09}", cspr_bottom)'
+change = 'format!("{}", cspr_bottom)'
+
+[[mutations]]
+name = "gas_whole_cspr_without_zero"
+file = "src/gas_report.rs"
+pattern = 'cspr_bottom_str = "0";'
+change = 'cspr_bottom_str = "";'

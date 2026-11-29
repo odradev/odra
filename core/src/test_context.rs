@@ -212,6 +212,8 @@ pub(crate) struct FakeHost {
     pub calls: RefCell<Vec<(Address, String, U512, bool)>>,
     /// Every deploy and upgrade: name and the entry points it was given.
     pub installs: RefCell<Vec<(String, Vec<String>)>>,
+    /// The init or upgrade args of every deploy and upgrade.
+    pub install_args: RefCell<Vec<RuntimeArgs>>,
     /// Every registration: address and name.
     pub registered: RefCell<Vec<(Address, String)>>,
     /// What `has_contract` answers; `true` when `None`.
@@ -366,9 +368,10 @@ impl crate::host::HostContext for FakeHost {
     fn new_contract(
         &self,
         name: &str,
-        _init_args: RuntimeArgs,
+        init_args: RuntimeArgs,
         entry_points_caller: EntryPointsCaller
     ) -> OdraResult<Address> {
+        self.install_args.borrow_mut().push(init_args);
         self.installs.borrow_mut().push((
             name.to_string(),
             Self::entry_point_names(&entry_points_caller)
@@ -383,9 +386,10 @@ impl crate::host::HostContext for FakeHost {
         &self,
         name: &str,
         contract_to_upgrade: Address,
-        _upgrade_args: RuntimeArgs,
+        upgrade_args: RuntimeArgs,
         entry_points_caller: EntryPointsCaller
     ) -> OdraResult<Address> {
+        self.install_args.borrow_mut().push(upgrade_args);
         self.installs.borrow_mut().push((
             name.to_string(),
             Self::entry_point_names(&entry_points_caller)
