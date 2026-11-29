@@ -21,6 +21,9 @@ odra-schema = { workspace = true }
 odra-casper-wasm-env = { workspace = true }
 
 [dev-dependencies]
+# tests/facade.rs: `named_keys::base64_encoded_key_value_storage!` expands to `base64::...`, a
+# crate the user has to depend on (odra does not re-export it).
+base64 = { workspace = true }
 trybuild = { workspace = true }
 
 [lints.rust]
