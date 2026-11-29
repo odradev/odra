@@ -1790,6 +1790,21 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_transfer_succeeds_and_moves_nothing() {
+        let instance = OdraVm::new();
+        let (from, to) = (instance.get_account(0), instance.get_account(1));
+        let before = (instance.balance_of(&from), instance.balance_of(&to));
+        assert_eq!(
+            instance.checked_transfer_tokens(&from, &to, &U512::zero()),
+            Ok(())
+        );
+        assert_eq!(
+            (instance.balance_of(&from), instance.balance_of(&to)),
+            before
+        );
+    }
+
+    #[test]
     fn the_host_reads_accounts_and_their_keys() {
         let vm = OdraVm::new();
         let host = OdraVmHost::new(vm.clone());

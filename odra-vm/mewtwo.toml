@@ -1270,3 +1270,143 @@ name = "b6_host_public_key_of_first"
 file = "src/odra_vm_host.rs"
 pattern = "self.vm.public_key(address)"
 change = "self.vm.public_key(&self.vm.get_account(0))"
+
+[[mutations]]
+name = "b7_balance_increase_keeps_value"
+file = "src/vm/balance.rs"
+pattern = """
+            .context("Addition overflow")?;
+
+        self.prev_value = self.value;
+        self.value = result;"""
+change = """
+            .context("Addition overflow")?;
+
+        self.prev_value = self.value;"""
+
+[[mutations]]
+name = "b7_storage_transfer_debits_recipient"
+file = "src/vm/storage.rs"
+pattern = 'let from_balance = self.balances.get_mut(from).context("Unknown address")?;'
+change = 'let from_balance = self.balances.get_mut(to).context("Unknown address")?;'
+
+[[mutations]]
+name = "b7_storage_get_dict_other_address"
+file = "src/vm/storage.rs"
+pattern = """
+    ) -> Result<Option<Bytes>, Error> {
+        let dict = Self::hashed_key(address, collection);"""
+change = """
+    ) -> Result<Option<Bytes>, Error> {
+        let dict = Self::hashed_key(&Address::Account(Default::default()), collection);"""
+
+[[mutations]]
+name = "b7_vm_new_contract_same_address"
+file = "src/vm/odra_vm.rs"
+pattern = "let address = self.state.borrow_mut().next_contract_address();"
+change = "let address = super::utils::contract_address_from_u32(1);"
+
+[[mutations]]
+name = "b7_vm_upgrade_child_wrong_name"
+file = "src/vm/odra_vm.rs"
+pattern = "            .get_dict_value(FACTORY_CHILDREN_DICT, name.as_bytes())"
+change = '            .get_dict_value(FACTORY_CHILDREN_DICT, b"")'
+
+[[mutations]]
+name = "b7_vm_transfer_from_caller"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        let from = &self.self_address();
+
+        let mut transfer_error = None;"""
+change = """
+        let from = &self.caller();
+
+        let mut transfer_error = None;"""
+
+[[mutations]]
+name = "b7_vm_checked_transfer_zero_fails"
+file = "src/vm/odra_vm.rs"
+pattern = """
+        if amount.is_zero() {
+            return Ok(());
+        }"""
+change = """
+        if amount.is_zero() {
+            return Err(OdraError::VmError(VmError::BalanceExceeded));
+        }"""
+
+[[mutations]]
+name = "b7_vm_named_key_reads_var"
+file = "src/vm/odra_vm.rs"
+pattern = """
+    pub fn get_named_key(&self, name: &str) -> Option<Bytes> {
+        let key = Self::key_of_named_key(name);
+        self.get_var(key.as_bytes())"""
+change = """
+    pub fn get_named_key(&self, name: &str) -> Option<Bytes> {
+        self.get_var(name.as_bytes())"""
+
+[[mutations]]
+name = "b7_state_undelegate_unlock_short"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+    pub fn unbonding_period(&self) -> u64 {
+        self.auction_delay() * 7"""
+change = """
+    pub fn unbonding_period(&self) -> u64 {
+        self.auction_delay() * 6"""
+
+[[mutations]]
+name = "b7_state_auction_reward_to_delegator_only_first"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+                    if validator_info.staked_amount.is_zero() {
+                        return;
+                    }"""
+change = """
+                    if !validator_info.staked_amount.is_zero() {
+                        return;
+                    }"""
+
+[[mutations]]
+name = "b7_state_accounts_balance_zero"
+file = "src/vm/odra_vm_state.rs"
+pattern = "balances.insert(address, DEFAULT_BALANCE.into());"
+change = "balances.insert(address, 0u64.into());"
+
+[[mutations]]
+name = "b7_state_validator_stake_min"
+file = "src/vm/odra_vm_state.rs"
+pattern = """
+                    ValidatorInfo::new(
+                        U512::from(DEFAULT_BID_AMOUNT),"""
+change = """
+                    ValidatorInfo::new(
+                        U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT),"""
+
+[[mutations]]
+name = "b7_env_get_value_named"
+file = "src/odra_vm_contract_env.rs"
+pattern = "self.vm.get_var(key)"
+change = "self.vm.get_named_key(&String::from_utf8_lossy(key))"
+
+[[mutations]]
+name = "b7_env_self_address_caller"
+file = "src/odra_vm_contract_env.rs"
+pattern = """
+    fn self_address(&self) -> Address {
+        self.vm.self_address()"""
+change = """
+    fn self_address(&self) -> Address {
+        self.vm.caller()"""
+
+[[mutations]]
+name = "b7_host_block_time_zero"
+file = "src/odra_vm_host.rs"
+pattern = """
+    fn block_time(&self) -> u64 {
+        self.vm.get_block_time()"""
+change = """
+    fn block_time(&self) -> u64 {
+        0"""

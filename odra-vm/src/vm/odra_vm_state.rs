@@ -751,7 +751,10 @@ mod tests {
         validator_accounts.sort();
         assert_eq!(validator_accounts, state.accounts[15..].to_vec());
         for (key, account) in &state.validator_account {
-            assert!(state.validators.contains_key(key));
+            assert_eq!(
+                state.validators[key].staked_amount,
+                U512::from(DEFAULT_BID_AMOUNT)
+            );
             assert_eq!(&state.public_key(account), key);
         }
     }
