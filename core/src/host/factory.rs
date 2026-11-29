@@ -71,3 +71,137 @@ pub fn batch_upgrade_child_contract<E: ToBytes + EventInstance>(
 fn execution_env(env: &ContractEnv) -> ExecutionEnv {
     ExecutionEnv::new(Rc::new(env.clone()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry_point_callback::EntryPointsCaller;
+    use crate::test_context::{bytes_of, contract, with_context, MemoryContext};
+    use casper_types::URef;
+
+    #[derive(Debug, PartialEq, casper_event_standard::Event)]
+    struct ChildChanged {
+        name: String,
+        address: Address
+    }
+
+    fn changed(name: String, address: Address) -> ChildChanged {
+        ChildChanged { name, address }
+    }
+
+    fn child() -> EntryPointsCaller {
+        EntryPointsCaller::new(vec![], |_, _| Ok(Bytes::new()))
+    }
+
+    fn args(name: &str, x: u32) -> RuntimeArgs {
+        let mut args = RuntimeArgs::new();
+        args.insert(CONTRACT_NAME_ARG, String::from(name)).unwrap();
+        args.insert("x", x).unwrap();
+        args
+    }
+
+    /// A factory called with `contract_name` set to `name`, whose child `a` lives at contract 5.
+    fn factory(
+        named_args: BTreeMap<String, Bytes>
+    ) -> (Rc<ContractEnv>, Rc<RefCell<MemoryContext>>) {
+        with_context(MemoryContext {
+            named_args,
+            child_addresses: BTreeMap::from([(String::from("a"), contract(5))]),
+            ..Default::default()
+        })
+    }
+
+    fn named_name(name: &str) -> BTreeMap<String, Bytes> {
+        BTreeMap::from([(
+            String::from("contract_name"),
+            Bytes::from(String::from(name).to_bytes().unwrap())
+        )])
+    }
+
+    #[test]
+    fn new_contract_deploys_the_named_child_and_emits_the_event() {
+        let (env, ctx) = factory(named_name("a"));
+        let call_def = CallDef::new("new_contract", true, args("a", 1));
+
+        let bytes = new_contract(&env, &call_def, child, changed).unwrap();
+
+        let (address, _): (Address, URef) =
+            casper_types::bytesrepr::deserialize_from_slice(bytes).unwrap();
+        assert_eq!(address, contract(5));
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.children.borrow().clone(),
+            vec![(String::from("a"), args("a", 1))]
+        );
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&changed(String::from("a"), contract(5)))]
+        );
+    }
+
+    #[test]
+    fn upgrade_child_contract_upgrades_the_named_child_and_emits_the_event() {
+        let (env, ctx) = factory(named_name("a"));
+        let call_def = CallDef::new("upgrade_child_contract", true, args("a", 2));
+
+        let bytes = upgrade_child_contract(&env, &call_def, child, changed).unwrap();
+
+        assert_eq!(bytes, utils::serialize(&()));
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.upgraded.borrow().clone(),
+            vec![(String::from("a"), args("a", 2))]
+        );
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&changed(String::from("a"), contract(5)))]
+        );
+    }
+
+    #[test]
+    fn upgrading_an_unknown_child_fails() {
+        let (env, ctx) = factory(named_name("b"));
+        let call_def = CallDef::new("upgrade_child_contract", true, args("b", 2));
+
+        let result = upgrade_child_contract(&env, &call_def, child, changed);
+
+        assert_eq!(
+            result,
+            Err(OdraError::VmError(VmError::InvalidContractAddress))
+        );
+        assert!(ctx.borrow().events.borrow().is_empty());
+    }
+
+    #[test]
+    fn batch_upgrade_upgrades_every_child_with_its_args_and_emits_for_the_known_ones() {
+        let batch: BTreeMap<String, Bytes> = BTreeMap::from([
+            (
+                String::from("a"),
+                Bytes::from(args("a", 3).to_bytes().unwrap())
+            ),
+            (
+                String::from("b"),
+                Bytes::from(args("b", 4).to_bytes().unwrap())
+            )
+        ]);
+        let named =
+            BTreeMap::from([(String::from("args"), Bytes::from(batch.to_bytes().unwrap()))]);
+        let (env, ctx) = factory(named);
+        let call_def = CallDef::new("batch_upgrade_child_contract", true, RuntimeArgs::new());
+
+        batch_upgrade_child_contract(&env, &call_def, child, changed).unwrap();
+
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.upgraded.borrow().clone(),
+            vec![
+                (String::from("a"), args("a", 3)),
+                (String::from("b"), args("b", 4)),
+            ]
+        );
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&changed(String::from("a"), contract(5)))]
+        );
+    }
+}

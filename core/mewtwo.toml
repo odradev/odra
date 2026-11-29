@@ -1216,3 +1216,135 @@ name = "gas_whole_cspr_without_zero"
 file = "src/gas_report.rs"
 pattern = 'cspr_bottom_str = "0";'
 change = 'cspr_bottom_str = "";'
+
+[[mutations]]
+name = "fac_new_contract_no_event"
+file = "src/host/factory.rs"
+pattern = """
+    env.emit_event(event(name, address));
+    utils::try_serialize(&(address, access))"""
+change = """
+    let _ = (name, event);
+    utils::try_serialize(&(address, access))"""
+
+[[mutations]]
+name = "fac_new_contract_returns_unit"
+file = "src/host/factory.rs"
+pattern = "utils::try_serialize(&(address, access))"
+change = "{ let _ = (address, access); utils::try_serialize(&()) }"
+
+[[mutations]]
+name = "fac_upgrade_no_event"
+file = "src/host/factory.rs"
+pattern = """
+        .ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;
+    env.emit_event(event(name, address));"""
+change = """
+        .ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;
+    let _ = (name, address, event);"""
+
+[[mutations]]
+name = "fac_upgrade_unknown_child_other_error"
+file = "src/host/factory.rs"
+pattern = ".ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;"
+change = ".ok_or(OdraError::VmError(VmError::InvalidContext))?;"
+
+[[mutations]]
+name = "fac_batch_no_event"
+file = "src/host/factory.rs"
+pattern = """
+        if let Some(address) = env.upgrade_child_contract(&name, upgrade_args, child)? {
+            env.emit_event(event(name, address));"""
+change = """
+        if let Some(address) = env.upgrade_child_contract(&name, upgrade_args, child)? {
+            let _ = (name, address, event);"""
+
+[[mutations]]
+name = "fac_batch_drops_args"
+file = "src/host/factory.rs"
+pattern = "env.upgrade_child_contract(&name, upgrade_args, child)?"
+change = "env.upgrade_child_contract(&name, { let _ = upgrade_args; RuntimeArgs::new() }, child)?"
+
+[[mutations]]
+name = "fac_name_arg_renamed"
+file = "src/host/factory.rs"
+pattern = 'const CONTRACT_NAME_ARG: &str = "contract_name";'
+change = 'const CONTRACT_NAME_ARG: &str = "name";'
+
+[[mutations]]
+name = "env_named_arg_optional_as_required"
+file = "src/contract_env.rs"
+pattern = "if T::is_required() {"
+change = "if !T::is_required() {"
+
+[[mutations]]
+name = "env_random_short_returns_whole_seed"
+file = "src/contract_env.rs"
+pattern = "return seed_bytes[..size].to_vec();"
+change = "return seed_bytes.to_vec();"
+
+[[mutations]]
+name = "env_random_long_zero_padded"
+file = "src/contract_env.rs"
+pattern = "rng.fill_bytes(&mut extra);"
+change = ""
+
+[[mutations]]
+name = "env_random_number_not_reduced"
+file = "src/contract_env.rs"
+pattern = "return candidate % high;"
+change = "return candidate;"
+
+[[mutations]]
+name = "env_emit_event_as_native"
+file = "src/contract_env.rs"
+pattern = "backend.emit_event(&bytes.into())"
+change = "backend.emit_native_event(&bytes.into())"
+
+[[mutations]]
+name = "env_emit_native_as_event"
+file = "src/contract_env.rs"
+pattern = "backend.emit_native_event(&bytes.into())"
+change = "backend.emit_event(&bytes.into())"
+
+[[mutations]]
+name = "env_bad_signature_other_error"
+file = "src/contract_env.rs"
+pattern = ".unwrap_or_else(|_| self.revert(ExecutionError::CouldNotDeserializeSignature));"
+change = ".unwrap_or_else(|_| self.revert(ExecutionError::UnwrapError));"
+
+[[mutations]]
+name = "env_child_overwrites_last_slot"
+file = "src/contract_env.rs"
+pattern = "let Some(slot) = new_path.get_mut(self.path_len as usize) else {"
+change = "let Some(slot) = new_path.get_mut((self.path_len as usize).min(MAX_PATH_LEN - 1)) else {"
+
+[[mutations]]
+name = "exec_handle_attached_value_clears"
+file = "src/contract_env.rs"
+pattern = "self.env.backend.borrow().handle_attached_value();"
+change = "self.env.backend.borrow().clear_attached_value();"
+
+[[mutations]]
+name = "exec_clear_attached_value_handles"
+file = "src/contract_env.rs"
+pattern = "self.env.backend.borrow().clear_attached_value();"
+change = "self.env.backend.borrow().handle_attached_value();"
+
+[[mutations]]
+name = "uint_exceeds_at_max"
+file = "src/uints.rs"
+pattern = "value > max_u256"
+change = "value >= max_u256"
+
+[[mutations]]
+name = "uint_to_u256_high_words"
+file = "src/uints.rs"
+pattern = "words.copy_from_slice(&src[0..4]);"
+change = "words.copy_from_slice(&src[4..8]);"
+
+[[mutations]]
+name = "uint_to_u512_big_endian"
+file = "src/uints.rs"
+pattern = "U512::from_little_endian(&bytes)"
+change = "U512::from_big_endian(&bytes)"

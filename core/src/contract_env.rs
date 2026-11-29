@@ -812,4 +812,106 @@ mod tests {
         exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::U32))]));
         exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::Bool))]));
     }
+
+    use crate::args::Maybe;
+    use crate::test_context::{bytes_of, Minted};
+
+    #[test]
+    fn get_named_arg_reads_a_required_and_an_optional_arg() {
+        let (env, _) = with_context(MemoryContext {
+            named_args: BTreeMap::from([(
+                String::from("x"),
+                Bytes::from(5u32.to_bytes().unwrap())
+            )]),
+            ..Default::default()
+        });
+        let exec = ExecutionEnv::new(env);
+
+        assert_eq!(exec.get_named_arg::<u32>("x"), 5);
+        assert!(exec.get_named_arg::<Maybe<u32>>("y").is_none());
+        assert_eq!(exec.get_named_arg::<Maybe<u32>>("x").unwrap_or(0), 5);
+    }
+
+    #[test]
+    fn pseudorandom_bytes_start_with_the_seed() {
+        let seed = [7u8; 32];
+        let (env, _) = with_context(MemoryContext {
+            random_seed: seed,
+            ..Default::default()
+        });
+
+        assert_eq!(env.pseudorandom_bytes(16), seed[..16].to_vec());
+        let long = env.pseudorandom_bytes(64);
+        assert_eq!(long.len(), 64);
+        assert_eq!(long[..32], seed);
+        assert!(long[32..].iter().any(|b| *b != 0));
+    }
+
+    #[test]
+    fn pseudorandom_number_is_below_the_bound() {
+        for n in 0..32u8 {
+            let (env, _) = with_context(MemoryContext {
+                random_seed: [n; 32],
+                ..Default::default()
+            });
+            assert!(env.pseudorandom_number(U512::from(10)) < U512::from(10));
+            // For a power of two the accepted candidates go up to twice the bound.
+            assert!(env.pseudorandom_number(U512::from(8)) < U512::from(8));
+        }
+    }
+
+    #[test]
+    fn events_and_native_events_go_to_their_own_channel() {
+        let (env, ctx) = with_context(MemoryContext::default());
+
+        env.emit_event(Minted { amount: 1 });
+        env.emit_native_event(Minted { amount: 2 });
+
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&Minted { amount: 1 })]
+        );
+        assert_eq!(
+            ctx.native_events.borrow().clone(),
+            vec![bytes_of(&Minted { amount: 2 })]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "CouldNotDeserializeSignature")]
+    fn verify_signature_reverts_on_bytes_that_are_not_a_signature() {
+        let (env, _) = with_context(MemoryContext::default());
+        let key = PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap());
+        env.verify_signature(&Bytes::from(vec![1]), &Bytes::from(vec![9, 9]), &key);
+    }
+
+    #[test]
+    fn a_path_holds_eight_levels() {
+        let env = make_env();
+        let deep = (0..MAX_PATH_LEN as u8).fold(env, |env, i| env.child(i));
+        assert_eq!(deep.path_len as usize, MAX_PATH_LEN);
+    }
+
+    #[test]
+    #[should_panic(expected = "PathIndexOutOfBounds")]
+    fn a_ninth_level_reverts() {
+        let (env, _) = with_context(MemoryContext::default());
+        let deep = (0..MAX_PATH_LEN as u8).fold((*env).clone(), |env, i| env.child(i));
+        deep.child(1);
+    }
+
+    #[test]
+    fn the_attached_value_is_handled_and_cleared_by_the_backend() {
+        let (env, ctx) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.handle_attached_value();
+        exec.clear_attached_value();
+
+        assert_eq!(
+            *ctx.borrow().attached_value_calls.borrow(),
+            vec!["handle", "clear"]
+        );
+    }
 }

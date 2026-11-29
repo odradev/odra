@@ -4,7 +4,9 @@
 //! [FakeHost], a host backend that records what a [HostEnv](crate::host::HostEnv) asks of it.
 use crate::call_def::CallDef;
 use crate::casper_types::bytesrepr::Bytes;
-use crate::casper_types::{CLValue, Digest, PublicKey, RuntimeArgs, Signature, U512};
+use crate::casper_types::{
+    AccessRights, CLValue, Digest, PublicKey, RuntimeArgs, Signature, URef, U512
+};
 use crate::consts::RANDOM_BYTES_COUNT;
 use crate::entry_point_callback::EntryPointsCaller;
 use crate::prelude::*;
@@ -29,7 +31,19 @@ pub(crate) struct MemoryContext {
     /// The block time in milliseconds.
     pub block_time: u64,
     /// What `pseudorandom_bytes` returns.
-    pub random_seed: [u8; RANDOM_BYTES_COUNT]
+    pub random_seed: [u8; RANDOM_BYTES_COUNT],
+    /// The named args of the call.
+    pub named_args: BTreeMap<String, Bytes>,
+    /// Emitted native events, in order.
+    pub native_events: RefCell<Vec<Bytes>>,
+    /// The children deployed, with their init args.
+    pub children: RefCell<Vec<(String, RuntimeArgs)>>,
+    /// The children upgraded, with their upgrade args.
+    pub upgraded: RefCell<Vec<(String, RuntimeArgs)>>,
+    /// The address of each child by name; a child not in here is unknown to an upgrade.
+    pub child_addresses: BTreeMap<String, Address>,
+    /// `handle_attached_value` and `clear_attached_value` calls, in order.
+    pub attached_value_calls: RefCell<Vec<&'static str>>
 }
 
 /// A fresh [ContractEnv] on an empty [MemoryContext], and the context to inspect it.
@@ -125,8 +139,8 @@ impl ContractContext for MemoryContext {
         self.events.borrow_mut().push(event.clone());
     }
 
-    fn emit_native_event(&self, _event: &Bytes) {
-        unimplemented!()
+    fn emit_native_event(&self, event: &Bytes) {
+        self.native_events.borrow_mut().push(event.clone());
     }
 
     fn transfer_tokens(&self, _to: &Address, _amount: &U512) {
@@ -137,20 +151,21 @@ impl ContractContext for MemoryContext {
         panic!("{error:?}")
     }
 
-    fn get_named_arg_bytes(&self, _name: &str) -> OdraResult<Bytes> {
-        unimplemented!()
+    fn get_named_arg_bytes(&self, name: &str) -> OdraResult<Bytes> {
+        self.get_opt_named_arg_bytes(name)
+            .ok_or(ExecutionError::MissingArg.into())
     }
 
-    fn get_opt_named_arg_bytes(&self, _name: &str) -> Option<Bytes> {
-        unimplemented!()
+    fn get_opt_named_arg_bytes(&self, name: &str) -> Option<Bytes> {
+        self.named_args.get(name).cloned()
     }
 
     fn handle_attached_value(&self) {
-        unimplemented!()
+        self.attached_value_calls.borrow_mut().push("handle");
     }
 
     fn clear_attached_value(&self) {
-        unimplemented!()
+        self.attached_value_calls.borrow_mut().push("clear");
     }
 
     fn hash(&self, bytes: &[u8]) -> [u8; 32] {
@@ -184,6 +199,35 @@ impl ContractContext for MemoryContext {
         _public_key: &PublicKey
     ) -> bool {
         unimplemented!()
+    }
+
+    fn new_child_contract(
+        &self,
+        name: &str,
+        init_args: RuntimeArgs,
+        _entry_points_caller: crate::entry_point_callback::EntryPointsCallerFn
+    ) -> OdraResult<(Address, URef)> {
+        self.children
+            .borrow_mut()
+            .push((name.to_string(), init_args));
+        let address = self
+            .child_addresses
+            .get(name)
+            .copied()
+            .unwrap_or(contract(9));
+        Ok((address, URef::new([1; 32], AccessRights::READ)))
+    }
+
+    fn upgrade_child_contract(
+        &self,
+        name: &str,
+        upgrade_args: RuntimeArgs,
+        _entry_points_caller: crate::entry_point_callback::EntryPointsCallerFn
+    ) -> OdraResult<Option<Address>> {
+        self.upgraded
+            .borrow_mut()
+            .push((name.to_string(), upgrade_args));
+        Ok(self.child_addresses.get(name).copied())
     }
 }
 
