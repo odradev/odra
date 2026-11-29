@@ -1,0 +1,12 @@
+# Mutation testing of odra-casper-test-vm with mewtwo (cargo mewtwo skill).
+# Tier 1 is the crate's own tests (no wasm needed); tier 2 runs the examples suite on
+# CasperVM, only on a mutant that tier 1 lets through. Tier 2 needs the examples' wasm
+# files: run `cd examples && cargo odra build` once first. test-vm is host-side only, so a
+# mutant never rebuilds the wasm.
+[mewtwo]
+build-command = "cargo build -p odra-casper-test-vm"
+test-all-command = [
+    "cargo test -p odra-casper-test-vm --lib",
+    "cd ../../examples && ODRA_BACKEND=casper cargo test --lib",
+]
+test-one-command = "cargo test -p odra-casper-test-vm --lib -- --exact TEST_NAME"

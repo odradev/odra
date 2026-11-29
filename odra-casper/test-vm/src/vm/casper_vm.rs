@@ -1042,3 +1042,7 @@ fn parse_error(err: engine_state::Error) -> OdraError {
         OdraError::VmError(VmError::Other(format!("Casper EngineStateError: {}", err)))
     }
 }
+
+#[cfg(test)]
+#[path = "casper_vm_tests.rs"]
+mod tests;

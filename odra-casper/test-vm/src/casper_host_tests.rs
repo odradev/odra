@@ -1,0 +1,349 @@
+//! Tests of [CasperHost] that need no contract wasm: the offchain functions run on the host
+//! against a contract registered with a hand-written entry points caller, and the host's
+//! error handling around the VM.
+use super::*;
+use odra_core::casper_types::bytesrepr::FromBytes;
+use odra_core::casper_types::contracts::ContractPackageHash;
+use odra_core::casper_types::crypto;
+use odra_core::casper_types::Digest;
+use odra_core::entry_point_callback::EntryPoint;
+use odra_core::ExecutionEnv;
+
+const FAKE: Address = Address::Contract(ContractPackageHash::new([7; 32]));
+const OTHER: Address = Address::Contract(ContractPackageHash::new([8; 32]));
+
+fn host() -> Rc<CasperHost> {
+    CasperHost::new(CasperVm::new())
+}
+
+fn entry_points() -> Vec<EntryPoint> {
+    let mut entry_points: Vec<EntryPoint> = [
+        "whoami",
+        "args",
+        "fail",
+        "fail_twice",
+        "boom",
+        "returns_err",
+        "nested",
+        "write",
+        "nested_fail",
+        "nested_mut"
+    ]
+    .iter()
+    .map(|name| EntryPoint::new_offchain(name.to_string(), vec![]))
+    .collect();
+    entry_points.push(EntryPoint::new("getter".to_string(), vec![]));
+    entry_points.push(EntryPoint::new("onchain".to_string(), vec![]));
+    entry_points
+}
+
+fn dispatch(env: ContractEnv, call_def: CallDef) -> OdraResult<Bytes> {
+    let bytes = |value: Vec<u8>| Ok(Bytes::from(value));
+    match call_def.entry_point() {
+        "whoami" | "getter" => bytes(
+            (
+                env.caller(),
+                env.self_address(),
+                env.call_stack(),
+                env.get_block_time(),
+                env.attached_value()
+            )
+                .to_bytes()
+                .unwrap()
+        ),
+        "args" => {
+            let exec = ExecutionEnv::new(Rc::new(env));
+            let x: u32 = exec.get_named_arg("x");
+            let y: String = exec.get_named_arg("y");
+            bytes((x, y).to_bytes().unwrap())
+        }
+        "fail" => env.revert(ExecutionError::NonPayable),
+        "boom" => panic!("a plain panic"),
+        "returns_err" => Err(OdraError::user(42, "returned")),
+        "nested" => {
+            let inner: WhoAmI =
+                env.call_contract(OTHER, CallDef::new("getter", false, RuntimeArgs::new()));
+            bytes(inner.to_bytes().unwrap())
+        }
+        "nested_fail" => {
+            let _: Bytes = env.call_contract(
+                OTHER,
+                CallDef::new("returns_err", false, RuntimeArgs::new())
+            );
+            unreachable!()
+        }
+        "nested_mut" => {
+            let _: Bytes =
+                env.call_contract(OTHER, CallDef::new("onchain", true, RuntimeArgs::new()));
+            unreachable!()
+        }
+        "write" => {
+            env.set_value(b"key", 1u32);
+            unreachable!()
+        }
+        "hash" => bytes(env.hash(b"odra").to_vec()),
+        other => panic!("unexpected entry point {other}")
+    }
+}
+
+fn register(host: &CasperHost, address: Address, name: &str) {
+    host.register_contract(
+        address,
+        name.to_string(),
+        EntryPointsCaller::new(entry_points(), dispatch)
+    );
+}
+
+fn call(
+    host: &CasperHost,
+    address: Address,
+    entry_point: &str,
+    args: RuntimeArgs
+) -> OdraResult<Bytes> {
+    host.call_contract(&address, CallDef::new(entry_point, false, args), false)
+}
+
+type WhoAmI = (Address, Address, Vec<Address>, u64, U512);
+
+fn whoami(bytes: &[u8]) -> WhoAmI {
+    let (value, rest) = WhoAmI::from_bytes(bytes).unwrap();
+    assert!(rest.is_empty());
+    value
+}
+
+#[test]
+fn an_offchain_function_runs_on_the_host_with_the_caller_on_the_stack() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    let caller = host.get_account(3);
+    host.set_caller(caller);
+    host.advance_block_time(1234);
+
+    let result = call(&host, FAKE, "whoami", RuntimeArgs::new()).unwrap();
+
+    let (seen_caller, self_address, stack, time, attached) = whoami(&result);
+    assert_eq!(seen_caller, caller);
+    assert_eq!(self_address, FAKE);
+    assert_eq!(stack, vec![caller, FAKE]);
+    assert_eq!(time, 1234);
+    assert_eq!(attached, U512::zero());
+    // The stack is emptied after the call.
+    assert!(host.callstack.borrow().addresses().is_empty());
+}
+
+#[test]
+fn an_offchain_function_reads_its_arguments() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+
+    let args = runtime_args! { "x" => 5u32, "y" => "six".to_string() };
+    let result = call(&host, FAKE, "args", args).unwrap();
+    assert_eq!(
+        <(u32, String)>::from_bytes(&result).unwrap().0,
+        (5, "six".to_string())
+    );
+
+    assert_eq!(
+        call(
+            &host,
+            FAKE,
+            "args",
+            runtime_args! { "y" => "six".to_string() }
+        ),
+        Err(OdraError::ExecutionError(ExecutionError::MissingArg))
+    );
+}
+
+#[test]
+fn a_revert_in_an_offchain_function_returns_its_error() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    assert_eq!(
+        call(&host, FAKE, "fail", RuntimeArgs::new()),
+        Err(OdraError::ExecutionError(ExecutionError::NonPayable))
+    );
+    assert!(host.callstack.borrow().addresses().is_empty());
+    // The error of one call does not leak into the next one.
+    assert_eq!(
+        call(&host, FAKE, "boom", RuntimeArgs::new()),
+        Err(OdraError::VmError(VmError::Panic))
+    );
+    assert!(host.callstack.borrow().addresses().is_empty());
+    assert!(call(&host, FAKE, "whoami", RuntimeArgs::new()).is_ok());
+}
+
+#[test]
+fn an_error_returned_by_an_offchain_function_is_passed_on() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    assert_eq!(
+        call(&host, FAKE, "returns_err", RuntimeArgs::new()),
+        Err(OdraError::user(42, "returned"))
+    );
+}
+
+#[test]
+fn an_offchain_function_cannot_write() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    assert_eq!(
+        call(&host, FAKE, "write", RuntimeArgs::new()),
+        Err(OdraError::VmError(VmError::Panic))
+    );
+}
+
+#[test]
+fn a_nested_getter_runs_on_the_host_with_the_outer_contract_as_caller() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    register(&host, OTHER, "Other");
+    let caller = host.get_account(0);
+
+    let result = call(&host, FAKE, "nested", RuntimeArgs::new()).unwrap();
+
+    let (seen_caller, self_address, stack, _, _) = whoami(&result);
+    assert_eq!(seen_caller, FAKE);
+    assert_eq!(self_address, OTHER);
+    assert_eq!(stack, vec![caller, FAKE, OTHER]);
+}
+
+#[test]
+fn a_nested_error_reverts_the_outer_call() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    register(&host, OTHER, "Other");
+    assert_eq!(
+        call(&host, FAKE, "nested_fail", RuntimeArgs::new()),
+        Err(OdraError::user(42, "returned"))
+    );
+    assert_eq!(
+        call(&host, FAKE, "nested_mut", RuntimeArgs::new()),
+        Err(OdraError::VmError(VmError::Panic))
+    );
+}
+
+#[test]
+fn the_offchain_env_hashes_with_blake2b_and_verifies_signatures() {
+    let host = host();
+    let env = host.contract_env();
+    assert_eq!(env.hash(b"odra"), Digest::hash(b"odra").value());
+
+    let (alice, bob) = (host.get_account(0), host.get_account(1));
+    let message = Bytes::from(b"odra".to_vec());
+    let signature = host.sign_message(&message, &alice);
+    assert!(env.verify_signature(&message, &signature, &host.public_key(&alice)));
+    assert!(!env.verify_signature(&message, &signature, &host.public_key(&bob)));
+}
+
+#[test]
+fn an_onchain_entry_point_of_a_registered_contract_goes_to_the_vm() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    // There is no such contract in the VM, so the call fails there instead of running here.
+    let result = call(&host, FAKE, "onchain", RuntimeArgs::new());
+    assert!(result.is_err());
+    assert_ne!(result, Err(OdraError::VmError(VmError::Panic)));
+    assert!(host.vm.borrow().error().is_some());
+}
+
+#[test]
+fn an_unregistered_contract_goes_to_the_vm() {
+    let host = host();
+    let result = call(&host, FAKE, "whoami", RuntimeArgs::new());
+    assert!(result.is_err());
+    assert_ne!(result, Err(OdraError::VmError(VmError::Panic)));
+}
+
+#[test]
+fn events_of_an_account_are_refused() {
+    let host = host();
+    let account = host.get_account(0);
+    assert_eq!(
+        host.get_event(&account, 0),
+        Err(EventError::TriedToQueryEventForNonContract)
+    );
+    assert_eq!(
+        host.get_native_event(&account, 0),
+        Err(EventError::TriedToQueryEventForNonContract)
+    );
+    assert_eq!(
+        host.get_events_count(&account),
+        Err(EventError::TriedToQueryEventForNonContract)
+    );
+}
+
+#[test]
+fn a_deploy_with_a_missing_wasm_fails_without_registering() {
+    let host = host();
+    let args = runtime_args! { PACKAGE_HASH_KEY_NAME_ARG => "missing".to_string() };
+    let result = host.new_contract(
+        "NoSuchContract",
+        args.clone(),
+        EntryPointsCaller::new(entry_points(), dispatch)
+    );
+    assert_eq!(result, Err(OdraError::VmError(VmError::Panic)));
+    assert!(host.contract_register.borrow().is_empty());
+
+    let result = host.upgrade_contract(
+        "NoSuchContract",
+        FAKE,
+        args,
+        EntryPointsCaller::new(entry_points(), dispatch)
+    );
+    assert_eq!(result, Err(OdraError::VmError(VmError::Panic)));
+    assert!(host.contract_register.borrow().is_empty());
+}
+
+#[test]
+fn the_host_passes_through_to_the_vm() {
+    let host = host();
+    let (alice, bob) = (host.get_account(0), host.get_account(1));
+    assert_eq!(host.caller(), alice);
+    host.set_caller(bob);
+    assert_eq!(host.caller(), bob);
+    assert_eq!(host.vm.borrow().get_caller(), bob);
+    assert_eq!(host.get_validator(2), host.vm.borrow().get_validator(2));
+
+    host.advance_block_time(10);
+    assert_eq!(host.block_time(), 10);
+    assert_eq!(host.auction_delay(), host.vm.borrow_mut().auction_delay());
+    assert_eq!(
+        host.unbonding_delay(),
+        host.vm.borrow_mut().unbonding_delay()
+    );
+    assert_ne!(host.auction_delay(), host.unbonding_delay());
+    host.advance_with_auctions(host.auction_delay() + 1);
+    assert_eq!(host.block_time(), 10 + host.auction_delay() + 1);
+
+    let amount = U512::from(1_000_000_000u64);
+    host.transfer(alice, amount).unwrap();
+    assert_eq!(
+        host.balance_of(&alice),
+        U512::from(DEFAULT_BALANCE) + amount
+    );
+    assert_eq!(host.balance_of(&bob), U512::from(DEFAULT_BALANCE) - amount);
+
+    host.take_snapshot();
+    host.transfer(alice, amount).unwrap();
+    host.restore_snapshot();
+    assert_eq!(
+        host.balance_of(&alice),
+        U512::from(DEFAULT_BALANCE) + amount
+    );
+
+    let message = Bytes::from(b"odra".to_vec());
+    assert_eq!(
+        host.sign_message(&message, &bob),
+        host.vm.borrow().sign_message(&message, &bob)
+    );
+    assert_eq!(host.public_key(&bob), host.vm.borrow().public_key(&bob));
+    assert!(host.gas_report().iter().next().is_none());
+
+    let validator = host.get_validator(0);
+    assert_eq!(host.delegated_amount(alice, validator), U512::zero());
+    host.remove_validator(0);
+    assert_eq!(
+        host.vm.borrow().removed_validators_for_test(),
+        &[host.get_validator(0)]
+    );
+}
