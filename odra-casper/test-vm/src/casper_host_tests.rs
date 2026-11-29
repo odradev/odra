@@ -27,7 +27,10 @@ fn entry_points() -> Vec<EntryPoint> {
         "nested",
         "write",
         "nested_fail",
-        "nested_mut"
+        "nested_mut",
+        "nested_paid",
+        "nested_then_whoami",
+        "balance"
     ]
     .iter()
     .map(|name| EntryPoint::new_offchain(name.to_string(), vec![]))
@@ -73,10 +76,24 @@ fn dispatch(env: ContractEnv, call_def: CallDef) -> OdraResult<Bytes> {
             unreachable!()
         }
         "nested_mut" => {
-            let _: Bytes =
-                env.call_contract(OTHER, CallDef::new("onchain", true, RuntimeArgs::new()));
-            unreachable!()
+            // A getter, but called as mutable: refused before it is looked up.
+            let inner: WhoAmI =
+                env.call_contract(OTHER, CallDef::new("getter", true, RuntimeArgs::new()));
+            bytes(inner.to_bytes().unwrap())
         }
+        "nested_paid" => {
+            // A getter with tokens attached goes to the VM, which does not know OTHER.
+            let call_def =
+                CallDef::new("getter", false, RuntimeArgs::new()).with_amount(U512::one());
+            let inner: WhoAmI = env.call_contract(OTHER, call_def);
+            bytes(inner.to_bytes().unwrap())
+        }
+        "nested_then_whoami" => {
+            let _: WhoAmI =
+                env.call_contract(OTHER, CallDef::new("getter", false, RuntimeArgs::new()));
+            dispatch(env, CallDef::new("whoami", false, RuntimeArgs::new()))
+        }
+        "balance" => bytes(env.self_balance().to_bytes().unwrap()),
         "write" => {
             env.set_value(b"key", 1u32);
             unreachable!()
@@ -205,6 +222,47 @@ fn a_nested_getter_runs_on_the_host_with_the_outer_contract_as_caller() {
     assert_eq!(seen_caller, FAKE);
     assert_eq!(self_address, OTHER);
     assert_eq!(stack, vec![caller, FAKE, OTHER]);
+}
+
+#[test]
+fn after_a_nested_call_the_outer_frame_is_current_again() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    register(&host, OTHER, "Other");
+    let caller = host.get_account(0);
+
+    let result = call(&host, FAKE, "nested_then_whoami", RuntimeArgs::new()).unwrap();
+
+    let (seen_caller, self_address, stack, _, _) = whoami(&result);
+    assert_eq!(seen_caller, caller);
+    assert_eq!(self_address, FAKE);
+    assert_eq!(stack, vec![caller, FAKE]);
+}
+
+#[test]
+fn a_nested_call_with_tokens_goes_to_the_vm() {
+    let host = host();
+    register(&host, FAKE, "Fake");
+    register(&host, OTHER, "Other");
+    assert!(call(&host, FAKE, "nested_paid", RuntimeArgs::new()).is_err());
+}
+
+#[test]
+fn self_balance_is_the_balance_of_the_running_contract() {
+    let host = host();
+    // An account address stands in for the contract: the VM can tell its balance.
+    let (caller, contract) = (host.get_account(0), host.get_account(5));
+    register(&host, contract, "Fake");
+    host.set_caller(host.get_account(6));
+    host.transfer(contract, U512::from(1_000_000_000u64))
+        .unwrap();
+    host.set_caller(caller);
+
+    let result = call(&host, contract, "balance", RuntimeArgs::new()).unwrap();
+
+    let (balance, _) = U512::from_bytes(&result).unwrap();
+    assert_eq!(balance, host.balance_of(&contract));
+    assert_ne!(balance, host.balance_of(&caller));
 }
 
 #[test]

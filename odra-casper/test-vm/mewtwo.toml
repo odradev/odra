@@ -599,3 +599,395 @@ pattern = """
                 OdraError::VmError(VmError::NoSuchMethod(name))
             }"""
 change = ""
+
+[[mutations]]
+name = "host_remove_validator_wrong_index"
+file = "src/casper_host.rs"
+pattern = """
+    fn remove_validator(&self, index: usize) {
+        let validator = self.get_validator(index);"""
+change = """
+    fn remove_validator(&self, index: usize) {
+        let validator = self.get_validator(index + 1);"""
+
+[[mutations]]
+name = "host_get_event_account_allowed"
+file = "src/casper_host.rs"
+pattern = """
+    fn get_event(&self, contract_address: &Address, index: u32) -> Result<Bytes, EventError> {
+        if !contract_address.is_contract() {"""
+change = """
+    fn get_event(&self, contract_address: &Address, index: u32) -> Result<Bytes, EventError> {
+        if false {"""
+
+[[mutations]]
+name = "host_get_native_event_account_allowed"
+file = "src/casper_host.rs"
+pattern = """
+    ) -> Result<Bytes, EventError> {
+        if !contract_address.is_contract() {
+            return Err(EventError::TriedToQueryEventForNonContract);
+        }
+        self.vm.borrow().get_native_event(contract_address, index)"""
+change = """
+    ) -> Result<Bytes, EventError> {
+        self.vm.borrow().get_native_event(contract_address, index)"""
+
+[[mutations]]
+name = "host_offchain_never"
+file = "src/casper_host.rs"
+pattern = """
+        if self.is_offchain(address, call_def.entry_point()) {
+            return self.call_offchain(address, call_def);
+        }"""
+change = ""
+
+[[mutations]]
+name = "host_call_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn new_contract("""
+change = """
+            None => Err(OdraError::VmError(VmError::Panic))
+        }
+    }
+
+    fn new_contract("""
+
+[[mutations]]
+name = "host_new_contract_not_registered"
+file = "src/casper_host.rs"
+pattern = """
+            ));
+        }));
+
+        match opt_result {
+            Some(address) => {
+                self.register(address, name, entry_points_caller);
+                Ok(address)
+            }
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn upgrade_contract("""
+change = """
+            ));
+        }));
+
+        match opt_result {
+            Some(address) => Ok(address),
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn upgrade_contract("""
+
+[[mutations]]
+name = "host_new_contract_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn upgrade_contract("""
+change = """
+            None => Err(OdraError::VmError(VmError::Panic))
+        }
+    }
+
+    fn upgrade_contract("""
+
+[[mutations]]
+name = "host_upgrade_not_registered"
+file = "src/casper_host.rs"
+pattern = """
+            Some(address) => {
+                self.register(address, name, entry_points_caller);
+                Ok(address)
+            }
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn register_contract("""
+change = """
+            Some(address) => Ok(address),
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn register_contract("""
+skip = "not observable in this repo: an upgrade keeps the address, so the entry points of the old version stay registered, and no contract in examples or modules changes its offchain functions across an upgrade"
+
+[[mutations]]
+name = "host_upgrade_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn register_contract("""
+change = """
+            None => Err(OdraError::VmError(VmError::Panic))
+        }
+    }
+
+    fn register_contract("""
+
+[[mutations]]
+name = "host_register_contract_noop"
+file = "src/casper_host.rs"
+pattern = """
+        // The state lives in the VM; the entry points are kept for the offchain functions.
+        self.register(address, &contract_name, entry_points_caller);"""
+change = "        // The state lives in the VM; the entry points are kept for the offchain functions."
+
+[[mutations]]
+name = "host_is_offchain_any_known"
+file = "src/casper_host.rs"
+pattern = "            .is_some_and(|c| c.is_offchain(entry_point))"
+change = "            .is_some()"
+
+[[mutations]]
+name = "host_offchain_no_account_frame"
+file = "src/casper_host.rs"
+pattern = """
+            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));
+"""
+change = ""
+
+[[mutations]]
+name = "host_offchain_error_not_reset"
+file = "src/casper_host.rs"
+pattern = """
+        *self.offchain_error.borrow_mut() = None;
+        let result"""
+change = "        let result"
+skip = "redundant alone: the only writer, revert, always panics, and the Err arm takes the error out, so it is None at the start of every call; see host_offchain_error_stale"
+
+[[mutations]]
+name = "host_offchain_callstack_not_cleared"
+file = "src/casper_host.rs"
+pattern = "        *self.callstack.borrow_mut() = Callstack::default();"
+change = ""
+
+[[mutations]]
+name = "host_offchain_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            Err(_) => {
+                let error = self.offchain_error.borrow_mut().take();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }"""
+change = "            Err(_) => Err(OdraError::VmError(VmError::Panic))"
+
+[[mutations]]
+name = "host_offchain_error_peeked"
+file = "src/casper_host.rs"
+pattern = "                let error = self.offchain_error.borrow_mut().take();"
+change = "                let error = self.offchain_error.borrow().clone();"
+skip = "redundant alone: call_offchain resets the error to None before every call; see host_offchain_error_stale"
+
+[[mutations]]
+name = "off_is_offchain_name_only"
+file = "src/offchain_contract_env.rs"
+pattern = "            .any(|ep| ep.name == entry_point && ep.is_offchain)"
+change = "            .any(|ep| ep.name == entry_point)"
+
+[[mutations]]
+name = "off_is_offchain_flag_only"
+file = "src/offchain_contract_env.rs"
+pattern = "            .any(|ep| ep.name == entry_point && ep.is_offchain)"
+change = "            .any(|ep| ep.is_offchain)"
+
+[[mutations]]
+name = "off_caller_is_self"
+file = "src/offchain_contract_env.rs"
+pattern = "        *self.callstack.borrow().previous().address()"
+change = "        *self.callstack.borrow().current().address()"
+
+[[mutations]]
+name = "off_mut_call_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+        if call_def.is_mut() {
+            Self::cannot_write("call a mutable entry point of another contract")
+        }"""
+change = ""
+
+[[mutations]]
+name = "off_local_ignores_amount"
+file = "src/offchain_contract_env.rs"
+pattern = ".filter(|c| c.is_offchain(call_def.entry_point()) || call_def.amount().is_zero())"
+change = ".filter(|c| true)"
+
+[[mutations]]
+name = "off_local_offchain_only"
+file = "src/offchain_contract_env.rs"
+pattern = ".filter(|c| c.is_offchain(call_def.entry_point()) || call_def.amount().is_zero())"
+change = ".filter(|c| c.is_offchain(call_def.entry_point()))"
+
+[[mutations]]
+name = "off_nested_frame_not_pushed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+            self.callstack
+                .borrow_mut()
+                .push(CallstackElement::new_contract_call(
+                    contract_name,
+                    address,
+                    call_def.clone()
+                ));"""
+change = "            let _ = contract_name;"
+
+[[mutations]]
+name = "off_nested_frame_not_popped"
+file = "src/offchain_contract_env.rs"
+pattern = "            self.callstack.borrow_mut().pop();"
+change = ""
+
+[[mutations]]
+name = "off_nested_error_swallowed"
+file = "src/offchain_contract_env.rs"
+pattern = "            return result.unwrap_or_else(|e| self.revert(e));"
+change = "            return result.unwrap_or_default();"
+
+[[mutations]]
+name = "off_vm_call_without_proxy"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.vm.borrow_mut().call_contract(&address, call_def, true)"
+change = "        self.vm.borrow_mut().call_contract(&address, call_def, false)"
+skip = "not observable in this repo: no offchain function calls a contract unknown to the host or attaches tokens, and with no contract in the VM both forms fail the same way (tested in a_nested_call_with_tokens_goes_to_the_vm)"
+
+[[mutations]]
+name = "off_revert_error_not_stored"
+file = "src/offchain_contract_env.rs"
+pattern = "        *self.error.borrow_mut() = Some(error.clone());"
+change = ""
+
+[[mutations]]
+name = "off_named_arg_missing_is_other_error"
+file = "src/offchain_contract_env.rs"
+pattern = "            .ok_or(OdraError::ExecutionError(ExecutionError::MissingArg))"
+change = "            .ok_or(OdraError::ExecutionError(ExecutionError::KeyNotFound))"
+
+[[mutations]]
+name = "off_named_arg_full_clvalue"
+file = "src/offchain_contract_env.rs"
+pattern = "                .map(|cl_value| cl_value.inner_bytes().to_vec())"
+change = "                .map(|cl_value| cl_value.inner_bytes().iter().skip(1).copied().collect::<Vec<u8>>())"
+
+[[mutations]]
+name = "off_hash_other"
+file = "src/offchain_contract_env.rs"
+pattern = "        Digest::hash(bytes).value()"
+change = "        Digest::hash([bytes, &[0u8]].concat()).value()"
+
+[[mutations]]
+name = "off_verify_always"
+file = "src/offchain_contract_env.rs"
+pattern = "        crypto::verify(message, signature, public_key).is_ok()"
+change = "        crypto::verify(message, signature, public_key).is_ok() || true"
+
+[[mutations]]
+name = "off_self_balance_of_caller"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn self_balance(&self) -> U512 {
+        let address = self.current_address();"""
+change = """
+    fn self_balance(&self) -> U512 {
+        let address = *self.callstack.borrow().previous().address();"""
+
+[[mutations]]
+name = "off_attached_value_nonzero"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.callstack.borrow().attached_value()"
+change = "        self.callstack.borrow().attached_value() + U512::one()"
+
+[[mutations]]
+name = "off_block_time_zero"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.vm.borrow().block_time()"
+change = "        0"
+
+[[mutations]]
+name = "off_get_value_wrong_key"
+file = "src/offchain_contract_env.rs"
+pattern = """
+        let address = self.current_address();
+        self.vm.borrow().get_storage_value(&address, key)"""
+change = """
+        let address = self.current_address();
+        self.vm.borrow().get_storage_value(&address, &key[1..])"""
+
+[[mutations]]
+name = "off_delegated_amount_of_caller"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn delegated_amount(&self, validator: PublicKey) -> U512 {
+        let address = self.current_address();"""
+change = """
+    fn delegated_amount(&self, validator: PublicKey) -> U512 {
+        let address = *self.callstack.borrow().previous().address();"""
+skip = "not observable while CasperVm::delegated_amount ignores the delegator (bug reported in post 1576459301961072741): every address gets the first delegation of the validator"
+
+[[mutations]]
+name = "lookup_no_walk_up"
+file = "src/vm/wasm_lookup.rs"
+pattern = """
+    start
+        .ancestors()
+        .map(|dir| dir.join(WASM_DIR).join(file_name))"""
+change = """
+    std::iter::once(start)
+        .map(|dir| dir.join(WASM_DIR).join(file_name))"""
+
+[[mutations]]
+name = "lookup_farthest_wins"
+file = "src/vm/wasm_lookup.rs"
+pattern = """
+        .map(|dir| dir.join(WASM_DIR).join(file_name))
+        .find(|path| path.is_file())"""
+change = """
+        .map(|dir| dir.join(WASM_DIR).join(file_name))
+        .filter(|path| path.is_file())
+        .last()"""
+
+[[mutations]]
+name = "lookup_dir_counts"
+file = "src/vm/wasm_lookup.rs"
+pattern = "        .find(|path| path.is_file())"
+change = "        .find(|path| path.exists())"
+
+[[multi-mutations]]
+name = "host_offchain_error_stale"
+mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]

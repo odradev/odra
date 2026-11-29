@@ -101,6 +101,15 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_named_like_the_file_does_not_count() {
+        let tmp = TempDir::new();
+        let expected = tmp.touch("wasm/Flipper.wasm");
+        tmp.dir("member/wasm/Flipper.wasm");
+        let member = tmp.0.join("member");
+        assert_eq!(find_wasm_file(&member, "Flipper.wasm"), Some(expected));
+    }
+
+    #[test]
     fn reports_a_missing_file() {
         let tmp = TempDir::new();
         tmp.touch("wasm/Other.wasm");
