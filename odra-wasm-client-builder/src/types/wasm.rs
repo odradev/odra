@@ -240,4 +240,87 @@ mod test {
         let expected = WasmType::JsValueList;
         assert_eq!(wasm_type, expected);
     }
+
+    #[test]
+    fn test_wasm_type_conversion_of_other_types() {
+        assert_eq!(WasmType::from(&Type(NamedCLType::Bool)), WasmType::Bool);
+        for inner in [
+            NamedCLType::List(Box::new(NamedCLType::U8)),
+            NamedCLType::Result {
+                ok: Box::new(NamedCLType::U8),
+                err: Box::new(NamedCLType::U8)
+            },
+            NamedCLType::Map {
+                key: Box::new(NamedCLType::U8),
+                value: Box::new(NamedCLType::U8)
+            },
+            NamedCLType::Tuple1([Box::new(NamedCLType::U8)]),
+            NamedCLType::Tuple2([Box::new(NamedCLType::U8), Box::new(NamedCLType::U8)]),
+            NamedCLType::Tuple3([
+                Box::new(NamedCLType::U8),
+                Box::new(NamedCLType::U8),
+                Box::new(NamedCLType::U8)
+            ])
+        ] {
+            let ty = Type(NamedCLType::List(Box::new(inner.clone())));
+            assert_eq!(
+                WasmType::from(&ty),
+                WasmType::JsValueList,
+                "list of {inner:?}"
+            );
+        }
+        let ty = Type(NamedCLType::List(Box::new(NamedCLType::U512)));
+        assert_eq!(
+            WasmType::from(&ty),
+            WasmType::List(Box::new(WasmType::U512))
+        );
+    }
+
+    #[test]
+    fn test_wasm_type_tokens() {
+        let cases = [
+            (WasmType::Bool, quote::quote!(bool)),
+            (WasmType::I32, quote::quote!(i32)),
+            (WasmType::I64, quote::quote!(i64)),
+            (WasmType::U8, quote::quote!(u8)),
+            (WasmType::U32, quote::quote!(u32)),
+            (WasmType::U64, quote::quote!(u64)),
+            (WasmType::U128, quote::quote!(odra_wasm_client::types::U128)),
+            (WasmType::U256, quote::quote!(odra_wasm_client::types::U256)),
+            (WasmType::U512, quote::quote!(odra_wasm_client::types::U512)),
+            (
+                WasmType::Address,
+                quote::quote!(odra_wasm_client::types::Address)
+            ),
+            (WasmType::URef, quote::quote!(odra_wasm_client::types::URef)),
+            (
+                WasmType::PublicKey,
+                quote::quote!(odra_wasm_client::types::PublicKey)
+            ),
+            (WasmType::Unit, quote::quote!(())),
+            (WasmType::String, quote::quote!(String)),
+            (WasmType::JsValue, quote::quote!(JsValue)),
+            (WasmType::JsValueList, quote::quote!(Vec<JsValue>)),
+            (WasmType::Bytes, quote::quote!(Vec<u8>)),
+            (
+                WasmType::Option(Box::new(WasmType::U8)),
+                quote::quote!(Option<u8>)
+            ),
+            (
+                WasmType::List(Box::new(WasmType::String)),
+                quote::quote!(Vec<String>)
+            ),
+            (
+                WasmType::Custom("MyType".to_string()),
+                quote::quote!(MyType)
+            )
+        ];
+        for (ty, expected) in cases {
+            assert_eq!(
+                ty.to_token_stream().to_string(),
+                expected.to_string(),
+                "{ty:?}"
+            );
+        }
+    }
 }
