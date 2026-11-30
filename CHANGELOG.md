@@ -62,6 +62,9 @@ Changelog for `odra`.
 - `HostEnv::set_captures_events(true)` after `set_captures_events(false)` starts every contract the host knows
   from the events it has at that moment. A contract known before capturing went off kept its old counters, so
   the events of the calls made while capturing was off showed up in the `last_call()` of the next call (#829).
+- `List::get` returns `None` for an index at or past `len()`, and `get_or_default` the default. After `pop` it
+  returned the popped value, which stays in the storage until the next `push` overwrites it. The storage layout
+  does not change; `get` reads the length too (#828).
 
 ## [2.11.0]
 ### Added
