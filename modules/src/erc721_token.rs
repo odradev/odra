@@ -493,6 +493,59 @@ mod tests {
     }
 
     #[test]
+    fn transfer_from_someone_who_does_not_own_the_token() {
+        // Alice owns token 1, Bob owns token 2.
+        let mut e = setup();
+        let id = U256::from(1);
+        e.token.mint(&e.alice, &id);
+        e.token.mint(&e.bob, &U256::from(2));
+
+        // Alice may move token 1, but only from herself: `from` = Bob reverts on every transfer.
+        e.env.set_caller(e.alice);
+        assert_eq!(
+            e.token.try_transfer_from(&e.bob, &e.carol, &id),
+            Err(NotAnOwnerOrApproved.into())
+        );
+        assert_eq!(
+            e.token.try_safe_transfer_from(&e.bob, &e.carol, &id),
+            Err(NotAnOwnerOrApproved.into())
+        );
+        assert_eq!(
+            e.token.try_safe_transfer_from_with_data(
+                &e.bob,
+                &e.carol,
+                &id,
+                &b"data".to_vec().into()
+            ),
+            Err(NotAnOwnerOrApproved.into())
+        );
+
+        // The same for a spender approved for the token and for an operator of Alice.
+        e.token.approve(&Some(e.carol), &id);
+        e.env.set_caller(e.carol);
+        assert_eq!(
+            e.token.try_transfer_from(&e.bob, &e.carol, &id),
+            Err(NotAnOwnerOrApproved.into())
+        );
+        e.env.set_caller(e.alice);
+        e.token.set_approval_for_all(&e.bob, true);
+        e.env.set_caller(e.bob);
+        assert_eq!(
+            e.token.try_transfer_from(&e.bob, &e.bob, &id),
+            Err(NotAnOwnerOrApproved.into())
+        );
+
+        // Nothing moved: the balances stay consistent and Bob's token can still be burned.
+        assert_eq!(e.token.owner_of(&id), e.alice);
+        assert_eq!(e.token.balance_of(&e.alice), U256::one());
+        assert_eq!(e.token.balance_of(&e.bob), U256::one());
+        assert_eq!(e.token.balance_of(&e.carol), U256::zero());
+        e.env.set_caller(e.env.get_account(0));
+        e.token.burn(&U256::from(2));
+        assert_eq!(e.token.balance_of(&e.bob), U256::zero());
+    }
+
+    #[test]
     fn transferring_invalid_nft() {
         // When deploy a contract with the initial supply.
         let mut erc721_env = setup();

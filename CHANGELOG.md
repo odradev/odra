@@ -87,6 +87,15 @@ Changelog for `odra`.
   `HasEntrypoints`, the schema entry points and the custom types of its arguments and return type. Only the
   contract and host refs had it, so with the cfg off the module did not compile (the generated code called a
   function that did not exist) (#758).
+- **Can break a build:** `Erc721Base::transfer` is split in two. `Erc721Base::transfer_from_owner` reverts with
+  `NotAnOwnerOrApproved` when `from` is not the owner of the token, and `transfer_from`, `safe_transfer_from` and
+  `safe_transfer_from_with_data` go through it. `Erc721Base::raw_transfer` moves the token without that check, as
+  `transfer` did, for modules that check ownership themselves. Before, a caller allowed to move a token could name
+  any account as `from`: the token moved, but the balance of `from` went down instead of the owner's, which
+  corrupted balances and made later transfers and burns of that account's tokens fail with an arithmetic
+  overflow. Deployed contracts that are upgraded now revert on such calls, as ERC-721 and `Cep95` require. Code
+  that called `Erc721Base::transfer` calls `transfer_from_owner` (or `raw_transfer` to keep the old behaviour)
+  (#785).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
