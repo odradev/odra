@@ -47,6 +47,10 @@ Changelog for `odra`.
 - `Erc721Token::mint` emits `Transfer { from: None, to: Some(to), token_id }`, as ERC-721 requires and as `burn`
   already does the other way round. Before, a mint emitted no event, so indexers that follow `Transfer` missed
   every minted token. Deployed contracts that are upgraded emit one more event per mint (#789).
+- `odra-bdd`: `utils::to_motes` reads an amount the same way as `{cspr_amount}`, through
+  `TokenAmount::<9>::from_str`. It cut off nothing past the ninth decimal, so `0.1234567891` was read as
+  1234567891 motes (1.23 CSPR) instead of 123456789, and it panicked on `.5`, `1.` and a whole part above
+  `u64::MAX` (#786).
 
 ## [2.11.0]
 ### Added
