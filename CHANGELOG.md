@@ -44,6 +44,11 @@ Changelog for `odra`.
   or spaces inside the brackets (`[ lib ]`). It used to miss it and build the `odra_module` cfg from the package
   name instead of the library name, so with `ODRA_BUILD_PROTOCOL=2` the module of a crate with
   `[lib] name = ".."` was not selected (#779).
+- `odra-wasm-client-builder`: `generate_wasm_client_code` returns the new `Error::CommandFailed` when `cargo fmt`
+  or `wasm-pack build` exits with an error. It only checked that the command started, so a client whose generated
+  code did not compile still returned `Ok`, and `cargo odra generate-client` reported success without a built
+  `pkg-web`. Such a build now fails, and so does one where `cargo fmt` fails (e.g. `rustfmt` is not installed)
+  (#798).
 
 ## [2.11.0]
 ### Added
