@@ -29,6 +29,9 @@ fqn = "cep95::utils::RejectingNFTReceiver"
 fqn = "cep95::utils::BasicContract"
 
 [[contracts]]
+fqn = "cep95::utils::UnsetName"
+
+[[contracts]]
 fqn = "cep18_token::Cep18"
 
 [[contracts]]
