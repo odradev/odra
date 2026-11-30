@@ -16,6 +16,10 @@ Changelog for `odra`.
 - CasperVM, to match OdraVM: `balance_of` an account that does not exist yet returns zero instead of panicking, and
   a native transfer of more than the sender holds fails with `VmError::BalanceExceeded` instead of
   `VmError::Other("Casper EngineStateError: Transfer error: Insufficient funds")` (#777).
+- `odra-storage-reader`: `decode` and `decodeRaw` unwrap a `List<U8>` dictionary item from `Bytes` only in
+  Odra's `state` dictionary. Named dictionaries (CEP-18's, or one a layout declares with
+  `odra::schema::dictionary`) store plain values, so a `Vec<u8>`/`Bytes` item there lost its length prefix:
+  `decode` failed and `decodeRaw` returned the bytes without it (#782).
 
 ## [2.11.0]
 ### Added

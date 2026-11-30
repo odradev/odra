@@ -176,8 +176,13 @@ fn stored_bytes(cl_value: &Value, location: &Location) -> Result<Vec<u8>, Error>
     let bytes = hex::decode(&json.bytes).map_err(|e| invalid(e.to_string()))?;
     let cl_value = CLValue::from_components(json.cl_type, bytes);
     match location {
-        // Odra stores `state` items as `Bytes`; CEP-18 dictionaries store plain values.
-        Location::Dictionary { .. } if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {
+        // Odra stores `state` items as `Bytes`; named dictionaries (Odra's and CEP-18's) store
+        // plain values, so a `List<U8>` item there is the value itself.
+        Location::Dictionary {
+            dictionary_name, ..
+        } if dictionary_name == STATE_KEY
+            && cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() =>
+        {
             cl_value
                 .into_t::<Bytes>()
                 .map(Into::into)
