@@ -59,6 +59,14 @@ impl ValidatorsContract {
             .unwrap_or_revert(&self.env())
             .minimum_delegation_amount
     }
+
+    /// Get the amount staked with the validator, as the validator info reports it
+    pub fn validator_staked_amount(&self) -> U512 {
+        self.env()
+            .get_validator_info(self.validator.get().unwrap_or_revert(&self.env()))
+            .unwrap_or_revert(&self.env())
+            .staked_amount
+    }
 }
 
 /// Error enum for the ValidatorsContract
@@ -307,5 +315,39 @@ mod tests {
 
         // Everything is unstaked
         assert_eq!(staking.currently_delegated_amount(), U512::zero());
+    }
+
+    #[test]
+    fn test_unstaking_below_minimum_unstakes_everything() {
+        use crate::features::validators::{ValidatorsContract, ValidatorsContractInitArgs};
+        use odra::host::Deployer;
+        use odra::prelude::Addressable;
+
+        let test_env = odra_test::env();
+        test_env.set_caller(test_env.get_account(0));
+        let mut staking = ValidatorsContract::deploy(
+            &test_env,
+            ValidatorsContractInitArgs {
+                validator: test_env.get_validator(0)
+            }
+        );
+        let validator_stake = staking.validator_staked_amount();
+
+        // Stake 10 motes above the minimum
+        let minimum: U512 = staking.get_minimum_delegation_amount().into();
+        let staked = minimum + U512::from(10);
+        staking.with_tokens(staked).stake();
+        assert_eq!(staking.currently_delegated_amount(), staked);
+
+        // Unstaking 20 motes leaves less than the minimum, so everything is unstaked
+        staking.unstake(U512::from(20));
+        assert_eq!(staking.currently_delegated_amount(), U512::zero());
+        assert_eq!(staking.validator_staked_amount(), validator_stake);
+        assert_eq!(test_env.balance_of(&staking.address()), U512::zero());
+
+        // And the whole stake comes back after the unbonding delay
+        test_env.advance_with_auctions(test_env.unbonding_delay() * 2);
+        assert_eq!(staking.currently_delegated_amount(), U512::zero());
+        assert_eq!(test_env.balance_of(&staking.address()), staked);
     }
 }
