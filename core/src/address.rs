@@ -12,14 +12,30 @@ use serde::{Deserialize, Serialize};
 
 /// The length of the hash part of an address.
 const ADDRESS_HASH_LENGTH: usize = 64;
-/// An address has format `hash-<64-byte-hash>`.
-const CONTRACT_STR_LENGTH: usize = 69;
-/// An address has format `contract-package-wasm<64-byte-hash>`.
-const LEGACY_CONTRACT_STR_LENGTH: usize = 85;
-/// An address has format `package-<64-byte-hash>`.
-const PACKAGE_STR_LENGTH: usize = 72;
-/// An address has format `account-hash-<64-byte-hash>`.
-const ACCOUNT_STR_LENGTH: usize = 77;
+
+/// The kind of [`Address`] a string prefix stands for.
+#[derive(Clone, Copy)]
+enum AddressKind {
+    Account,
+    Contract
+}
+
+/// The forms an [`Address`] writes itself in, and so the only ones [`Address::from_str`] reads:
+/// `account-hash-` and `hash-` from [`ToString`] (the [`Key`] form, also used by serde), and
+/// `entity-account-` and `contract-package-` from [`Address::to_formatted_string`].
+const GENERATED_FORMATS: [(&[u8], AddressKind); 4] = [
+    (b"account-hash-", AddressKind::Account),
+    (b"entity-account-", AddressKind::Account),
+    (b"hash-", AddressKind::Contract),
+    (b"contract-package-", AddressKind::Contract)
+];
+
+/// Other forms of a contract package hash that [`Address::new`] reads too: `package-` (Casper 2.0
+/// [`PackageHash`]) and `contract-package-wasm` (casper-types 1.x [`ContractPackageHash`]).
+const OTHER_FORMATS: [(&[u8], AddressKind); 2] = [
+    (b"package-", AddressKind::Contract),
+    (b"contract-package-wasm", AddressKind::Contract)
+];
 
 /// An enum representing an [`AccountHash`] or a [`ContractPackageHash`].
 #[derive(PartialOrd, Ord, PartialEq, Eq, Hash, Clone, Copy, Debug)]
@@ -43,27 +59,23 @@ impl Addressable for Address {
 }
 
 impl Address {
-    /// Creates a new `Address` from a hex-encoded string.
+    /// Creates a new `Address` from a string: a prefix followed by a 64-digit hex hash.
+    ///
+    /// Reads the forms [`Address::from_str`] reads (`account-hash-`, `entity-account-`, `hash-`,
+    /// `contract-package-`) and two more forms of a contract package hash, `package-` and
+    /// `contract-package-wasm`. Any other prefix, or a length that does not match the prefix,
+    /// returns [`ExecutionError::AddressCreationFailed`].
     pub const fn new(input: &'static str) -> OdraResult<Self> {
-        let src: &[u8] = input.as_bytes();
-        let src_len: usize = src.len();
-
-        if let Ok(dst) = decode_base16(src) {
-            // depending on the length of the input, we can determine the type of address
-            match src_len {
-                LEGACY_CONTRACT_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),
-                PACKAGE_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),
-                ACCOUNT_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),
-                CONTRACT_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),
-                _ => Err(OdraError::ExecutionError(
-                    ExecutionError::AddressCreationFailed
-                ))
-            }
-        } else {
-            Err(OdraError::ExecutionError(
-                ExecutionError::AddressCreationFailed
-            ))
+        let src = input.as_bytes();
+        if let Some(address) = parse_address(src, &GENERATED_FORMATS) {
+            return Ok(address);
         }
+        if let Some(address) = parse_address(src, &OTHER_FORMATS) {
+            return Ok(address);
+        }
+        Err(OdraError::ExecutionError(
+            ExecutionError::AddressCreationFailed
+        ))
     }
 
     /// Returns the inner account hash if `self` is the `Account` variant.
@@ -210,20 +222,14 @@ impl TryFrom<&[u8; 33]> for Address {
     }
 }
 
+/// Reads the forms an [`Address`] writes itself in: `account-hash-` and `hash-` ([`ToString`],
+/// serde) and `entity-account-` and `contract-package-` ([`Address::to_formatted_string`]).
 impl FromStr for Address {
     type Err = OdraError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match Key::from_formatted_str(s) {
-            Err(_) => Err(OdraError::VmError(VmError::Deserialization)),
-            Ok(key) => match key {
-                Key::Account(_) | Key::Hash(_) => match key.try_into() {
-                    Ok(address) => Ok(address),
-                    Err(_) => Err(OdraError::VmError(VmError::Deserialization))
-                },
-                _ => Err(OdraError::VmError(VmError::Deserialization))
-            }
-        }
+        parse_address(s.as_bytes(), &GENERATED_FORMATS)
+            .ok_or(OdraError::VmError(VmError::Deserialization))
     }
 }
 
@@ -259,6 +265,39 @@ impl From<Caller> for Address {
             } => Address::Contract(contract_package_hash)
         }
     }
+}
+
+/// Reads `<prefix><64 hex digits>` for the first of `formats` whose prefix and length match.
+const fn parse_address(src: &[u8], formats: &[(&[u8], AddressKind)]) -> Option<Address> {
+    let mut i = 0;
+    while i < formats.len() {
+        let (prefix, kind) = formats[i];
+        if src.len() == prefix.len() + ADDRESS_HASH_LENGTH && starts_with(src, prefix) {
+            return match decode_base16(src) {
+                Ok(hash) => Some(match kind {
+                    AddressKind::Account => Address::Account(AccountHash::new(hash)),
+                    AddressKind::Contract => Address::Contract(ContractPackageHash::new(hash))
+                }),
+                Err(_) => None
+            };
+        }
+        i += 1;
+    }
+    None
+}
+
+const fn starts_with(src: &[u8], prefix: &[u8]) -> bool {
+    if src.len() < prefix.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < prefix.len() {
+        if src[i] != prefix[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 const fn decode_base16(input: &[u8]) -> Result<[u8; 32], &'static str> {
@@ -487,6 +526,127 @@ mod tests {
             entity_addr: EntityAddr::SmartContract(package_hash.value())
         };
         assert_eq!(address, caller.into());
+    }
+
+    #[test]
+    fn formatted_string_parses_back() {
+        let account = Address::Account(AccountHash::new([0xab; 32]));
+        let contract = Address::Contract(ContractPackageHash::new([0xcd; 32]));
+        for address in [account, contract] {
+            assert_eq!(
+                Address::from_str(&address.to_formatted_string()),
+                Ok(address)
+            );
+            assert_eq!(Address::from_str(&address.to_string()), Ok(address));
+        }
+    }
+
+    #[test]
+    fn from_str_reads_only_the_forms_an_address_writes() {
+        let account = Address::Account(AccountHash::new([0xab; 32]));
+        let contract = Address::Contract(ContractPackageHash::new([0xcd; 32]));
+        let ab = "ab".repeat(32);
+        let cd = "cd".repeat(32);
+        assert_eq!(
+            Address::from_str(&format!("account-hash-{ab}")),
+            Ok(account)
+        );
+        assert_eq!(
+            Address::from_str(&format!("entity-account-{ab}")),
+            Ok(account)
+        );
+        assert_eq!(Address::from_str(&format!("hash-{cd}")), Ok(contract));
+        assert_eq!(
+            Address::from_str(&format!("contract-package-{cd}")),
+            Ok(contract)
+        );
+
+        let err = Err(OdraError::VmError(VmError::Deserialization));
+        // Read by `Address::new` only.
+        assert_eq!(Address::from_str(&format!("package-{cd}")), err);
+        assert_eq!(
+            Address::from_str(&format!("contract-package-wasm{cd}")),
+            err
+        );
+        // An entity or contract hash is not a package hash.
+        assert_eq!(Address::from_str(&format!("entity-contract-{cd}")), err);
+        assert_eq!(Address::from_str(&format!("contract-{cd}")), err);
+        // Not an address.
+        assert_eq!(Address::from_str(&format!("uref-{cd}-007")), err);
+        assert_eq!(Address::from_str(&format!("hash-{}", "cd".repeat(31))), err);
+        assert_eq!(Address::from_str(&format!("hash-{cd}cd")), err);
+        assert_eq!(
+            Address::from_str(&format!("hash-{}zz", "cd".repeat(31))),
+            err
+        );
+    }
+
+    #[test]
+    fn serde_reads_the_formatted_string() {
+        let address = Address::Account(AccountHash::new([0xab; 32]));
+        let json = format!("\"{}\"", address.to_formatted_string());
+        assert_eq!(serde_json::from_str::<Address>(&json).unwrap(), address);
+    }
+
+    macro_rules! hash_01 {
+        () => {
+            "0101010101010101010101010101010101010101010101010101010101010101"
+        };
+    }
+
+    // `Address::new` runs at compile time in a const; an unknown prefix is an `Err` value there,
+    // not a compile error.
+    const OWNER: OdraResult<Address> = Address::new(concat!("entity-account-", hash_01!()));
+    const TYPO: OdraResult<Address> = Address::new(concat!("account_hash-", hash_01!()));
+
+    #[test]
+    fn new_reads_every_known_prefix() {
+        let account = Address::Account(AccountHash::new([1; 32]));
+        let contract = Address::Contract(ContractPackageHash::new([1; 32]));
+        assert_eq!(OWNER, Ok(account));
+        assert!(TYPO.is_err());
+        assert_eq!(
+            Address::new(concat!("account-hash-", hash_01!())),
+            Ok(account)
+        );
+        assert_eq!(
+            Address::new(concat!("entity-account-", hash_01!())),
+            Ok(account)
+        );
+        assert_eq!(Address::new(concat!("hash-", hash_01!())), Ok(contract));
+        assert_eq!(
+            Address::new(concat!("contract-package-", hash_01!())),
+            Ok(contract)
+        );
+        assert_eq!(Address::new(concat!("package-", hash_01!())), Ok(contract));
+        assert_eq!(
+            Address::new(concat!("contract-package-wasm", hash_01!())),
+            Ok(contract)
+        );
+    }
+
+    #[test]
+    fn new_rejects_an_unknown_prefix_of_a_known_length() {
+        let err = Err(OdraError::ExecutionError(
+            ExecutionError::AddressCreationFailed
+        ));
+        // The lengths of `account-hash-`, `entity-account-`, `hash-`, `contract-package-`,
+        // `package-` and `contract-package-wasm`.
+        assert_eq!(Address::new(concat!("xxxxxxxxxxxxx", hash_01!())), err);
+        assert_eq!(Address::new(concat!("xxxxxxxxxxxxxxx", hash_01!())), err);
+        assert_eq!(Address::new(concat!("xxxxx", hash_01!())), err);
+        assert_eq!(Address::new(concat!("xxxxxxxxxxxxxxxxx", hash_01!())), err);
+        assert_eq!(Address::new(concat!("xxxxxxxx", hash_01!())), err);
+        assert_eq!(
+            Address::new(concat!("xxxxxxxxxxxxxxxxxxxxx", hash_01!())),
+            err
+        );
+        // A known prefix at the length of another one.
+        assert_eq!(Address::new(concat!("hash-", "xxx", hash_01!())), err);
+        assert_eq!(Address::new(concat!("account-hash", "x", hash_01!())), err);
+        assert_eq!(Address::new(concat!("acount-hash-", "x", hash_01!())), err);
+        assert_eq!(Address::new(concat!("contract-hash", hash_01!())), err);
+        assert_eq!(Address::new(concat!("entity-contract-", hash_01!())), err);
     }
 
     #[test]

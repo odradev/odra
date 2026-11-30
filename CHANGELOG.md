@@ -67,6 +67,15 @@ Changelog for `odra`.
   does not change; `get` reads the length too (#828).
 - `Address::try_from(&[u8; 33])` rejects a zero contract package hash (`[1, 0, …, 0]`) with `ZeroAddress`, as it
   did a zero account. It compared all 33 bytes, the key tag included, so only the zero account was caught (#831).
+- `Address::from_str` (and so serde and the wasm client's `new Address(..)`) reads the forms an `Address`
+  writes itself in: `account-hash-` and `hash-` (`to_string`, serde) and now also `entity-account-` and
+  `contract-package-` (`to_formatted_string`). Before, `to_formatted_string` did not parse back, nor did the wasm
+  client's `Address.value`. Other forms (`package-`, `contract-package-wasm`, `entity-contract-`, ...) are still
+  rejected by `from_str` (#805).
+- `Address::new` checks the prefix. It read the kind of address from the length alone, so any string of the right
+  length ending in 64 hex digits was accepted (`"account_hash-01…01"` was an account). It now accepts
+  `account-hash-` and `entity-account-` (an account), `hash-`, `contract-package-`, `package-` and
+  `contract-package-wasm` (a contract), and returns `AddressCreationFailed` for any other prefix (#832).
 
 ## [2.11.0]
 ### Added
