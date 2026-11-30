@@ -1,4 +1,5 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{Group, Span, TokenStream, TokenTree};
+use quote::{quote, ToTokens};
 use syn::parse_quote;
 
 pub fn function_typed_args(sig: &syn::Signature) -> Vec<syn::PatType> {
@@ -97,9 +98,72 @@ pub fn is_ref(ty: &syn::Type) -> bool {
     matches!(ty, syn::Type::Reference(_))
 }
 
+/// The tokens with every `Self` replaced by `self_ty`, the type of the impl block they come from,
+/// so they mean the same in the code generated outside that block (a contract ref's impl, where
+/// `Self` is the ref). `Self` at the start of a path (`Self::LEN`) becomes `<Module>::LEN`, or
+/// `<Module as Trait>::LEN` in an `impl Trait for Module`. Each replacement is spanned as the
+/// `Self` it replaces, so an error about the type points at the user's code.
+pub fn replace_self(
+    tokens: TokenStream,
+    self_ty: &syn::Type,
+    trait_path: Option<&syn::Path>
+) -> TokenStream {
+    let mut tokens = tokens.into_iter().peekable();
+    let mut result = TokenStream::new();
+    while let Some(token) = tokens.next() {
+        match token {
+            TokenTree::Ident(ident) if ident == "Self" => {
+                let starts_path =
+                    matches!(tokens.peek(), Some(TokenTree::Punct(p)) if p.as_char() == ':');
+                let replacement = match (starts_path, trait_path) {
+                    (true, Some(trait_path)) => quote!(<#self_ty as #trait_path>),
+                    (true, None) => quote!(<#self_ty>),
+                    (false, _) => self_ty.to_token_stream()
+                };
+                result.extend(respan(replacement, ident.span()));
+            }
+            TokenTree::Group(group) => {
+                let stream = replace_self(group.stream(), self_ty, trait_path);
+                let mut replaced = Group::new(group.delimiter(), stream);
+                replaced.set_span(group.span());
+                result.extend([TokenTree::Group(replaced)]);
+            }
+            token => result.extend([token])
+        }
+    }
+    result
+}
+
+fn respan(tokens: TokenStream, span: Span) -> TokenStream {
+    tokens
+        .into_iter()
+        .map(|token| match token {
+            TokenTree::Group(group) => {
+                let mut respanned = Group::new(group.delimiter(), respan(group.stream(), span));
+                respanned.set_span(span);
+                TokenTree::Group(respanned)
+            }
+            mut token => {
+                token.set_span(span);
+                token
+            }
+        })
+        .collect()
+}
+
+/// Does the type mention `Self` anywhere, also inside a macro call.
+pub fn mentions_self(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Ident(ident) => ident == "Self",
+        TokenTree::Group(group) => mentions_self(group.stream()),
+        _ => false
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::docs_description;
+    use super::{docs_description, mentions_self, replace_self};
+    use quote::{quote, ToTokens};
 
     #[test]
     fn docs_description_joins_lines_with_a_single_space() {
@@ -121,5 +185,49 @@ mod tests {
             docs_description(&docs),
             "First paragraph. Second paragraph. Third paragraph."
         );
+    }
+
+    #[test]
+    fn replace_self_names_the_module() {
+        let module: syn::Type = syn::parse_quote!(Token);
+        let ty: syn::Type = syn::parse_quote!(Option<(Self, Vec<Self>)>);
+        let replaced = replace_self(ty.to_token_stream(), &module, None);
+        assert_eq!(
+            replaced.to_string(),
+            quote!(Option<(Token, Vec<Token>)>).to_string()
+        );
+    }
+
+    #[test]
+    fn replace_self_qualifies_a_path() {
+        let module: syn::Type = syn::parse_quote!(crate::Token);
+        let ty: syn::Type = syn::parse_quote!([u8; Self::LEN]);
+        let replaced = replace_self(ty.to_token_stream(), &module, None);
+        assert_eq!(
+            replaced.to_string(),
+            quote!([u8; <crate::Token>::LEN]).to_string()
+        );
+
+        let store: syn::Path = syn::parse_quote!(traits::Store);
+        let ty: syn::Type = syn::parse_quote!(Option<Self::Value>);
+        let replaced = replace_self(ty.to_token_stream(), &module, Some(&store));
+        let expected: syn::Type = syn::parse_quote!(Option<<crate::Token as traits::Store>::Value>);
+        assert_eq!(syn::parse2::<syn::Type>(replaced).unwrap(), expected);
+    }
+
+    #[test]
+    fn replace_self_keeps_other_idents() {
+        let module: syn::Type = syn::parse_quote!(Token);
+        let ty: syn::Type = syn::parse_quote!(SelfType<self_ty::X>);
+        let replaced = replace_self(ty.to_token_stream(), &module, None);
+        assert_eq!(replaced.to_string(), ty.to_token_stream().to_string());
+    }
+
+    #[test]
+    fn mentions_self_looks_into_groups() {
+        assert!(mentions_self(quote!(Option<Self>)));
+        assert!(mentions_self(quote!([u8; Self::LEN])));
+        assert!(mentions_self(quote!(my_type!(Self))));
+        assert!(!mentions_self(quote!(Option<SelfType>)));
     }
 }

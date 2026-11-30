@@ -22,7 +22,9 @@ pub struct FnIR {
     args: Vec<FnArgIR>,
     odra_attrs: OdraAttrs,
     fn_type: FnType,
-    delegation: Option<Delegation>
+    delegation: Option<Delegation>,
+    /// The return type, with `Self` named, see [FnIR::with_self_type].
+    output: syn::ReturnType
 }
 
 /// The function as written, in an impl block or in a trait.
@@ -233,6 +235,34 @@ fn validate_offchain(sig: &syn::Signature, attrs: &OdraAttrs, ctx: ImplContext) 
     ))
 }
 
+/// The type with `Self` replaced, or as written if the result does not parse as a type (rustc
+/// then reports the type where it is used).
+fn replace_in_type(
+    ty: &syn::Type,
+    replace: impl Fn(proc_macro2::TokenStream) -> proc_macro2::TokenStream
+) -> syn::Type {
+    syn::parse2(replace(ty.to_token_stream())).unwrap_or_else(|_| ty.clone())
+}
+
+/// An external contract has no type for `Self` to stand for: in the trait it is the implementor,
+/// in the contract refs the ref.
+fn validate_no_self(sig: &syn::Signature) -> syn::Result<()> {
+    let arg_types = sig.inputs.iter().filter_map(|arg| match arg {
+        syn::FnArg::Typed(arg) => Some(arg.ty.as_ref()),
+        syn::FnArg::Receiver(_) => None
+    });
+    let return_type = match &sig.output {
+        syn::ReturnType::Type(_, ty) => Some(ty.as_ref()),
+        syn::ReturnType::Default => None
+    };
+    errors::check_all(
+        arg_types
+            .chain(return_type)
+            .filter(|ty| utils::syn::mentions_self(ty.to_token_stream()))
+            .map(|ty| Err(errors::self_in_external_contract(ty)))
+    )
+}
+
 impl TryFrom<syn::TraitItemFn> for FnIR {
     type Error = syn::Error;
 
@@ -264,11 +294,16 @@ impl FnIR {
             ]),
             Err(error) => Err(error.clone())
         };
+        let self_check = match ctx.is_external_contract {
+            true => validate_no_self(sig),
+            false => Ok(())
+        };
         errors::check_all([
             validate_fn_name(&sig.ident),
             validate_signature(sig, is_offchain),
             validate_cfg_on_special_fn(&fn_name, code.attrs()),
             errors::check_all(sig.inputs.iter().map(validate_fn_arg)),
+            self_check,
             attr_checks
         ])?;
         Ok(Self::new(code, odra_attrs?))
@@ -292,12 +327,46 @@ impl FnIR {
             BATCH_FACTORY_UPGRADE_NAME => FnType::FactoryBatchUpgrader,
             _ => FnType::Regular
         };
+        let output = sig.output.clone();
         Self {
             code,
             args,
             odra_attrs,
             fn_type,
-            delegation: None
+            delegation: None,
+            output
+        }
+    }
+
+    /// Replaces `Self` in the argument and return types by the module type: the code generated
+    /// from them (the contract refs, the wasm entry points) is outside the module's impl block,
+    /// where `Self` is another type or none. The function as written keeps its `Self`.
+    pub(super) fn with_self_type(
+        self,
+        self_ty: &syn::Type,
+        trait_path: Option<&syn::Path>
+    ) -> Self {
+        let replace = |tokens: proc_macro2::TokenStream| {
+            utils::syn::replace_self(tokens, self_ty, trait_path)
+        };
+        let args = self
+            .args
+            .into_iter()
+            .map(|mut arg| {
+                arg.code.ty = Box::new(replace_in_type(&arg.code.ty, replace));
+                arg
+            })
+            .collect();
+        let output = match self.output {
+            syn::ReturnType::Default => syn::ReturnType::Default,
+            syn::ReturnType::Type(arrow, ty) => {
+                syn::ReturnType::Type(arrow, Box::new(replace_in_type(&ty, replace)))
+            }
+        };
+        Self {
+            args,
+            output,
+            ..self
         }
     }
 
@@ -395,7 +464,7 @@ impl FnIR {
     }
 
     pub fn return_type(&self) -> syn::ReturnType {
-        self.sig().output.clone()
+        self.output.clone()
     }
 
     /// `-> OdraResult<Ret>`, with `Ret` `()` when the function returns nothing. The wrapper is

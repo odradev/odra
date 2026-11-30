@@ -517,6 +517,15 @@ pub fn arg_impl_trait(ty: &syn::Type) -> syn::Error {
     )
 }
 
+/// `Self` in an external contract's argument or return type.
+pub fn self_in_external_contract(ty: &syn::Type) -> syn::Error {
+    syn::Error::new_spanned(
+        ty,
+        "`Self` is not an argument or return type of an external contract: in the generated \
+         contract refs it would be the ref; name the type instead"
+    )
+}
+
 /// A `&mut T` argument.
 pub fn arg_mut_ref(ty: &syn::TypeReference) -> syn::Error {
     let inner = ty.elem.to_token_stream();
