@@ -151,6 +151,9 @@ Changelog for `odra`.
 - `odra-schema` codec: `decode` of a `ByteArray(n)` from fewer than `n` bytes returns
   `Error::Deserialization` instead of panicking, so odra-cli and odra-storage-reader no longer crash on
   truncated or mis-typed bytes (#844).
+- `odra-schema`: `resolve_storage` refuses a key of a UTF-8 dictionary that has bytes after the string
+  (`InvalidKey`, "expected a string"). It used the string and ignored the rest, so a key of another type
+  could resolve to a dictionary item (#847).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
