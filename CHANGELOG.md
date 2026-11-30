@@ -54,6 +54,9 @@ Changelog for `odra`.
 - `odra-bdd`: `CSPRAmount::from_str` (`{cspr_amount}`) reads an amount above `u128::MAX` motes instead of
   panicking, and `TokenAmount::from_str` returns an error for an amount that does not fit in a `U256` instead of
   panicking on the multiplication (#791).
+- `odra-bdd`: the step parameters accept only what they can read. `{cspr_amount}` no longer matches
+  `roughly 5 Motes` or `2.5 Motes`, which matched and then failed to parse (#795), and a token amount or
+  `{cspr_amount}` reads `roughly` followed by any whitespace, such as a tab, as its regex allows (#799).
 
 ## [2.11.0]
 ### Added
