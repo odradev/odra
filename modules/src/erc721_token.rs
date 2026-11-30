@@ -137,8 +137,83 @@ pub mod errors {
     }
 }
 
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
+    use super::*;
+    use crate::erc721::extensions::erc721_receiver::Erc721Receiver as _;
+    use crate::erc721_receiver::Erc721ReceiverContractRef;
+    use odra::ContractRef;
+
+    /// A receiver that refuses every token.
+    #[odra::module]
+    pub struct RejectingErc721Receiver;
+
+    #[odra::module]
+    impl RejectingErc721Receiver {
+        pub fn on_erc721_received(
+            &mut self,
+            operator: &Address,
+            from: &Address,
+            token_id: &U256,
+            data: &Option<Bytes>
+        ) -> bool {
+            let _ = (operator, from, token_id, data);
+            false
+        }
+    }
+
+    /// A token contract whose `owner_of` returns a fixed address, to ask the receiver directly.
+    #[odra::module]
+    pub struct FixedOwnerToken {
+        owner: Var<Address>
+    }
+
+    #[odra::module]
+    impl FixedOwnerToken {
+        pub fn init(&mut self, owner: Address) {
+            self.owner.set(owner);
+        }
+
+        pub fn owner_of(&self, token_id: &U256) -> Address {
+            let _ = token_id;
+            self.owner.get().unwrap()
+        }
+
+        pub fn notify(&mut self, receiver: Address, token_id: U256) -> bool {
+            let caller = self.env().caller();
+            Erc721ReceiverContractRef::new(self.env(), receiver)
+                .on_erc721_received(&caller, &caller, &token_id, &None)
+        }
+    }
+
+    /// The metadata extension composed without calling `init`.
+    #[odra::module]
+    pub struct BareMetadata {
+        metadata: SubModule<Erc721MetadataExtension>
+    }
+
+    #[odra::module]
+    impl BareMetadata {
+        pub fn name(&self) -> String {
+            self.metadata.name()
+        }
+
+        pub fn symbol(&self) -> String {
+            self.metadata.symbol()
+        }
+
+        pub fn base_uri(&self) -> String {
+            self.metadata.base_uri()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::utils::*;
     use super::{Erc721Token, Erc721TokenHostRef, Erc721TokenInitArgs};
     use crate::access::errors::Error as AccessError;
     use crate::erc20::{Erc20, Erc20InitArgs};
@@ -147,22 +222,15 @@ mod tests {
         TransferFailed
     };
     use crate::erc721::events::{Approval, ApprovalForAll, Transfer};
-    use crate::erc721::extensions::erc721_metadata::{
-        errors::Error as MetadataError, Erc721Metadata, Erc721MetadataExtension
-    };
-    use crate::erc721::extensions::erc721_receiver::Erc721Receiver as _;
+    use crate::erc721::extensions::erc721_metadata::errors::Error as MetadataError;
     use crate::erc721::owned_erc721_with_metadata::OwnedErc721WithMetadata;
     use crate::erc721_receiver::events::Received;
     use crate::erc721_receiver::Erc721Receiver;
-    use crate::erc721_receiver::Erc721ReceiverContractRef;
     use crate::erc721_token::errors::Error::TokenAlreadyExists;
     use crate::test_utils::last_event_is;
     use odra::host::{Deployer, HostEnv, NoArgs};
     use odra::prelude::*;
-    use odra::{
-        casper_types::{bytesrepr::Bytes, U256},
-        ContractRef, VmError
-    };
+    use odra::{casper_types::U256, VmError};
     const NAME: &str = "PlascoinNFT";
     const SYMBOL: &str = "PLSNFT";
     const BASE_URI: &str = "https://plascoin.org/";
@@ -873,28 +941,10 @@ mod tests {
         ));
     }
 
-    /// A receiver that refuses every token.
-    #[odra::module]
-    pub struct RejectingReceiver;
-
-    #[odra::module]
-    impl RejectingReceiver {
-        pub fn on_erc721_received(
-            &mut self,
-            operator: &Address,
-            from: &Address,
-            token_id: &U256,
-            data: &Option<Bytes>
-        ) -> bool {
-            let _ = (operator, from, token_id, data);
-            false
-        }
-    }
-
     #[test]
     fn safe_transfer_to_a_refusing_receiver_fails() {
         let mut e = setup();
-        let receiver = RejectingReceiver::deploy(&e.env, NoArgs);
+        let receiver = RejectingErc721Receiver::deploy(&e.env, NoArgs);
         let id = U256::from(1);
         e.token.mint(&e.alice, &id);
         e.env.set_caller(e.alice);
@@ -905,30 +955,6 @@ mod tests {
             Err(TransferFailed.into())
         );
         assert_eq!(e.token.owner_of(&id), e.alice);
-    }
-
-    /// A token contract whose `owner_of` returns a fixed address, to ask the receiver directly.
-    #[odra::module]
-    pub struct FixedOwnerToken {
-        owner: Var<Address>
-    }
-
-    #[odra::module]
-    impl FixedOwnerToken {
-        pub fn init(&mut self, owner: Address) {
-            self.owner.set(owner);
-        }
-
-        pub fn owner_of(&self, token_id: &U256) -> Address {
-            let _ = token_id;
-            self.owner.get().unwrap()
-        }
-
-        pub fn notify(&mut self, receiver: Address, token_id: U256) -> bool {
-            let caller = self.env().caller();
-            Erc721ReceiverContractRef::new(self.env(), receiver)
-                .on_erc721_received(&caller, &caller, &token_id, &None)
-        }
     }
 
     #[test]
@@ -947,27 +973,6 @@ mod tests {
         let mut not_owned =
             FixedOwnerToken::deploy(&e.env, FixedOwnerTokenInitArgs { owner: e.alice });
         assert!(!not_owned.notify(receiver.address(), U256::one()));
-    }
-
-    /// The metadata extension composed without calling `init`.
-    #[odra::module]
-    pub struct BareMetadata {
-        metadata: SubModule<Erc721MetadataExtension>
-    }
-
-    #[odra::module]
-    impl BareMetadata {
-        pub fn name(&self) -> String {
-            self.metadata.name()
-        }
-
-        pub fn symbol(&self) -> String {
-            self.metadata.symbol()
-        }
-
-        pub fn base_uri(&self) -> String {
-            self.metadata.base_uri()
-        }
     }
 
     #[test]

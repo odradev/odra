@@ -150,14 +150,12 @@ impl AccessControl {
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
     use super::*;
-    use crate::test_utils::last_event_is;
-    use odra::host::{Deployer, HostEnv, NoArgs};
-
-    const ROLE: Role = [1u8; 32];
-    const OTHER_ADMIN_ROLE: Role = [2u8; 32];
 
     #[odra::module]
     pub struct AccessControlled {
@@ -185,9 +183,20 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utils::*;
+    use super::*;
+    use crate::test_utils::last_event_is;
+    use odra::host::{Deployer, HostEnv, NoArgs};
+
+    const ROLE: Role = [1u8; 32];
+    const OTHER_ADMIN_ROLE: Role = [2u8; 32];
 
     fn setup() -> (HostEnv, AccessControlledHostRef, Address, Address, Address) {
-        let env = odra_test::odra_env();
+        let env = odra_test::env();
         let contract = AccessControlled::deploy(&env, NoArgs);
         let (admin, user1, user2) = (env.get_account(0), env.get_account(1), env.get_account(2));
         (env, contract, admin, user1, user2)

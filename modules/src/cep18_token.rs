@@ -307,10 +307,56 @@ pub(crate) mod utils {
             self.token.raw_burn(owner, amount);
         }
     }
+
+    #[odra::module]
+    pub struct Cep18Setters {
+        token: SubModule<Cep18>
+    }
+
+    #[odra::module]
+    impl Cep18Setters {
+        pub fn init(&mut self) {
+            self.token
+                .init("PLS".to_string(), "Plascoin".to_string(), 1, U256::zero());
+        }
+
+        delegate! {
+            to self.token {
+                fn name(&self) -> String;
+                fn symbol(&self) -> String;
+                fn decimals(&self) -> u8;
+                fn set_name(&mut self, name: String);
+                fn set_symbol(&mut self, symbol: String);
+                fn set_decimals(&mut self, decimals: u8);
+            }
+        }
+    }
+
+    #[odra::module]
+    pub struct Cep18Counters {
+        total_supply: SubModule<Cep18TotalSupplyStorage>,
+        balances: SubModule<Cep18BalancesStorage>
+    }
+
+    #[odra::module]
+    impl Cep18Counters {
+        pub fn init(&mut self) {
+            self.total_supply.set(U256::one());
+        }
+
+        pub fn subtract_supply(&mut self, amount: U256) {
+            self.total_supply.subtract(amount);
+        }
+
+        pub fn subtract_balance(&mut self, account: Address, amount: U256) {
+            self.balances.subtract(&account, amount);
+        }
+    }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::utils::{Cep18Counters, Cep18Setters};
     use alloc::string::ToString;
 
     use odra::casper_types::account::AccountHash;
@@ -320,9 +366,7 @@ pub(crate) mod tests {
     use odra::prelude::*;
 
     use super::utils::{Cep18Example, Cep18ExampleHostRef, Cep18ExampleInitArgs};
-    use super::Cep18;
     use crate::cep18::events::Mint;
-    use crate::cep18::storage::{Cep18BalancesStorage, Cep18TotalSupplyStorage};
 
     pub const TOKEN_NAME: &str = "Plascoin";
     pub const TOKEN_SYMBOL: &str = "PLS";
@@ -475,34 +519,6 @@ pub(crate) mod tests {
         assert!(!env.emitted(&token, "Mint"));
     }
 
-    #[odra::module]
-    pub struct Cep18Setters {
-        token: SubModule<Cep18>
-    }
-
-    #[odra::module]
-    impl Cep18Setters {
-        pub fn init(&mut self) {
-            self.token.init(
-                TOKEN_SYMBOL.to_string(),
-                TOKEN_NAME.to_string(),
-                1,
-                U256::zero()
-            );
-        }
-
-        delegate! {
-            to self.token {
-                fn name(&self) -> String;
-                fn symbol(&self) -> String;
-                fn decimals(&self) -> u8;
-                fn set_name(&mut self, name: String);
-                fn set_symbol(&mut self, symbol: String);
-                fn set_decimals(&mut self, decimals: u8);
-            }
-        }
-    }
-
     #[test]
     fn setters_replace_the_metadata() {
         let env = odra_test::env();
@@ -515,27 +531,6 @@ pub(crate) mod tests {
         assert_eq!(token.name(), "Other");
         assert_eq!(token.symbol(), "OTH");
         assert_eq!(token.decimals(), 7);
-    }
-
-    #[odra::module]
-    pub struct Cep18Counters {
-        total_supply: SubModule<Cep18TotalSupplyStorage>,
-        balances: SubModule<Cep18BalancesStorage>
-    }
-
-    #[odra::module]
-    impl Cep18Counters {
-        pub fn init(&mut self) {
-            self.total_supply.set(U256::one());
-        }
-
-        pub fn subtract_supply(&mut self, amount: U256) {
-            self.total_supply.subtract(amount);
-        }
-
-        pub fn subtract_balance(&mut self, account: Address, amount: U256) {
-            self.balances.subtract(&account, amount);
-        }
     }
 
     #[test]

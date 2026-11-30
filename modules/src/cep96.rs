@@ -71,11 +71,12 @@ impl Cep96 {
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
     use super::*;
-    use odra::host::{Deployer, HostEnv};
-    use odra::prelude::Addressable;
 
     #[odra::module]
     pub struct Cep96Contract {
@@ -110,6 +111,14 @@ mod tests {
             self.metadata.contract_project_uri.set(value);
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utils::*;
+    use super::*;
+    use odra::host::{Deployer, HostEnv};
+    use odra::prelude::Addressable;
 
     fn deploy(env: &HostEnv, values: [Option<&str>; 4]) -> Cep96ContractHostRef {
         let [name, description, icon_uri, project_uri] = values.map(|v| v.map(String::from));

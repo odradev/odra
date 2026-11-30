@@ -51,3 +51,42 @@ fqn = "dapp::OwnedDappRegistry"
 
 [[contracts]]
 fqn = "dapp::utils::MockDappContract"
+
+[[contracts]]
+fqn = "access::access_control::utils::AccessControlled"
+
+[[contracts]]
+fqn = "security::pauseable::utils::Pausing"
+
+[[contracts]]
+fqn = "erc20::utils::MintableErc20"
+
+[[contracts]]
+fqn = "cep18_token::utils::Cep18Setters"
+
+[[contracts]]
+fqn = "cep18_token::utils::Cep18Counters"
+
+[[contracts]]
+fqn = "cep96::utils::Cep96Contract"
+
+[[contracts]]
+fqn = "erc721_token::utils::RejectingErc721Receiver"
+
+[[contracts]]
+fqn = "erc721_token::utils::FixedOwnerToken"
+
+[[contracts]]
+fqn = "erc721_token::utils::BareMetadata"
+
+[[contracts]]
+fqn = "erc1155_token::utils::RejectingErc1155Receiver"
+
+[[contracts]]
+fqn = "wrapped_native::CsprDeposit"
+
+[[contracts]]
+fqn = "wrapped_native::utils::WcsprHolder"
+
+[[contracts]]
+fqn = "dapp::dapp_registry::utils::ReinitRegistry"

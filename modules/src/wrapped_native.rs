@@ -177,8 +177,43 @@ pub mod events {
     }
 }
 
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
+    use super::*;
+
+    /// A contract that wraps and unwraps CSPR, and takes CSPR back through `deposit`.
+    #[odra::module]
+    pub struct WcsprHolder;
+
+    #[odra::module]
+    impl WcsprHolder {
+        #[odra(payable)]
+        pub fn deposit(&self) {
+            self.env().emit_event(OnCsprDeposit {
+                account: self.env().caller(),
+                value: self.env().attached_value()
+            });
+        }
+
+        #[odra(payable)]
+        pub fn wrap(&mut self, token: Address) {
+            WrappedNativeTokenContractRef::new(self.env(), token)
+                .with_tokens(self.env().attached_value())
+                .deposit();
+        }
+
+        pub fn unwrap(&mut self, token: Address, amount: U256) {
+            WrappedNativeTokenContractRef::new(self.env(), token).withdraw(&amount);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::utils::*;
     use crate::cep18::errors::Error::InsufficientBalance;
     use crate::cep18::events::{Burn, Mint};
     use crate::test_utils::last_event_is;
@@ -191,8 +226,7 @@ mod tests {
     use odra::uints::{ToU256, ToU512};
     use odra::VmError::BalanceExceeded;
 
-    use super::{CsprDeposit, OnCsprDeposit, WrappedNativeToken, WrappedNativeTokenContractRef};
-    use odra::ContractRef;
+    use super::{CsprDeposit, OnCsprDeposit, WrappedNativeToken};
 
     fn setup() -> (
         HostEnv,
@@ -353,32 +387,6 @@ mod tests {
             token.try_withdraw(&U256::one()),
             Err(InsufficientBalance.into())
         );
-    }
-
-    /// A contract that wraps and unwraps CSPR, and takes CSPR back through `deposit`.
-    #[odra::module]
-    pub struct WcsprHolder;
-
-    #[odra::module]
-    impl WcsprHolder {
-        #[odra(payable)]
-        pub fn deposit(&self) {
-            self.env().emit_event(OnCsprDeposit {
-                account: self.env().caller(),
-                value: self.env().attached_value()
-            });
-        }
-
-        #[odra(payable)]
-        pub fn wrap(&mut self, token: Address) {
-            WrappedNativeTokenContractRef::new(self.env(), token)
-                .with_tokens(self.env().attached_value())
-                .deposit();
-        }
-
-        pub fn unwrap(&mut self, token: Address, amount: U256) {
-            WrappedNativeTokenContractRef::new(self.env(), token).withdraw(&amount);
-        }
     }
 
     #[test]

@@ -210,8 +210,38 @@ pub mod errors {
     }
 }
 
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
+    use super::*;
+
+    /// Erc20 composed without calling `init`, with `mint` and `burn` exposed.
+    #[odra::module]
+    pub struct MintableErc20 {
+        erc20: SubModule<Erc20>
+    }
+
+    #[odra::module]
+    impl MintableErc20 {
+        delegate! {
+            to self.erc20 {
+                fn name(&self) -> String;
+                fn symbol(&self) -> String;
+                fn decimals(&self) -> u8;
+                fn total_supply(&self) -> U256;
+                fn balance_of(&self, address: &Address) -> U256;
+                fn mint(&mut self, address: &Address, amount: &U256);
+                fn burn(&mut self, address: &Address, amount: &U256);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::utils::*;
     use super::{
         errors::Error,
         events::{Approval, Transfer},
@@ -445,27 +475,6 @@ mod tests {
             erc20.try_transfer_from(&owner, &recipient, &U256::one()),
             Err(Error::InsufficientAllowance.into())
         );
-    }
-
-    /// Erc20 composed without calling `init`, with `mint` and `burn` exposed.
-    #[odra::module]
-    pub struct MintableErc20 {
-        erc20: SubModule<Erc20>
-    }
-
-    #[odra::module]
-    impl MintableErc20 {
-        delegate! {
-            to self.erc20 {
-                fn name(&self) -> String;
-                fn symbol(&self) -> String;
-                fn decimals(&self) -> u8;
-                fn total_supply(&self) -> U256;
-                fn balance_of(&self, address: &Address) -> U256;
-                fn mint(&mut self, address: &Address, amount: &U256);
-                fn burn(&mut self, address: &Address, amount: &U256);
-            }
-        }
     }
 
     #[test]

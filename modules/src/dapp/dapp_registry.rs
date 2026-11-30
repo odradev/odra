@@ -206,34 +206,12 @@ impl DappRegistryBase {
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
     use super::*;
-    use odra::host::{Deployer, NoArgs};
-
-    #[test]
-    fn empty_registry() {
-        use crate::dapp::storage::{CONTRACTS_KEY, DAPP_KEY, REGISTRARS_KEY};
-        use odra::casper_types::bytesrepr::FromBytes;
-
-        let env = odra_test::odra_env();
-        let registry = DappRegistryBase::deploy(&env, NoArgs);
-        let address = registry.address();
-        // The lists exist, empty, from the start: they tell a registry from a member contract.
-        for key in [CONTRACTS_KEY, REGISTRARS_KEY] {
-            let bytes = env
-                .get_dictionary_value(&address, DAPP_KEY, key.as_bytes())
-                .unwrap_or_else(|| panic!("{DAPP_KEY}->{key} should be stored"));
-            let (list, _) = Vec::<Address>::from_bytes(&bytes).unwrap();
-            assert!(list.is_empty(), "{key}");
-        }
-        assert_eq!(registry.get_dapp_contracts(), vec![address]);
-        assert!(registry.is_dapp_contract(&address));
-        assert!(!registry.is_dapp_contract(&env.get_account(0)));
-        assert!(!registry.is_dapp_registrar(&address));
-        assert_eq!(registry.get_dapp_registry(), address);
-        assert_eq!(registry.get_dapp_metadata(), DappMetadata::default());
-    }
 
     /// A registry whose `init` can be called again, like a composing contract could from an upgrade.
     #[odra::module]
@@ -262,12 +240,43 @@ mod tests {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utils::*;
+    use super::*;
+    use odra::host::{Deployer, NoArgs};
+
+    #[test]
+    fn empty_registry() {
+        use crate::dapp::storage::{CONTRACTS_KEY, DAPP_KEY, REGISTRARS_KEY};
+        use odra::casper_types::bytesrepr::FromBytes;
+
+        let env = odra_test::odra_env();
+        let registry = DappRegistryBase::deploy(&env, NoArgs);
+        let address = registry.address();
+        // The lists exist, empty, from the start: they tell a registry from a member contract.
+        for key in [CONTRACTS_KEY, REGISTRARS_KEY] {
+            let bytes = env
+                .get_dictionary_value(&address, DAPP_KEY, key.as_bytes())
+                .unwrap_or_else(|| panic!("{DAPP_KEY}->{key} should be stored"));
+            let (list, _) = Vec::<Address>::from_bytes(&bytes).unwrap();
+            assert!(list.is_empty(), "{key}");
+        }
+        assert_eq!(registry.get_dapp_contracts(), vec![address]);
+        assert!(registry.is_dapp_contract(&address));
+        assert!(!registry.is_dapp_contract(&env.get_account(0)));
+        assert!(!registry.is_dapp_registrar(&address));
+        assert_eq!(registry.get_dapp_registry(), address);
+        assert_eq!(registry.get_dapp_metadata(), DappMetadata::default());
+    }
 
     #[test]
     fn init_again_keeps_the_registered_contracts() {
         use crate::dapp::utils::{MockDappContract, MockDappContractInitArgs};
 
-        let env = odra_test::odra_env();
+        let env = odra_test::env();
         let mut registry = ReinitRegistry::deploy(&env, NoArgs);
         let member = MockDappContract::deploy(
             &env,

@@ -177,8 +177,48 @@ impl OwnedErc1155 for Erc1155Token {
     }
 }
 
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
+    use super::*;
+
+    /// A receiver that refuses every token.
+    #[odra::module]
+    pub struct RejectingErc1155Receiver;
+
+    #[odra::module]
+    impl RejectingErc1155Receiver {
+        pub fn on_erc1155_received(
+            &mut self,
+            operator: &Address,
+            from: &Address,
+            token_id: &U256,
+            amount: &U256,
+            data: &Option<Bytes>
+        ) -> bool {
+            let _ = (operator, from, token_id, amount, data);
+            false
+        }
+
+        pub fn on_erc1155_batch_received(
+            &mut self,
+            operator: &Address,
+            from: &Address,
+            token_ids: Vec<U256>,
+            amounts: Vec<U256>,
+            data: &Option<Bytes>
+        ) -> bool {
+            let _ = (operator, from, token_ids, amounts, data);
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::utils::*;
     use crate::access::errors::Error as AccessError;
     use crate::erc1155::errors::Error;
     use crate::erc1155::errors::Error::InsufficientBalance;
@@ -1194,41 +1234,10 @@ mod tests {
         ));
     }
 
-    /// A receiver that refuses every token.
-    #[odra::module]
-    pub struct RejectingReceiver;
-
-    #[odra::module]
-    impl RejectingReceiver {
-        pub fn on_erc1155_received(
-            &mut self,
-            operator: &Address,
-            from: &Address,
-            token_id: &U256,
-            amount: &U256,
-            data: &Option<Bytes>
-        ) -> bool {
-            let _ = (operator, from, token_id, amount, data);
-            false
-        }
-
-        pub fn on_erc1155_batch_received(
-            &mut self,
-            operator: &Address,
-            from: &Address,
-            token_ids: Vec<U256>,
-            amounts: Vec<U256>,
-            data: &Option<Bytes>
-        ) -> bool {
-            let _ = (operator, from, token_ids, amounts, data);
-            false
-        }
-    }
-
     #[test]
     fn a_refusing_receiver_rejects_transfers_and_mints() {
         let mut env = setup();
-        let receiver = RejectingReceiver::deploy(&env.env, NoArgs).address();
+        let receiver = RejectingErc1155Receiver::deploy(&env.env, NoArgs).address();
         let rejected = Err(Error::TransferRejected.into());
 
         assert_eq!(
