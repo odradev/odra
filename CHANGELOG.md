@@ -23,6 +23,10 @@ Changelog for `odra`.
   `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
   argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
   checks: `r#init` is the constructor, `r#env` is reserved (#757).
+- `odra-bdd`: `utils::to_motes` reads an amount the same way as `{cspr_amount}`, through
+  `TokenAmount::<9>::from_str`. It cut off nothing past the ninth decimal, so `0.1234567891` was read as
+  1234567891 motes (1.23 CSPR) instead of 123456789, and it panicked on `.5`, `1.` and a whole part above
+  `u64::MAX` (#786).
 
 ## [2.11.0]
 ### Added
