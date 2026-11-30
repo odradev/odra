@@ -49,14 +49,14 @@ impl CsprClick {
             .to_json_string()
             .with_js_context("Failed to serialize transaction")?;
 
-        let result =
-            Self::process_sign_result(js::sign_transaction(&transaction_json, &public_key)).await?;
-        if result.is_cancelled {
-            return Err(JsError::new(&format!(
-                "Could not sign transaction for key {public_key}"
-            )));
-        }
-        let signature = String::from_utf8(result.signature).unwrap_or_default();
+        let result = Self::process_sign_result(
+            js::sign_transaction(&transaction_json, &public_key),
+            "[sign]"
+        )
+        .await?;
+        let signature = result
+            .approval_signature(&public_key)
+            .map_err(|e| JsError::new(&e))?;
         transaction
             .add_signature(&public_key.to_string(), &signature)
             .with_js_context("Failed to add signature to transaction")
@@ -154,11 +154,14 @@ impl CsprClick {
 
     pub async fn sign_message(message: &str) -> Result<SignResult, JsError> {
         let public_key = Self::get_active_public_key().await?;
-        Self::process_sign_result(js::sign_message(message, &public_key)).await
+        Self::process_sign_result(js::sign_message(message, &public_key), "[signMessage]").await
     }
 
-    async fn process_sign_result(promise: Result<Promise, JsValue>) -> Result<SignResult, JsError> {
-        let result: SignResult = promise.with_js_context("[signMessage]")?.into_serde()?;
+    async fn process_sign_result(
+        promise: Result<Promise, JsValue>,
+        context: &str
+    ) -> Result<SignResult, JsError> {
+        let result: SignResult = promise.into_js_value(context).await?.into_serde()?;
         Ok(result)
     }
 }

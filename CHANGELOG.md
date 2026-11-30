@@ -96,6 +96,13 @@ Changelog for `odra`.
   overflow. Deployed contracts that are upgraded now revert on such calls, as ERC-721 and `Cep95` require. Code
   that called `Erc721Base::transfer` calls `transfer_from_owner` (or `raw_transfer` to keep the old behaviour)
   (#785).
+- `odra-wasm-client`: signing with CSPR.click reads what CSPR.click returns. `signMessage` (and the internal
+  `sign_transaction`) never awaited the wallet's promise and read the promise object itself, so they failed
+  with `missing field cancelled`; a `signature` that comes through as a `Uint8Array` or `null` is read too,
+  and a `transaction` of an unknown shape is left out instead of failing the result. `sign_transaction` adds
+  the approval from `signatureHex` with the algorithm tag of the signer's key in front (CSPR.click returns
+  the 64 bytes without it); it used to read the signature bytes as UTF-8 text, which gave an empty
+  signature. A result with an `error` or without a signature is an error (#810).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
