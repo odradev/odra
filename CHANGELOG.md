@@ -76,6 +76,12 @@ Changelog for `odra`.
   length ending in 64 hex digits was accepted (`"account_hash-01…01"` was an account). It now accepts
   `account-hash-` and `entity-account-` (an account), `hash-`, `contract-package-`, `package-` and
   `contract-package-wasm` (a contract), and returns `AddressCreationFailed` for any other prefix (#832).
+- Livenet: a direct contract call (`HostEnv::raw_call_contract(.., use_proxy = false)` or
+  `CasperClient::deploy_entrypoint_call`) pays the gas set with `set_gas`, nothing more. A call that attached a
+  value used to add the value to the payment limit, so the value was charged as payment and never reached the
+  contract, and a value above `u64::MAX` motes panicked. Such a call now fails with
+  `LivenetError::ExecutionError` (`VmError::Other` through `HostEnv`) before anything is sent; send a value
+  through the proxy (`HostEnv::call_contract` does). Calls without a value pay the same as before (#784).
 
 ## [2.11.0]
 ### Added

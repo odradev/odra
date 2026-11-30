@@ -653,6 +653,19 @@ mod tests {
         String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
+    #[test]
+    fn direct_call_with_a_value_is_rejected_before_reaching_the_node() {
+        let (_host, env) = setup();
+        let call_def = CallDef::new("probe", true, RuntimeArgs::new())
+            .with_amount(odra_core::casper_types::U512::from(10));
+        assert_eq!(
+            env.raw_call_contract(ADDRESS, call_def, false),
+            Err(OdraError::VmError(VmError::Other(String::from(
+                "A direct contract call cannot attach a value, call through the proxy instead"
+            ))))
+        );
+    }
+
     /// A host with one registered contract; nothing in the scenarios reaches the node.
     fn setup() -> (Rc<LivenetHost>, HostEnv) {
         let configuration = CasperClientConfiguration {
