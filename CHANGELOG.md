@@ -62,6 +62,10 @@ Changelog for `odra`.
 - `HostEnv::set_captures_events(true)` after `set_captures_events(false)` starts every contract the host knows
   from the events it has at that moment. A contract known before capturing went off kept its old counters, so
   the events of the calls made while capturing was off showed up in the `last_call()` of the next call (#829).
+- `odra-cli` and `odra-storage-reader` (the `odra-schema` codec) read hex with an odd number of digits with a
+  leading zero, as they already did for a `u8`: a byte array given as `0x1` is `0x01` repeated, `0xabc` is
+  `0x0abc`. The digits used to be written twice, so `0x1` was `0x11` and `0xabc` was `0xabcabc`. An argument or a
+  storage key written that way now gives other bytes (#839).
 
 ## [2.11.0]
 ### Added
