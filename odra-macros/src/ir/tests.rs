@@ -99,3 +99,91 @@ mod offchain {
         assert_eq!(names(module.offchain_functions()), vec!["balances"]);
     }
 }
+
+mod raw_identifiers {
+    use crate::ast::{FactoryModuleImplItem, ModuleImplItem};
+    use crate::ir::{function::ImplContext, FnArgIR, FnIR, ModuleImplIR};
+    use quote::{quote, ToTokens};
+
+    // A raw identifier (`r#type`) names the entry point and the argument without its `r#`: the
+    // wasm export of `fn r#type` is `type`, and every caller must use that name.
+    fn module() -> ModuleImplIR {
+        ModuleImplIR::try_from((
+            &quote!(),
+            &quote! {
+                impl Token {
+                    pub fn r#type(&self, r#in: u32, r#match: Option<u32>) -> u32 { r#in }
+                }
+            }
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_raw_function_and_argument_are_named_without_the_prefix() {
+        let module = module();
+        let function = &module.functions()[0];
+        assert_eq!(function.name_str(), "type");
+        assert_eq!(
+            function
+                .args()
+                .iter()
+                .map(FnArgIR::name_str)
+                .collect::<Vec<_>>(),
+            vec!["in", "match"]
+        );
+    }
+
+    #[test]
+    fn the_generated_code_names_the_entry_point_and_its_arguments_without_the_prefix() {
+        let module = module();
+        let expanded = [
+            ModuleImplItem::try_from(&module)
+                .unwrap()
+                .to_token_stream()
+                .to_string(),
+            FactoryModuleImplItem::try_from(&module)
+                .unwrap()
+                .to_token_stream()
+                .to_string()
+        ];
+        for code in expanded {
+            assert!(!code.contains("\"r#"), "a raw name in a string: {code}");
+            assert!(code.contains("\"type\""));
+            assert!(code.contains("\"in\""));
+            assert!(code.contains("\"match\""));
+        }
+    }
+
+    #[test]
+    fn a_raw_name_is_the_same_name_for_the_function_kinds_and_the_checks() {
+        let module = ModuleImplIR::try_from((
+            &quote!(),
+            &quote! {
+                impl Token {
+                    pub fn r#init(&mut self) {}
+                }
+            }
+        ))
+        .unwrap();
+        assert!(module.functions()[0].is_constructor());
+        assert!(module.constructor().is_some());
+
+        let reserved_fn: syn::ImplItemFn = syn::parse_quote!(
+            pub fn r#env(&self) {}
+        );
+        assert!(FnIR::try_new_impl(reserved_fn, ImplContext::default()).is_err());
+        let reserved_arg: syn::ImplItemFn = syn::parse_quote!(
+            pub fn transfer(&mut self, r#gas: u64) {}
+        );
+        assert!(FnIR::try_new_impl(reserved_arg, ImplContext::default()).is_err());
+    }
+
+    #[test]
+    fn a_raw_function_keeps_its_raw_rust_name() {
+        let module = module();
+        let function: &FnIR = &module.functions()[0];
+        assert_eq!(function.name().to_string(), "r#type");
+        assert_eq!(function.try_name().to_string(), "try_type");
+    }
+}

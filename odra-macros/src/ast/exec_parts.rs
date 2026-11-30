@@ -115,6 +115,8 @@ struct ExecFnBody {
 /// when the function takes a reference.
 struct ExecArg {
     name: Ident,
+    /// The name in the call: `in` for `r#in`.
+    arg_name: String,
     ty: syn::Type,
     by_ref: bool
 }
@@ -126,6 +128,7 @@ impl ExecFnBody {
             .iter()
             .map(|arg| ExecArg {
                 name: arg.name(),
+                arg_name: arg.name_str(),
                 ty: utils::ty::unreferenced_ty(arg.ty()),
                 by_ref: arg.is_ref()
             })
@@ -174,8 +177,7 @@ impl ToTokens for ExecFnBody {
         let clear_attached_value = self
             .is_payable
             .then(|| quote!(#exec_env.clear_attached_value();));
-        let read_args = args.iter().map(|ExecArg { name, ty, .. }| {
-            let arg_name = name.to_string();
+        let read_args = args.iter().map(|ExecArg { name, arg_name, ty, .. }| {
             quote!(let #name = #exec_env.get_named_arg::<#ty>(#arg_name);)
         });
         let pass_args = args.iter().map(|ExecArg { name, by_ref, .. }| {
