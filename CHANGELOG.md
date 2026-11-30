@@ -23,6 +23,8 @@ Changelog for `odra`.
   `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
   argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
   checks: `r#init` is the constructor, `r#env` is reserved (#757).
+- `odra-bdd`: comparing a `CSPRAmount` or `TokenAmount` built with `new` and a precision above its decimals no
+  longer panics; such a precision means full precision (#804).
 
 ## [2.11.0]
 ### Added
