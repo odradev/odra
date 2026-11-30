@@ -723,4 +723,42 @@ mod test {
         assert_eq!(contract.events_count, 2);
         assert_eq!(contract.current_version, 1);
     }
+
+    #[test]
+    fn switching_capturing_on_starts_known_contracts_from_their_current_events() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc;
+
+        let events = Arc::new(AtomicU32::new(2));
+        let native_events = Arc::new(AtomicU32::new(0));
+        let mut ctx = MockHostContext::new();
+        ctx.expect_register_contract().returning(|_, _, _| ());
+        let count = events.clone();
+        ctx.expect_get_events_count()
+            .returning(move |_| Ok(count.load(Ordering::SeqCst)));
+        let count = native_events.clone();
+        ctx.expect_get_native_events_count()
+            .returning(move |_| Ok(count.load(Ordering::SeqCst)));
+        let env = HostEnv::new(Rc::new(ctx));
+        let address = Address::Contract(ContractPackageHash::new([1; 32]));
+        let counters = |env: &HostEnv| {
+            let contracts = env.deployed_contracts.borrow();
+            let contract = contracts.get(&address).unwrap();
+            (contract.events_count, contract.native_events_count)
+        };
+        env.register_contract(address, "C".to_string(), no_entry_points());
+        assert_eq!(counters(&env), (2, 0));
+
+        // Calls made while not capturing emit events nobody reads.
+        env.set_captures_events(false);
+        events.store(5, Ordering::SeqCst);
+        native_events.store(1, Ordering::SeqCst);
+        env.set_captures_events(true);
+        assert_eq!(counters(&env), (5, 1));
+
+        // Switching it on while it is on leaves the counters to the next call.
+        events.store(7, Ordering::SeqCst);
+        env.set_captures_events(true);
+        assert_eq!(counters(&env), (5, 1));
+    }
 }
