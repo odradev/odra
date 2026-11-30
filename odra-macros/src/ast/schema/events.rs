@@ -1,6 +1,9 @@
 use quote::{format_ident, ToTokens};
 
-use crate::ir::{EnumeratedTypedField, ModuleStructIR};
+use crate::{
+    ast::parts_utils::gated_chain,
+    ir::{EnumeratedTypedField, ModuleStructIR}
+};
 
 /// Emits `impl odra::schema::SchemaEvents for Xxx` for a module: the events of
 /// `#[odra::module(events = [..])]` and of every field, each once, and their custom types.
@@ -26,7 +29,10 @@ impl ToTokens for SchemaEventsItem {
             .iter()
             .map(|f| {
                 let ty = &f.ty;
-                quote::quote!(.chain(<#ty as odra::schema::SchemaEvents>::schema_events()))
+                gated_chain(
+                    &f.cfg_attrs,
+                    quote::quote!(<#ty as odra::schema::SchemaEvents>::schema_events())
+                )
             })
             .collect::<Vec<_>>();
 
@@ -35,7 +41,10 @@ impl ToTokens for SchemaEventsItem {
             .iter()
             .map(|f| {
                 let ty = &f.ty;
-                quote::quote!(.chain(<#ty as odra::schema::SchemaEvents>::custom_types()))
+                gated_chain(
+                    &f.cfg_attrs,
+                    quote::quote!(<#ty as odra::schema::SchemaEvents>::custom_types())
+                )
             })
             .collect::<Vec<_>>();
 

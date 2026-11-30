@@ -36,3 +36,36 @@ fn counter_pack() {
     let actual = HasEventsImplItem::try_from(&module).unwrap();
     test_utils::assert_eq(actual, expected);
 }
+
+#[test]
+fn cfg_field() {
+    let module = test_utils::mock::module_definition_with_cfg();
+    let expected = quote!(
+        impl odra::contract_def::HasEvents for CounterPack {
+            fn events() -> odra::prelude::vec::Vec<odra::contract_def::Event> {
+                let events = odra::prelude::vec![];
+                odra::prelude::BTreeSet::<odra::contract_def::Event>::new()
+                    .into_iter()
+                    .chain(events)
+                    .chain({
+                        let mut items = odra::prelude::vec::Vec::new();
+                        #[cfg(feature = "extra")]
+                        items.extend(<SubModule<Extra> as odra::contract_def::HasEvents>::events());
+                        items
+                    })
+                    .chain(<Var<u32> as odra::contract_def::HasEvents>::events())
+                    .collect()
+            }
+
+            fn event_schemas() -> odra::prelude::BTreeMap<odra::prelude::string::String, odra::casper_event_standard::Schema> {
+                let mut __odra_result = odra::prelude::BTreeMap::new();
+                #[cfg(feature = "extra")]
+                __odra_result.extend(<SubModule<Extra> as odra::contract_def::HasEvents>::event_schemas());
+                __odra_result.extend(<Var<u32> as odra::contract_def::HasEvents>::event_schemas());
+                __odra_result
+            }
+        }
+    );
+    let actual = HasEventsImplItem::try_from(&module).unwrap();
+    test_utils::assert_eq(actual, expected);
+}

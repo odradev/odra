@@ -220,6 +220,19 @@ pub mod mock {
         ModuleImplIR::try_from((&attr, &module))
     }
 
+    /// A module with a field behind `#[cfg]`, whose type may exist only with the cfg on.
+    pub fn module_definition_with_cfg() -> ModuleStructIR {
+        let module = quote!(
+            pub struct CounterPack {
+                counter: Var<u32>,
+                #[cfg(feature = "extra")]
+                extra: SubModule<Extra>
+            }
+        );
+        let attr = quote!();
+        ModuleStructIR::try_from((&attr, &module)).unwrap()
+    }
+
     pub fn module_definition() -> ModuleStructIR {
         let module = quote!(
             pub struct CounterPack {

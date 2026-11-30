@@ -83,3 +83,47 @@ fn test_factory_module() {
     };
     test_utils::assert_eq(item, expected);
 }
+
+#[test]
+fn events_of_cfg_field() {
+    let ir = test_utils::mock::module_definition_with_cfg();
+    let item = SchemaEventsItem::try_from(&ir).unwrap();
+    let expected = quote::quote!(
+        #[automatically_derived]
+        #[cfg(not(target_arch = "wasm32"))]
+        impl odra::schema::SchemaEvents for CounterPack {
+            fn schema_events() -> odra::prelude::Vec<odra::schema::casper_contract_schema::Event> {
+                odra::prelude::vec::Vec::<odra::schema::casper_contract_schema::Event>::new()
+                    .into_iter()
+                    .chain(odra::prelude::vec![])
+                    .chain(<Var<u32> as odra::schema::SchemaEvents>::schema_events())
+                    .chain({
+                        let mut items = odra::prelude::vec::Vec::new();
+                        #[cfg(feature = "extra")]
+                        items.extend(<SubModule<Extra> as odra::schema::SchemaEvents>::schema_events());
+                        items
+                    })
+                    .collect::<odra::prelude::BTreeSet<odra::schema::casper_contract_schema::Event>>()
+                    .into_iter()
+                    .collect()
+            }
+
+            fn custom_types() -> odra::prelude::Vec<Option<odra::schema::casper_contract_schema::CustomType>> {
+                odra::prelude::vec::Vec::<Option<odra::schema::casper_contract_schema::CustomType>>::new()
+                    .into_iter()
+                    .chain(<Var<u32> as odra::schema::SchemaEvents>::custom_types())
+                    .chain({
+                        let mut items = odra::prelude::vec::Vec::new();
+                        #[cfg(feature = "extra")]
+                        items.extend(<SubModule<Extra> as odra::schema::SchemaEvents>::custom_types());
+                        items
+                    })
+                    .collect::<odra::prelude::BTreeSet<Option<odra::schema::casper_contract_schema::CustomType>>>()
+                    .into_iter()
+                    .collect()
+            }
+        }
+    );
+
+    test_utils::assert_eq(item, expected);
+}
