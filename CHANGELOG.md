@@ -36,6 +36,10 @@ Changelog for `odra`.
   variants' fields use, as the schema of a struct lists those of its fields; a contract schema had
   `Paint::Solid(Color)` without `Color`. A type in a variant field now has to implement `SchemaCustomTypes`,
   as a struct field's type does: Odra types and the built-in types do (#734).
+- `odra-build` reads an `Odra.toml` `fqn` with a trailing comment (`fqn = "odra_modules::erc20::Erc20" # erc20`)
+  or in single quotes (`fqn = 'odra_modules::erc20::Erc20'`) as the bare path. The comment or the quotes used
+  to be part of the name, so the contract was not linked by `odra::link_contract_crates!()` (single quotes)
+  and a wasm build without its schema did not warn that the schema was missing (#773).
 
 ## [2.11.0]
 ### Added
