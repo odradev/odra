@@ -194,6 +194,8 @@ Changelog for `odra`.
   It read the delegation of the account's main purse (`BidAddr::DelegatedPurse`), so an account delegator read
   zero. A contract still reads the delegation of its main purse, the way `ContractEnv::delegate` delegates
   (#792).
+- `odra-wasm-client-builder`: a client generated from a single schema file has its `<Contract>Errors` enum, as one
+  generated from a directory of schemas already had (#794).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
