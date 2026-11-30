@@ -59,6 +59,9 @@ Changelog for `odra`.
   `{cspr_amount}` reads `roughly` followed by any whitespace, such as a tab, as its regex allows (#799).
 - `odra-bdd`: comparing a `CSPRAmount` or `TokenAmount` built with `new` and a precision above its decimals no
   longer panics; such a precision means full precision (#804).
+- `HostEnv::set_captures_events(true)` after `set_captures_events(false)` starts every contract the host knows
+  from the events it has at that moment. A contract known before capturing went off kept its old counters, so
+  the events of the calls made while capturing was off showed up in the `last_call()` of the next call (#829).
 
 ## [2.11.0]
 ### Added

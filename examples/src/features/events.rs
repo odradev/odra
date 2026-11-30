@@ -274,6 +274,30 @@ mod tests {
         party.emit();
         assert_eq!(test_env.events_count(&party), 3);
     }
+
+    #[test]
+    fn events_emitted_while_not_capturing_are_not_in_a_later_last_call() {
+        let test_env = odra_test::env();
+        let mut party = PartyContract::deploy(&test_env, NoArgs);
+
+        test_env.set_captures_events(false);
+        party.emit();
+        assert!(party.last_call().events().is_empty());
+
+        test_env.set_captures_events(true);
+        party.emit();
+
+        // Only the events of this call: the ones emitted while not capturing belong to nobody.
+        assert_eq!(party.last_call().events().len(), 1);
+        assert_eq!(party.last_call().native_events().len(), 1);
+        assert_eq!(test_env.events_count(&party), 3);
+        assert_eq!(test_env.native_events_count(&party), 3);
+
+        // Switching capturing on again while it is on keeps counting from the last call.
+        test_env.set_captures_events(true);
+        party.emit();
+        assert_eq!(party.last_call().events().len(), 1);
+    }
 }
 
 /// An event with a field of an `#[odra::odra_type]` struct cannot be emitted: its CLType is

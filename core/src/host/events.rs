@@ -10,12 +10,20 @@ use casper_types::bytesrepr::{Bytes, FromBytes, ToBytes};
 
 impl HostEnv {
     /// Sets the `captures_events` flag, which determines whether events should be captured.
+    ///
+    /// The events emitted while capturing was off belong to nobody's `last_call()`: switching it
+    /// on starts every known contract from the events it has now.
     pub fn set_captures_events(&self, captures: bool) {
-        *self.captures_events.borrow_mut() = captures;
-        if captures {
-            // Initialize events for all deployed contracts if capturing is enabled
-            let contract_addresses: Vec<Address> =
-                self.deployed_contracts.borrow().keys().copied().collect();
+        let was_capturing = self.captures_events.replace(captures);
+        if captures && !was_capturing {
+            let contract_addresses: Vec<Address> = {
+                let mut contracts = self.deployed_contracts.borrow_mut();
+                // The counters of a contract known before capturing went off are stale.
+                contracts
+                    .values_mut()
+                    .for_each(|contract| contract.events_initialized = false);
+                contracts.keys().copied().collect()
+            };
 
             for contract_address in contract_addresses {
                 self.init_events(&contract_address);
