@@ -114,6 +114,14 @@ Changelog for `odra`.
   them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
   which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
   the module (#758).
+- Livenet: the client connects to the node's event stream before it sends a transaction, as
+  `TransactionWatcher::start_watching` documented. The connection used to be opened only after the transaction
+  was sent, so a transaction the node processed before the stream was open had its `TransactionProcessed` event
+  missed, and the call failed with "Timeout waiting for transaction to be processed." after 120 s although the
+  transaction succeeded (#776). Changed behaviour: when the stream cannot be opened (a wrong or unreachable
+  `ODRA_CASPER_LIVENET_EVENTS_URL`) or does not open within 30 s, the transaction is no longer sent; the call
+  fails at once with a `ClientError` ("Error connecting to event stream: ..." or "Timeout connecting to event
+  stream.").
 
 ## [2.11.0]
 ### Added

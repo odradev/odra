@@ -12,33 +12,54 @@ use futures_util::StreamExt;
 use reqwest_eventsource::{Error as EventSourceError, Event, EventSource};
 use std::time::Duration;
 
+/// How long [TransactionWatcher::start_watching] waits for the event stream to open.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Monitors the Casper network event stream for transaction processing events.
 pub struct TransactionWatcher {
     events_url: String,
-    timeout: Duration
+    timeout: Duration,
+    connect_timeout: Duration
 }
 
 impl TransactionWatcher {
     pub fn new(cfg: &CasperClientConfiguration, timeout: Duration) -> Self {
         Self {
             events_url: cfg.events_url.clone(),
-            timeout
+            timeout,
+            connect_timeout: CONNECT_TIMEOUT
         }
     }
 
     /// Starts watching the event stream and returns an active watch handle.
     /// Waits for the connection to open so a transaction submitted right after
     /// this returns can't have its event missed.
+    ///
+    /// Fails with [LivenetError::ClientError] when the stream cannot be opened (the connection
+    /// is refused, the server answers with an error) or does not open within 30 seconds: then
+    /// the transaction must not be sent, its result could not be seen.
     pub async fn start_watching(&self) -> Result<TransactionWatch, LivenetError> {
         log::debug(format!(
             "[WATCHER] Connecting to events stream: {}",
             self.events_url
         ));
-        let es = EventSource::get(&self.events_url);
-        Ok(TransactionWatch {
-            es,
-            timeout: self.timeout
-        })
+        // `EventSource::get` only builds the request; it is sent at the first poll. The first
+        // item of a stream is `Event::Open`, yielded once the server has answered.
+        let mut es = EventSource::get(&self.events_url);
+        let error = match tokio::time::timeout(self.connect_timeout, es.next()).await {
+            Ok(Some(Ok(_))) => {
+                log::debug("[WATCHER] Events stream open.");
+                return Ok(TransactionWatch {
+                    es,
+                    timeout: self.timeout
+                });
+            }
+            Ok(Some(Err(e))) => format!("Error connecting to event stream: {}", e),
+            Ok(None) => String::from("Event stream closed before it opened."),
+            Err(_) => String::from("Timeout connecting to event stream.")
+        };
+        es.close();
+        Err(LivenetError::ClientError(error))
     }
 }
 
@@ -114,5 +135,62 @@ impl TransactionWatch {
         Err(LivenetError::ClientError(
             "Stream ended, transaction not found.".to_string()
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The events URL is a local port: closed (the connection is refused) or bound by a socket
+    //! that accepts the connection and never answers. Nothing reaches a node.
+    use super::TransactionWatcher;
+    use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::error::LivenetError;
+    use std::time::Duration;
+
+    fn start_watching(events_url: &str, connect_timeout: Duration) -> LivenetError {
+        let configuration = CasperClientConfiguration {
+            node_address: "http://127.0.0.1:1".to_string(),
+            events_url: events_url.to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: None
+        };
+        let mut watcher = TransactionWatcher::new(&configuration, Duration::from_secs(60));
+        watcher.connect_timeout = connect_timeout;
+        match crate::utils::block_on(watcher.start_watching()) {
+            Ok(_) => panic!("the stream should not open"),
+            Err(e) => e
+        }
+    }
+
+    #[test]
+    fn a_stream_that_cannot_be_opened_is_a_client_error() {
+        match start_watching("http://127.0.0.1:1/events", Duration::from_secs(30)) {
+            LivenetError::ClientError(message) => assert!(
+                message.starts_with("Error connecting to event stream"),
+                "{message}"
+            ),
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn a_stream_that_does_not_open_in_time_is_a_client_error() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/events", silent.local_addr().unwrap());
+        let started = std::time::Instant::now();
+        match start_watching(&url, Duration::from_millis(300)) {
+            LivenetError::ClientError(message) => {
+                assert_eq!(message, "Timeout connecting to event stream.")
+            }
+            other => panic!("unexpected {other:?}")
+        }
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(300), "{waited:?}");
+        assert!(waited < Duration::from_secs(30), "{waited:?}");
     }
 }

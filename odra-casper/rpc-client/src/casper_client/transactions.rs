@@ -464,13 +464,18 @@ fn put_transaction_error(e: casper_client::Error) -> LivenetError {
 mod tests {
     use super::{GasEntry, ProcessedTransaction};
     use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::casper_client::transaction_watcher::TransactionWatcher;
     use crate::casper_client::CasperClient;
     use crate::error::LivenetError;
     use casper_types::execution::{Effects, ExecutionResult, ExecutionResultV2};
     use casper_types::{account::AccountHash, Gas, InitiatorAddr, TransactionHash, U512};
-    use casper_types::{contracts::ContractPackageHash, RuntimeArgs};
+    use casper_types::{contracts::ContractPackageHash, RuntimeArgs, SecretKey, Timestamp};
     use odra_core::prelude::*;
     use odra_core::{CallDef, DeployReport};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     const CONTRACT: Address = Address::Contract(ContractPackageHash::new([1; 32]));
 
@@ -638,5 +643,135 @@ mod tests {
             call_def,
             casper_types::Timestamp::from(1_000)
         ));
+    }
+
+    /// A node on a local port that answers `account_put_transaction` and serves the events
+    /// stream. Like a fast node, it processes a transaction before it answers the request: the
+    /// `TransactionProcessed` event goes only to the streams that are open when the transaction
+    /// arrives, as a node broadcasts to its current subscribers.
+    struct FastNode {
+        url: String,
+        requests: Arc<Mutex<Vec<String>>>
+    }
+
+    impl FastNode {
+        fn start(execution_result: ExecutionResult) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let streams = Arc::new(Mutex::new(Vec::new()));
+            let execution_result = Arc::new(serde_json::to_value(execution_result).unwrap());
+            let log = requests.clone();
+            std::thread::spawn(move || {
+                for connection in listener.incoming().flatten() {
+                    let (log, streams) = (log.clone(), streams.clone());
+                    let execution_result = execution_result.clone();
+                    std::thread::spawn(move || {
+                        Self::serve(connection, &log, &streams, &execution_result)
+                    });
+                }
+            });
+            Self { url, requests }
+        }
+
+        /// The requests received so far, as `METHOD /path`, in arrival order.
+        fn requests(&self) -> Vec<String> {
+            self.requests.lock().unwrap().clone()
+        }
+
+        fn serve(
+            mut connection: TcpStream,
+            log: &Mutex<Vec<String>>,
+            streams: &Mutex<Vec<TcpStream>>,
+            execution_result: &serde_json::Value
+        ) {
+            let mut reader = BufReader::new(connection.try_clone().unwrap());
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut content_length = 0;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                if header.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            let request: Vec<&str> = request_line.split_whitespace().take(2).collect();
+            log.lock().unwrap().push(request.join(" "));
+
+            if request[0] == "GET" {
+                connection
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+                    .unwrap();
+                streams.lock().unwrap().push(connection);
+                return;
+            }
+
+            let mut body = vec![0; content_length];
+            reader.read_exact(&mut body).unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let hash = &body["params"]["transaction"]["Version1"]["hash"];
+            let event = serde_json::json!({
+                "TransactionProcessed": {
+                    "transaction_hash": { "Version1": hash },
+                    "execution_result": execution_result
+                }
+            });
+            for stream in streams.lock().unwrap().iter_mut() {
+                let _ = stream.write_all(format!("data: {event}\n\n").as_bytes());
+            }
+            let response = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": body["id"],
+                "result": { "api_version": "2.0.0", "transaction_hash": { "Version1": hash } }
+            })
+            .to_string();
+            write!(
+                connection,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{}",
+                response.len(),
+                response
+            )
+            .unwrap();
+        }
+    }
+
+    /// A client of `node` with a throwaway key, waiting at most `timeout` for a transaction.
+    fn client_of(node: &FastNode, timeout: Duration) -> CasperClient {
+        let mut client = CasperClient::new(CasperClientConfiguration {
+            node_address: node.url.clone(),
+            events_url: format!("{}/events", node.url),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![SecretKey::ed25519_from_bytes([7; 32]).unwrap()],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: None
+        });
+        client.watcher = TransactionWatcher::new(&client.configuration, timeout);
+        client
+    }
+
+    #[test]
+    fn the_events_stream_is_open_before_the_transaction_is_sent() {
+        let node = FastNode::start(processed(100, None).execution_result);
+        let client = client_of(&node, Duration::from_secs(2));
+        let to = Address::Account(AccountHash::new([2; 32]));
+
+        let result = client.transfer(to, U512::from(1), Timestamp::now());
+
+        let requests = node.requests();
+        assert_eq!(requests.len(), 2, "{requests:?}");
+        assert_eq!(requests[0], "GET /events", "{requests:?}");
+        assert!(requests[1].starts_with("POST "), "{requests:?}");
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(client.last_transaction_gas(), U512::from(100));
     }
 }
