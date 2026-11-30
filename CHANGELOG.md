@@ -2,6 +2,13 @@
 
 Changelog for `odra`.
 
+## [2.12.0]
+### Fixed
+- `Ownable2Step::renounce_ownership` clears the pending owner. Before, an owner who started a transfer and then
+  renounced left the pending owner set, and that account could still call `accept_ownership` and take over a
+  contract that was meant to have no owner. It now reverts with `CallerNotTheNewOwner`, as in OpenZeppelin's
+  `Ownable2Step` (#774).
+
 ## [2.11.0]
 ### Added
 - `odra-casper-account-manager`: session code that changes a Casper account's multisig configuration, its
