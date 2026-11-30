@@ -49,7 +49,7 @@ fn code<P: AsRef<Path>>(schema_path: P) -> Result<TokenStream> {
                 clients.extend(user_errors);
             }
         }
-        let types = codegen::types_def(types);
+        let types = codegen::types_def(types)?;
 
         Ok(quote::quote! {
             #imports
@@ -60,7 +60,7 @@ fn code<P: AsRef<Path>>(schema_path: P) -> Result<TokenStream> {
     } else {
         let contract_schema = read_schema(schema_path)?;
         let client = codegen::client(&contract_schema);
-        let types = codegen::types_def(contract_schema.types);
+        let types = codegen::types_def(contract_schema.types)?;
 
         Ok(quote::quote! {
             #imports
