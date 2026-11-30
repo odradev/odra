@@ -333,13 +333,17 @@ fn find_odra_toml(dir: &Path) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// The `fqn` of every contract an `Odra.toml` lists.
+/// The `fqn` of every contract an `Odra.toml` lists, without a trailing `#` comment and the
+/// quotes, double or single.
 fn odra_toml_fqns(odra_toml: &str) -> impl Iterator<Item = &str> {
     odra_toml
         .lines()
         .filter_map(|line| line.trim().strip_prefix("fqn"))
         .filter_map(|rest| rest.trim_start().strip_prefix('='))
-        .map(|fqn| fqn.trim().trim_matches('"'))
+        .map(|fqn| {
+            let fqn = fqn.split('#').next().unwrap_or(fqn).trim();
+            fqn.trim_matches(|c| c == '"' || c == '\'')
+        })
 }
 
 /// Checks if the `Odra.toml` closest to `dir` lists a contract named `contract_name`
@@ -514,7 +518,9 @@ mod test {
         std::fs::create_dir_all(&member).unwrap();
         std::fs::write(
             root.join("Odra.toml"),
-            "[[contracts]]\nfqn = \"features::storage::variable::DogContract\"\n\n[[contracts]]\nfqn=\"Counter\"\n"
+            "[[contracts]]\nfqn = \"features::storage::variable::DogContract\"\n\n[[contracts]]\nfqn=\"Counter\"\n\
+             [[contracts]]\nfqn = \"odra_modules::erc20::Erc20\" # erc20\n\
+             [[contracts]]\nfqn = \"Bare\"# x\n[[contracts]]\nfqn = 'odra_modules::cep18_token::Cep18'\n"
         )
         .unwrap();
 
@@ -522,6 +528,10 @@ mod test {
         assert!(super::odra_toml_lists_contract(&root, "DogContract"));
         assert!(super::odra_toml_lists_contract(&member, "DogContract"));
         assert!(super::odra_toml_lists_contract(&root, "Counter"));
+        // A trailing comment and single quotes are not part of the fqn (#773).
+        assert!(super::odra_toml_lists_contract(&root, "Erc20"));
+        assert!(super::odra_toml_lists_contract(&root, "Bare"));
+        assert!(super::odra_toml_lists_contract(&root, "Cep18"));
         // Only the last segment of the fqn matches.
         assert!(!super::odra_toml_lists_contract(&root, "variable"));
         assert!(!super::odra_toml_lists_contract(&root, "Dog"));
@@ -761,6 +771,35 @@ fqn = "Bare"
         );
         assert!(super::contract_crates("", manifest).is_empty());
         assert_eq!(super::contract_crates_source(&[]).lines().count(), 1);
+
+        // A trailing comment and single quotes (#773).
+        let manifest = "[dependencies]\nodra = \"2\"\nmy-dep = \"1\"\n";
+        let odra_toml = "[[contracts]]\nfqn = 'my_dep::Token' # x\n";
+        assert_eq!(super::contract_crates(odra_toml, manifest), ["my_dep"]);
+    }
+
+    #[test]
+    fn test_odra_toml_fqns() {
+        let odra_toml = r##"
+[[contracts]]
+fqn = "odra_modules::erc20::Erc20" # erc20
+[[contracts]]
+fqn='odra_modules::cep18_token::Cep18'
+[[contracts]]
+fqn = "Bare"# no space before the comment
+[[contracts]]
+fqn = Unquoted
+# fqn = "commented_out::Contract"
+"##;
+        assert_eq!(
+            super::odra_toml_fqns(odra_toml).collect::<Vec<_>>(),
+            [
+                "odra_modules::erc20::Erc20",
+                "odra_modules::cep18_token::Cep18",
+                "Bare",
+                "Unquoted"
+            ]
+        );
     }
 
     #[test]
