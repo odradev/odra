@@ -15,6 +15,7 @@ casper-event-standard = { workspace = true }
 casper-types = { workspace = true }
 
 anyhow = { workspace = true }
+base64 = { workspace = true }
 num-traits = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }

@@ -4,6 +4,12 @@ Changelog for `odra`.
 
 ## [2.12.0]
 ### Fixed
+- The `odra::named_keys` macros need nothing but the `odra` dependency. `base64_encoded_key_value_storage!`
+  expanded to `use base64::...`, so the calling crate had to depend on `base64` itself; it now encodes the key with
+  the new `odra::utils::base64_encode` (the same standard encoding, so the dictionary keys do not change). The
+  macros no longer need `use odra::prelude::*` for `String` and `UnwrapOrRevert`, nor `Module` for `env()`, and the
+  4-argument `compound_key_value_storage!` no longer needs the macro imported by name. `odra-modules` drops its
+  `base64` dependency (#837).
 - `Ownable2Step::renounce_ownership` clears the pending owner. Before, an owner who started a transfer and then
   renounced left the pending owner set, and that account could still call `accept_ownership` and take over a
   contract that was meant to have no owner. It now reverts with `CallerNotTheNewOwner`, as in OpenZeppelin's
