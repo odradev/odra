@@ -132,4 +132,16 @@ mod test {
         let call_def = CallDef::new("my_method", true, RuntimeArgs::new());
         assert!(call_def.is_mut());
     }
+
+    use casper_types::U512;
+
+    #[test]
+    fn with_amount_sets_the_amount() {
+        let call_def = CallDef::new("a", false, RuntimeArgs::new());
+        assert_eq!(call_def.amount(), U512::zero());
+
+        let call_def = call_def.with_amount(U512::from(5));
+        assert_eq!(call_def.amount(), U512::from(5));
+        assert_eq!(call_def.entry_point(), "a");
+    }
 }

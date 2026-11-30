@@ -724,4 +724,320 @@ mod tests {
         let path_key = env.child(1).child(20).current_key();
         assert_ne!(small_key, path_key);
     }
+
+    use crate::casper_types::CLType;
+    use crate::test_context::{with_context, MemoryContext};
+
+    fn address(n: u8) -> Address {
+        Address::Account(casper_types::account::AccountHash::new([n; 32]))
+    }
+
+    fn schema(ty: CLType) -> Schema {
+        let mut schema = Schema::new();
+        schema.with_elem("value", ty);
+        schema
+    }
+
+    fn stored_schemas(env: &ContractEnv) -> Schemas {
+        env.get_named_value(EVENTS_SCHEMA).unwrap()
+    }
+
+    #[test]
+    fn nth_caller_counts_back_from_the_caller() {
+        let (env, _) = with_context(MemoryContext {
+            call_stack: vec![address(1), address(2), address(3)],
+            ..Default::default()
+        });
+
+        assert_eq!(env.nth_caller(0), Some(address(2)));
+        assert_eq!(env.nth_caller(1), Some(address(1)));
+        assert_eq!(env.nth_caller(2), None);
+    }
+
+    #[test]
+    fn block_time_in_millis_and_seconds() {
+        let (env, _) = with_context(MemoryContext {
+            block_time: 5_500,
+            ..Default::default()
+        });
+
+        assert_eq!(env.get_block_time(), 5_500);
+        assert_eq!(env.get_block_time_millis(), 5_500);
+        assert_eq!(env.get_block_time_secs(), 5);
+    }
+
+    #[test]
+    fn non_reentrant_guard_is_released_after_the_call() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.non_reentrant_before();
+        exec.non_reentrant_after();
+        exec.non_reentrant_before();
+    }
+
+    #[test]
+    #[should_panic(expected = "ReentrantCall")]
+    fn non_reentrant_guard_rejects_a_nested_call() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.non_reentrant_before();
+        exec.non_reentrant_before();
+    }
+
+    #[test]
+    fn migrate_schemas_adds_new_and_keeps_equal_ones() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env.clone());
+
+        exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::U32))]));
+        exec.migrate_schemas(BTreeMap::from([
+            ("A".to_string(), schema(CLType::U32)),
+            ("B".to_string(), schema(CLType::Bool))
+        ]));
+
+        let schemas = stored_schemas(&env);
+        assert_eq!(schemas.0.len(), 2);
+        assert_eq!(schemas.0["A"], schema(CLType::U32));
+        assert_eq!(schemas.0["B"], schema(CLType::Bool));
+    }
+
+    #[test]
+    #[should_panic(expected = "SchemaMismatch")]
+    fn migrate_schemas_rejects_a_changed_schema() {
+        let (env, _) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::U32))]));
+        exec.migrate_schemas(BTreeMap::from([("A".to_string(), schema(CLType::Bool))]));
+    }
+
+    use crate::args::Maybe;
+    use crate::test_context::{bytes_of, Minted};
+
+    #[test]
+    fn get_named_arg_reads_a_required_and_an_optional_arg() {
+        let (env, _) = with_context(MemoryContext {
+            named_args: BTreeMap::from([(
+                String::from("x"),
+                Bytes::from(5u32.to_bytes().unwrap())
+            )]),
+            ..Default::default()
+        });
+        let exec = ExecutionEnv::new(env);
+
+        assert_eq!(exec.get_named_arg::<u32>("x"), 5);
+        assert!(exec.get_named_arg::<Maybe<u32>>("y").is_none());
+        assert_eq!(exec.get_named_arg::<Maybe<u32>>("x").unwrap_or(0), 5);
+    }
+
+    #[test]
+    #[should_panic(expected = "MissingArg")]
+    fn a_missing_required_arg_reverts_with_the_backend_error() {
+        let (env, _) = with_context(MemoryContext::default());
+        ExecutionEnv::new(env).get_named_arg::<u32>("x");
+    }
+
+    #[test]
+    fn pseudorandom_bytes_start_with_the_seed() {
+        let seed = [7u8; 32];
+        let (env, _) = with_context(MemoryContext {
+            random_seed: seed,
+            ..Default::default()
+        });
+
+        assert_eq!(env.pseudorandom_bytes(16), seed[..16].to_vec());
+        let long = env.pseudorandom_bytes(64);
+        assert_eq!(long.len(), 64);
+        assert_eq!(long[..32], seed);
+        assert!(long[32..].iter().any(|b| *b != 0));
+    }
+
+    #[test]
+    fn pseudorandom_number_depends_on_the_seed() {
+        let numbers: BTreeSet<U512> = (0..32u8)
+            .map(|n| {
+                let (env, _) = with_context(MemoryContext {
+                    random_seed: [n; 32],
+                    ..Default::default()
+                });
+                env.pseudorandom_number(U512::from(10))
+            })
+            .collect();
+        assert!(numbers.len() > 1, "{numbers:?}");
+    }
+
+    #[test]
+    fn pseudorandom_number_is_below_the_bound() {
+        for n in 0..32u8 {
+            let (env, _) = with_context(MemoryContext {
+                random_seed: [n; 32],
+                ..Default::default()
+            });
+            assert!(env.pseudorandom_number(U512::from(10)) < U512::from(10));
+            // For a power of two the accepted candidates go up to twice the bound.
+            assert!(env.pseudorandom_number(U512::from(8)) < U512::from(8));
+        }
+    }
+
+    #[test]
+    fn events_and_native_events_go_to_their_own_channel() {
+        let (env, ctx) = with_context(MemoryContext::default());
+
+        env.emit_event(Minted { amount: 1 });
+        env.emit_native_event(Minted { amount: 2 });
+
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&Minted { amount: 1 })]
+        );
+        assert_eq!(
+            ctx.native_events.borrow().clone(),
+            vec![bytes_of(&Minted { amount: 2 })]
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "CouldNotDeserializeSignature")]
+    fn verify_signature_reverts_on_bytes_that_are_not_a_signature() {
+        let (env, _) = with_context(MemoryContext::default());
+        let key = PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap());
+        env.verify_signature(&Bytes::from(vec![1]), &Bytes::from(vec![9, 9]), &key);
+    }
+
+    #[test]
+    fn a_path_holds_eight_levels() {
+        let env = make_env();
+        let deep = (0..MAX_PATH_LEN as u8).fold(env, |env, i| env.child(i));
+        assert_eq!(deep.path_len as usize, MAX_PATH_LEN);
+    }
+
+    #[test]
+    #[should_panic(expected = "PathIndexOutOfBounds")]
+    fn a_ninth_level_reverts() {
+        let (env, _) = with_context(MemoryContext::default());
+        let deep = (0..MAX_PATH_LEN as u8).fold((*env).clone(), |env, i| env.child(i));
+        deep.child(1);
+    }
+
+    #[test]
+    fn the_attached_value_is_handled_and_cleared_by_the_backend() {
+        let (env, ctx) = with_context(MemoryContext::default());
+        let exec = ExecutionEnv::new(env);
+
+        exec.handle_attached_value();
+        exec.clear_attached_value();
+
+        assert_eq!(
+            *ctx.borrow().attached_value_calls.borrow(),
+            vec!["handle", "clear"]
+        );
+    }
+
+    #[test]
+    fn remove_dictionary_drops_its_values() {
+        let (env, _) = with_context(MemoryContext::default());
+        env.set_dictionary_value("d", b"k", 1u32);
+        assert_eq!(env.get_dictionary_value::<u32, _>("d", b"k"), Some(1));
+
+        env.remove_dictionary("d");
+
+        assert_eq!(env.get_dictionary_value::<u32, _>("d", b"k"), None);
+    }
+
+    #[test]
+    fn caller_and_self_address_come_from_the_backend() {
+        let (env, _) = with_context(MemoryContext {
+            call_stack: vec![address(1), address(2), address(3)],
+            ..Default::default()
+        });
+
+        assert_eq!(env.caller(), address(2));
+        assert_eq!(env.self_address(), address(3));
+    }
+
+    #[test]
+    fn the_execution_env_emits_a_regular_event() {
+        let (env, ctx) = with_context(MemoryContext::default());
+
+        ExecutionEnv::new(env).emit_event(Minted { amount: 1 });
+
+        let ctx = ctx.borrow();
+        assert_eq!(
+            ctx.events.borrow().clone(),
+            vec![bytes_of(&Minted { amount: 1 })]
+        );
+        assert!(ctx.native_events.borrow().is_empty());
+    }
+
+    #[test]
+    fn delegate_and_undelegate_go_to_the_backend() {
+        let (env, ctx) = with_context(MemoryContext::default());
+        let key = PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap());
+
+        env.delegate(key.clone(), U512::from(5));
+        env.undelegate(key, U512::from(2));
+
+        assert_eq!(
+            *ctx.borrow().delegations.borrow(),
+            vec![("delegate", U512::from(5)), ("undelegate", U512::from(2))]
+        );
+    }
+
+    #[test]
+    fn hash_is_the_backend_hash_of_the_value() {
+        let (env, _) = with_context(MemoryContext::default());
+        assert_eq!(env.hash(b"abc"), casper_types::Digest::hash(b"abc").value());
+    }
+
+    #[test]
+    fn the_backend_queries_get_their_arguments() {
+        let (env, ctx) = with_context(MemoryContext {
+            call_stack: vec![address(1), address(2)],
+            ..Default::default()
+        });
+        let key = PublicKey::from(&casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap());
+        let key_byte = U512::from(key.to_account_hash().value()[0]);
+
+        let result: u32 =
+            env.call_contract(address(6), CallDef::new("run", true, RuntimeArgs::new()));
+        assert_eq!(result, 6);
+        assert_eq!(env.attached_value(), U512::from(3));
+        assert_eq!(env.self_balance(), U512::from(4));
+        assert_eq!(env.delegated_amount(key.clone()), key_byte);
+        assert_eq!(env.get_validator_info(key).unwrap().staked_amount, key_byte);
+        assert_eq!(env.call_stack(), vec![address(1), address(2)]);
+        assert_eq!(*ctx.borrow().log.borrow(), vec!["call 6 run"]);
+    }
+
+    #[test]
+    fn the_backend_commands_get_their_arguments() {
+        let (env, ctx) = with_context(MemoryContext::default());
+
+        env.transfer_tokens(&address(5), &U512::from(9));
+        env.debug("hello");
+        env.set_dictionary_value("d", b"k", 1u32);
+        env.init_dictionary("d");
+
+        assert_eq!(
+            *ctx.borrow().log.borrow(),
+            vec!["transfer 9 to 5", "debug hello", "init_dictionary d"]
+        );
+        assert_eq!(env.get_dictionary_value::<u32, _>("d", b"k"), Some(1));
+    }
+
+    #[test]
+    fn verify_signature_checks_a_signature_made_with_the_key() {
+        let (env, _) = with_context(MemoryContext::default());
+        let secret = casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap();
+        let key = PublicKey::from(&secret);
+        let message = Bytes::from(b"hello".to_vec());
+        let signature = casper_types::crypto::sign(&message, &secret, &key);
+        let signature = Bytes::from(signature.to_bytes().unwrap());
+
+        assert!(env.verify_signature(&message, &signature, &key));
+        assert!(!env.verify_signature(&Bytes::from(b"other".to_vec()), &signature, &key));
+    }
 }

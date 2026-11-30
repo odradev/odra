@@ -143,4 +143,66 @@ mod tests {
             }
         }
     }
+
+    use crate::casper_types::bytesrepr::Bytes;
+    use crate::casper_types::U512;
+
+    /// A contract whose entry points answer with their own name.
+    fn container(entry_points: Vec<EntryPoint>) -> ContractContainer {
+        let caller = EntryPointsCaller::new(entry_points, |_, call_def| {
+            Ok(Bytes::from(call_def.entry_point().as_bytes().to_vec()))
+        });
+        ContractContainer::new("C", caller)
+    }
+
+    fn ep(name: &str) -> EntryPoint {
+        EntryPoint::new(String::from(name), vec![])
+    }
+
+    fn call(name: &str, amount: u64) -> CallDef {
+        CallDef::new(name, true, RuntimeArgs::new()).with_amount(U512::from(amount))
+    }
+
+    #[test]
+    fn a_call_needs_an_entry_point_of_that_name() {
+        let c = container(vec![ep("a"), ep("b")]);
+
+        assert_eq!(
+            c.call(test_env(), call("b", 0)),
+            Ok(Bytes::from(b"b".to_vec()))
+        );
+        assert_eq!(
+            c.call(test_env(), call("x", 0)),
+            Err(OdraError::VmError(VmError::NoSuchMethod(String::from("x"))))
+        );
+        assert_eq!(c.name(), "C");
+    }
+
+    #[test]
+    fn tokens_need_a_payable_entry_point() {
+        let c = container(vec![
+            ep("a"),
+            EntryPoint::new_payable(String::from("p"), vec![]),
+        ]);
+
+        assert_eq!(
+            c.call(test_env(), call("a", 1)),
+            Err(OdraError::ExecutionError(ExecutionError::NonPayable))
+        );
+        assert!(c.call(test_env(), call("a", 0)).is_ok());
+        assert!(c.call(test_env(), call("p", 1)).is_ok());
+    }
+
+    #[test]
+    fn init_can_be_called_only_before_the_installation_ends() {
+        let mut c = container(vec![ep("init")]);
+        assert!(c.call(test_env(), call("init", 0)).is_ok());
+
+        c.post_install();
+
+        assert_eq!(
+            c.call(test_env(), call("init", 0)),
+            Err(OdraError::VmError(VmError::InvalidContext))
+        );
+    }
 }

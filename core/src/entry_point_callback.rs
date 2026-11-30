@@ -137,3 +137,52 @@ impl Argument {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caller() -> EntryPointsCaller {
+        EntryPointsCaller::new(
+            vec![
+                EntryPoint::new(String::from("a"), vec![]),
+                EntryPoint::new_payable(String::from("b"), vec![]),
+                EntryPoint::new_offchain(String::from("c"), vec![]),
+            ],
+            |_, _| Ok(Bytes::new())
+        )
+    }
+
+    #[test]
+    fn entry_points_are_found_and_removed_by_name() {
+        let mut caller = caller();
+        assert!(caller.has_entry_point("b"));
+        assert!(!caller.has_entry_point("x"));
+
+        caller.remove_entry_point("b");
+
+        let names: Vec<&str> = caller
+            .entry_points()
+            .iter()
+            .map(|ep| ep.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["a", "c"]);
+        assert!(!caller.has_entry_point("b"));
+    }
+
+    #[test]
+    fn the_kinds_of_entry_points() {
+        let caller = caller();
+        let kinds: Vec<(bool, bool)> = caller
+            .entry_points()
+            .iter()
+            .map(|ep| (ep.is_payable, ep.is_offchain))
+            .collect();
+        assert_eq!(kinds, vec![(false, false), (true, false), (false, true)]);
+    }
+
+    #[test]
+    fn an_argument_has_the_cl_type_of_its_rust_type() {
+        assert_eq!(Argument::new::<u32>(String::from("a")).ty, CLType::U32);
+    }
+}

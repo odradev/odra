@@ -45,3 +45,22 @@ fn exceeds_u256(value: U512) -> bool {
     let max_u256 = (U512::one() << 256) - 1;
     value > max_u256
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_u512_converts_to_u256_up_to_its_max() {
+        let max = (U512::one() << 256) - 1;
+        assert_eq!(max.to_u256(), Ok(U256::MAX));
+        assert_eq!((U512::one() << 200).to_u256(), Ok(U256::one() << 200));
+        assert!((max + 1).to_u256().is_err());
+    }
+
+    #[test]
+    fn a_u256_converts_to_u512() {
+        assert_eq!((U256::one() << 200).to_u512(), U512::one() << 200);
+        assert_eq!(U256::from(5).to_u512(), U512::from(5));
+    }
+}

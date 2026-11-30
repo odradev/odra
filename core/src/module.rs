@@ -138,3 +138,69 @@ impl<T: Module> DerefMut for SubModule<T> {
         self.module_mut()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_context::{key_of, memory_env};
+
+    struct Counter {
+        env: Rc<ContractEnv>,
+        value: Var<u32>
+    }
+
+    impl Module for Counter {
+        fn new(env: Rc<ContractEnv>) -> Self {
+            let value = Var::instance(env.clone(), 0);
+            Self { env, value }
+        }
+
+        fn env(&self) -> Rc<ContractEnv> {
+            self.env.clone()
+        }
+    }
+
+    /// A submodule at field 2 stores its own field 0 under the path [2, 0].
+    #[test]
+    fn a_submodule_lives_under_its_own_index() {
+        let (env, ctx) = memory_env();
+        let mut sub = SubModule::<Counter>::instance(env, 2);
+
+        sub.value.set(7);
+
+        assert_eq!(sub.module().value.get(), Some(7));
+        let values = ctx.borrow().values.borrow().clone();
+        assert!(values.contains_key(&key_of(&[0, 0, 0, 0x20])));
+    }
+
+    impl crate::contract_def::HasEvents for Counter {
+        fn events() -> Vec<crate::contract_def::Event> {
+            vec![crate::contract_def::Event {
+                name: String::from("Counted"),
+                args: vec![]
+            }]
+        }
+
+        fn event_schemas() -> BTreeMap<String, casper_event_standard::Schema> {
+            BTreeMap::from([(
+                String::from("Counted"),
+                casper_event_standard::Schema::new()
+            )])
+        }
+    }
+
+    #[test]
+    fn a_submodule_has_the_event_schemas_of_its_module() {
+        let schemas = SubModule::<Counter>::event_schemas();
+        assert_eq!(schemas.keys().collect::<Vec<_>>(), vec!["Counted"]);
+    }
+
+    #[test]
+    fn a_submodule_has_the_events_of_its_module() {
+        let names: Vec<String> = SubModule::<Counter>::events()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, vec!["Counted"]);
+    }
+}

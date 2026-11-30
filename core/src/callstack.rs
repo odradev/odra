@@ -299,4 +299,61 @@ mod tests {
             CallDef::new("a", false, RuntimeArgs::default()).with_amount(amount)
         )
     }
+
+    #[test]
+    fn previous_is_the_element_below_the_top() {
+        let mut stack = Callstack::default();
+        stack.push(mock_account_element());
+        stack.push(mock_contract_element());
+        stack.push(mock_contract_element_with_value(U512::from(5)));
+
+        assert_eq!(stack.previous(), &mock_contract_element());
+        assert_eq!(stack.first(), mock_account_element());
+    }
+
+    #[test]
+    fn an_account_on_top_has_no_value_attached() {
+        let mut stack = Callstack::default();
+        stack.push(mock_account_element());
+        assert_eq!(stack.attached_value(), U512::zero());
+
+        stack.push(mock_contract_element());
+        stack.attach_value(U512::from(7));
+        assert_eq!(stack.attached_value(), U512::from(7));
+    }
+
+    #[test]
+    fn record_lists_the_stack_from_the_top() {
+        let mut stack = Callstack::default();
+        stack.push(mock_account_element());
+        let mut args = RuntimeArgs::new();
+        args.insert("x", 5u32).unwrap();
+        stack.push(CallstackElement::new_contract_call(
+            "C".to_string(),
+            Address::new(PACKAGE_HASH).unwrap(),
+            CallDef::new("run", true, args)
+        ));
+
+        stack.record();
+        stack.record();
+
+        let record = stack.record_to_string();
+        let lines: Vec<&str> = record.split('\n').collect();
+        assert_eq!(lines.len(), 4, "{record}");
+        assert_eq!(lines[0], "  ↳ contract: \"C\"");
+        assert_eq!(lines[1], "    ↳ entry point: run");
+        assert!(lines[2].starts_with("      ↳ arg: \"x\" - "), "{record}");
+        assert!(lines[3].starts_with("  ↳ caller: Account("), "{record}");
+    }
+
+    #[test]
+    fn pop_takes_the_top_off() {
+        let mut stack = Callstack::default();
+        stack.push(mock_account_element());
+        stack.push(mock_contract_element());
+
+        assert_eq!(stack.pop(), Some(mock_contract_element()));
+        assert_eq!(stack.size(), 1);
+        assert_eq!(stack.current(), &mock_account_element());
+    }
 }

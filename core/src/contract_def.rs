@@ -452,4 +452,89 @@ mod tests {
     fn the_schema_of_a_contract_with_such_an_event_is_not_generated() {
         ContractBlueprint::new::<Exchange>();
     }
+
+    #[test]
+    fn validate_names_the_fields_without_a_concrete_type() {
+        let one = event(vec![arg("a", CLType::Any), arg("b", CLType::U8)]);
+        let err = one.validate().unwrap_err();
+        assert!(
+            err.contains("event `Traded`: field `a` has no concrete CLType"),
+            "{err}"
+        );
+
+        let two = event(vec![arg("a", CLType::Any), arg("b", CLType::Any)]);
+        let err = two.validate().unwrap_err();
+        assert!(
+            err.contains("fields `a`, `b` have no concrete CLType"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn has_any_needs_one_field_only() {
+        let mixed = event(vec![arg("a", CLType::U8), arg("b", CLType::Any)]);
+        assert!(mixed.has_any());
+    }
+
+    #[test]
+    #[should_panic(expected = "Contract `C`: event `Traded`")]
+    fn assert_events_can_be_emitted_panics_for_a_single_bad_event() {
+        assert_events_can_be_emitted("C", &[event(vec![arg("a", CLType::Any)])]);
+    }
+
+    #[test]
+    fn cl_type_has_any_looks_at_every_part() {
+        let any = || Box::new(CLType::Any);
+        let u8 = || Box::new(CLType::U8);
+        assert!(cl_type_has_any(&CLType::Result {
+            ok: u8(),
+            err: any()
+        }));
+        assert!(cl_type_has_any(&CLType::Tuple2([any(), u8()])));
+        assert!(cl_type_has_any(&CLType::Tuple3([any(), u8(), u8()])));
+        assert!(cl_type_has_any(&CLType::Tuple3([u8(), any(), u8()])));
+    }
+
+    struct Good;
+
+    impl HasIdent for Good {
+        fn ident() -> String {
+            String::from("Good")
+        }
+    }
+
+    impl HasEvents for Good {
+        fn events() -> Vec<Event> {
+            vec![event(vec![arg("a", CLType::U8)])]
+        }
+    }
+
+    impl HasEntrypoints for Good {
+        fn entrypoints() -> Vec<Entrypoint> {
+            vec![Entrypoint {
+                name: String::from("run"),
+                args: vec![],
+                is_mutable: true,
+                return_ty: CLType::Unit,
+                ty: EntrypointType::Public,
+                attributes: vec![]
+            }]
+        }
+    }
+
+    #[test]
+    fn a_blueprint_has_the_name_events_and_entry_points_of_the_contract() {
+        let blueprint = ContractBlueprint::new::<Good>();
+        assert_eq!(blueprint.name, "Good");
+        assert_eq!(blueprint.events.len(), 1);
+        assert_eq!(blueprint.entrypoints.len(), 1);
+        assert_eq!(blueprint.entrypoints[0].name, "run");
+    }
+
+    #[test]
+    fn into_event_describes_the_event_and_its_required_fields() {
+        let event = crate::test_context::Minted::into_event();
+        assert_eq!(event.name, "Minted");
+        assert_eq!(event.args, vec![arg("amount", CLType::U32)]);
+    }
 }

@@ -34,6 +34,8 @@ pub mod module;
 mod named_keys;
 pub mod prelude;
 mod sequence;
+#[cfg(test)]
+mod test_context;
 pub mod uints;
 mod unwrap_or_revert;
 pub mod utils;

@@ -127,4 +127,35 @@ mod tests {
             "Contract call: test - 1.0 CSPR"
         );
     }
+
+    #[test]
+    fn cspr_keeps_every_decimal() {
+        assert_eq!(cspr_pretty_string(&U512::from(1_500_000_000u64)), "1.5");
+        assert_eq!(
+            cspr_pretty_string(&U512::from(2_000_000_001u64)),
+            "2.000000001"
+        );
+        assert_eq!(cspr_pretty_string(&U512::zero()), "0.0");
+    }
+
+    #[test]
+    fn a_gas_report_has_a_line_per_deploy() {
+        let mut report = GasReport::new();
+        report.push(DeployReport::WasmDeploy {
+            gas: U512::from(1000),
+            file_name: String::from("a.wasm")
+        });
+        report.push(DeployReport::ContractCall {
+            gas: U512::from(1_000_000_000),
+            contract_address: Address::Account(AccountHash([0; 32])),
+            call_def: CallDef::new("run", false, RuntimeArgs::new())
+        });
+
+        assert_eq!(
+            report.to_string(),
+            "Wasm deploy: a.wasm - 0.000001 CSPR\nContract call: run - 1.0 CSPR\n"
+        );
+        assert_eq!(report.iter().count(), 2);
+        assert_eq!(report.into_iter().count(), 2);
+    }
 }

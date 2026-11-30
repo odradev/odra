@@ -126,3 +126,99 @@ impl<
         var.subtract(value);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_context::{key_of, memory_env};
+
+    struct Counter {
+        env: Rc<ContractEnv>,
+        value: Var<u32>
+    }
+
+    impl Module for Counter {
+        fn new(env: Rc<ContractEnv>) -> Self {
+            let value = Var::instance(env.clone(), 0);
+            Self { env, value }
+        }
+
+        fn env(&self) -> Rc<ContractEnv> {
+            self.env.clone()
+        }
+    }
+
+    #[test]
+    fn keys_hold_their_own_values() {
+        let (env, _) = memory_env();
+        let mut mapping = Mapping::<u32, u32>::instance(env, 4);
+
+        mapping.set(&1, 10);
+        mapping.set(&2, 20);
+
+        assert_eq!(mapping.get(&1), Some(10));
+        assert_eq!(mapping.get(&2), Some(20));
+        assert_eq!(mapping.get(&3), None);
+        assert_eq!(mapping.get_or_default(&1), 10);
+        assert_eq!(mapping.get_or_default(&3), 0);
+    }
+
+    /// Storage layout: the packed path of the mapping, then the key's bytes. Written out
+    /// literally, so a layout change fails here.
+    #[test]
+    fn storage_layout_is_stable() {
+        let (env, ctx) = memory_env();
+        let mut mapping = Mapping::<u32, u32>::instance(env, 4);
+        mapping.set(&1, 10);
+
+        let values = ctx.borrow().values.borrow().clone();
+        assert_eq!(values.len(), 1);
+        let stored = values.get(&key_of(&[0, 0, 0, 4, 1, 0, 0, 0])).unwrap();
+        assert_eq!(stored.as_slice(), &10u32.to_le_bytes());
+    }
+
+    #[test]
+    fn add_and_subtract_per_key() {
+        let (env, _) = memory_env();
+        let mut mapping = Mapping::<u32, u32>::instance(env, 4);
+
+        mapping.add(&1, 5);
+        mapping.add(&1, 2);
+        mapping.add(&2, 1);
+        mapping.subtract(&1, 3);
+
+        assert_eq!(mapping.get(&1), Some(4));
+        assert_eq!(mapping.get(&2), Some(1));
+    }
+
+    #[test]
+    fn modules_per_key_are_separate_and_stored_under_the_mapping() {
+        let (env, ctx) = memory_env();
+        let mapping = Mapping::<u32, Counter>::instance(env, 4);
+
+        mapping.module(&1).value.set(7);
+
+        assert_eq!(mapping.module(&1).value.get(), Some(7));
+        assert_eq!(mapping.module(&2).value.get(), None);
+        // path [4, 0] packs to 0x40, then the key
+        let values = ctx.borrow().values.borrow().clone();
+        assert!(values.contains_key(&key_of(&[0, 0, 0, 0x40, 1, 0, 0, 0])));
+    }
+
+    #[test]
+    fn lists_per_key_are_separate_and_stored_under_the_mapping() {
+        let (env, ctx) = memory_env();
+        let mapping = Mapping::<u32, List<u32>>::instance(env, 4);
+
+        mapping.list(&1).push(7);
+        mapping.list(&1).push(8);
+        mapping.list(&2).push(9);
+
+        assert_eq!(mapping.list(&1).iter().collect::<Vec<_>>(), vec![7, 8]);
+        assert_eq!(mapping.list(&2).iter().collect::<Vec<_>>(), vec![9]);
+        // the length of the list under key 1: path [4, 1] packs to 0x41, then the key
+        let values = ctx.borrow().values.borrow().clone();
+        let len = values.get(&key_of(&[0, 0, 0, 0x41, 1, 0, 0, 0])).unwrap();
+        assert_eq!(len.as_slice(), &2u32.to_le_bytes());
+    }
+}

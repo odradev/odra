@@ -29,3 +29,19 @@ impl ValidatorInfo {
         self.minimum_delegation_amount = minimum_delegation_amount;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_setters_change_the_info() {
+        let mut info = ValidatorInfo::new(U512::from(1), 2);
+
+        info.set_staked_amount(U512::from(5));
+        info.set_minimum_delegation_amount(7);
+
+        assert_eq!(info.staked_amount, U512::from(5));
+        assert_eq!(info.minimum_delegation_amount, 7);
+    }
+}

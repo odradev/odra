@@ -1,0 +1,2343 @@
+# Mutation testing of odra-core with mewtwo (cargo mewtwo skill).
+# Tier 1 is the crate's own tests; tier 2 runs the OdraVM suites above it
+# (odra-vm, odra-modules, the examples), only on a mutant that tier 1 lets through.
+[mewtwo]
+build-command = "cargo build -p odra-core"
+test-all-command = [
+    "cargo test -p odra-core",
+    "cargo test -p odra-vm && cargo test -p odra-modules --lib && cargo test -p odra-examples --lib",
+]
+test-one-command = "cargo test -p odra-core -- --exact TEST_NAME"
+
+[[mutations]]
+name = "arith_add_reports_sub_error"
+file = "src/arithmetic.rs"
+pattern = "true => Err(ArithmeticsError::AdditionOverflow.into()),"
+change = "true => Err(ArithmeticsError::SubtractingOverflow.into()),"
+
+[[mutations]]
+name = "arith_u256_drops_high_limb"
+file = "src/arithmetic.rs"
+pattern = "U256([n as u64, (n >> 64) as u64, 0, 0])"
+change = "U256([n as u64, 0, 0, 0])"
+
+[[mutations]]
+name = "list_push_keeps_len"
+file = "src/list.rs"
+pattern = "self.current_index.set(next_index + 1);"
+change = "self.current_index.set(next_index);"
+
+[[mutations]]
+name = "list_replace_bound_off_by_one"
+file = "src/list.rs"
+pattern = "if index >= self.len() {"
+change = "if index > self.len() {"
+
+[[mutations]]
+name = "list_replace_not_stored"
+file = "src/list.rs"
+pattern = """
+        self.values.set(&index, value);
+        prev_value"""
+change = """
+        let _ = value;
+        prev_value"""
+
+[[mutations]]
+name = "list_pop_keeps_len"
+file = "src/list.rs"
+pattern = "self.current_index.set(last);"
+change = ""
+
+[[mutations]]
+name = "list_pop_takes_first"
+file = "src/list.rs"
+pattern = "let last = next_index - 1;"
+change = "let last = 0;"
+
+[[mutations]]
+name = "list_iter_skips_last"
+file = "src/list.rs"
+pattern = "end: list.len()"
+change = "end: list.len().saturating_sub(1)"
+
+[[mutations]]
+name = "list_next_back_from_front"
+file = "src/list.rs"
+pattern = "let index = self.range.nth_back(0)?;"
+change = "let index = self.range.nth(0)?;"
+
+[[mutations]]
+name = "list_len_slot_moved"
+file = "src/list.rs"
+pattern = "current_index: Var::instance(env.child(index).into(), 1)"
+change = "current_index: Var::instance(env.child(index).into(), 2)"
+
+[[mutations]]
+name = "list_size_hint_no_upper"
+file = "src/list.rs"
+pattern = "(remaining, Some(remaining))"
+change = "(remaining, None)"
+
+[[mutations]]
+name = "list_count_zero"
+file = "src/list.rs"
+pattern = """
+    fn count(self) -> usize {
+        self.remaining()"""
+change = """
+    fn count(self) -> usize {
+        0"""
+
+[[mutations]]
+name = "list_is_empty_inverted"
+file = "src/list.rs"
+pattern = "self.len() == 0"
+change = "self.len() != 0"
+
+[[mutations]]
+name = "var_add_forgets_current"
+file = "src/var.rs"
+pattern = "let new_value = current_value.overflowing_add(value).unwrap_or_revert(self);"
+change = "let new_value = { let _ = current_value; value };"
+
+[[mutations]]
+name = "var_subtract_swapped"
+file = "src/var.rs"
+pattern = "current_value.overflowing_sub(value)"
+change = "value.overflowing_sub(current_value)"
+
+[[mutations]]
+name = "var_env_ignores_index"
+file = "src/var.rs"
+pattern = "self.env.child(self.index)"
+change = "self.env.child(0)"
+
+[[mutations]]
+name = "mapping_key_ignored"
+file = "src/mapping.rs"
+pattern = "env.add_to_mapping_data(&key);"
+change = "let _ = key;"
+
+[[mutations]]
+name = "mapping_get_or_default_index_zero"
+file = "src/mapping.rs"
+pattern = "Var::<V>::instance(Rc::new(env), self.index).get_or_default()"
+change = "Var::<V>::instance(Rc::new(env), 0).get_or_default()"
+
+[[mutations]]
+name = "mapping_module_index_zero"
+file = "src/mapping.rs"
+pattern = "SubModule::instance(Rc::new(env), self.index)"
+change = "SubModule::instance(Rc::new(env), 0)"
+
+[[mutations]]
+name = "seq_first_is_one"
+file = "src/sequence.rs"
+pattern = """
+                self.value.set(T::zero());
+                T::zero()"""
+change = """
+                self.value.set(T::zero());
+                T::one()"""
+
+[[mutations]]
+name = "seq_next_not_stored"
+file = "src/sequence.rs"
+pattern = "self.value.set(next);"
+change = ""
+
+[[mutations]]
+name = "env_child_keeps_depth"
+file = "src/contract_env.rs"
+pattern = "path_len: self.path_len + 1,"
+change = "path_len: self.path_len,"
+
+[[mutations]]
+name = "env_child_drops_mapping_data"
+file = "src/contract_env.rs"
+pattern = "mapping_data: self.mapping_data.clone(),"
+change = "mapping_data: Vec::new(),"
+
+[[mutations]]
+name = "env_key_ignores_mapping_data"
+file = "src/contract_env.rs"
+pattern = "key.extend_from_slice(&self.mapping_data);"
+change = ""
+
+[[mutations]]
+name = "env_nth_caller_off_by_one"
+file = "src/contract_env.rs"
+pattern = ".checked_sub(n + 2)"
+change = ".checked_sub(n + 1)"
+
+[[mutations]]
+name = "env_block_time_secs_in_millis"
+file = "src/contract_env.rs"
+pattern = "backend.get_block_time() / 1000"
+change = "backend.get_block_time()"
+
+[[mutations]]
+name = "env_reentrancy_check_inverted"
+file = "src/contract_env.rs"
+pattern = """
+        if status {
+            // Revert execution with ReentrantCall error"""
+change = """
+        if !status {
+            // Revert execution with ReentrantCall error"""
+
+[[mutations]]
+name = "env_reentrancy_never_released"
+file = "src/contract_env.rs"
+pattern = "            .set_value(consts::REENTRANCY_GUARD.as_slice(), false);"
+change = "            .set_value(consts::REENTRANCY_GUARD.as_slice(), true);"
+
+[[mutations]]
+name = "env_migrate_schemas_check_inverted"
+file = "src/contract_env.rs"
+pattern = "if *old_schema != new_schema {"
+change = "if *old_schema == new_schema {"
+
+[[mutations]]
+name = "env_migrate_schemas_not_added"
+file = "src/contract_env.rs"
+pattern = "old_schemas.0.insert(name, new_schema);"
+change = "let _ = (name, new_schema);"
+
+[[mutations]]
+name = "host_set_caller_allows_contract"
+file = "src/host.rs"
+pattern = "if address.is_contract() {"
+change = "if false {"
+
+[[mutations]]
+name = "host_block_time_secs_in_millis"
+file = "src/host.rs"
+pattern = "backend.block_time() / 1000"
+change = "backend.block_time()"
+
+[[mutations]]
+name = "host_snapshot_not_saved"
+file = "src/host.rs"
+pattern = "*self.deployed_contracts_snapshot.borrow_mut() = Some(deployed_contracts);"
+change = "let _ = deployed_contracts;"
+
+[[mutations]]
+name = "host_restore_keeps_contracts"
+file = "src/host.rs"
+pattern = "*self.deployed_contracts.borrow_mut() = deployed_contracts.clone();"
+change = "let _ = deployed_contracts;"
+
+[[mutations]]
+name = "host_restore_skips_backend"
+file = "src/host.rs"
+pattern = "backend.restore_snapshot();"
+change = "let _ = backend;"
+
+[[mutations]]
+name = "host_new_contract_keeps_upgrade_ep"
+file = "src/host.rs"
+pattern = 'entry_points_caller.remove_entry_point("upgrade");'
+change = ""
+
+[[mutations]]
+name = "host_upgrade_keeps_init_ep"
+file = "src/host.rs"
+pattern = 'entry_points_caller.remove_entry_point("init");'
+change = ""
+
+[[mutations]]
+name = "host_new_contract_skips_init_events"
+file = "src/host.rs"
+pattern = """
+        if *self.captures_events.borrow() {
+            self.init_events(&contract_address);"""
+change = """
+        if false {
+            self.init_events(&contract_address);"""
+
+[[mutations]]
+name = "host_new_contract_loses_name"
+file = "src/host.rs"
+pattern = "DeployedContract::with_name(contract_address, name)"
+change = "DeployedContract::new(contract_address)"
+
+[[mutations]]
+name = "host_upgrade_version_not_bumped"
+file = "src/host.rs"
+pattern = "contract.current_version += 1;"
+change = ""
+
+[[mutations]]
+name = "host_upgrade_name_not_set"
+file = "src/host.rs"
+pattern = "contract.name = Some(String::from(name));"
+change = ""
+
+[[mutations]]
+name = "host_upgrade_newly_known_inverted"
+file = "src/host.rs"
+pattern = "let newly_known = !contracts.contains_key(&upgraded_contract);"
+change = "let newly_known = contracts.contains_key(&upgraded_contract);"
+
+[[mutations]]
+name = "host_register_name_not_set"
+file = "src/host.rs"
+pattern = ".name = Some(contract_name);"
+change = ".name = { let _ = contract_name; None };"
+
+[[mutations]]
+name = "host_register_skips_init_events"
+file = "src/host.rs"
+pattern = """
+        if *self.captures_events.borrow() {
+            self.init_events(&address);"""
+change = """
+        if false {
+            self.init_events(&address);"""
+
+[[mutations]]
+name = "host_register_ref_name_check_inverted"
+file = "src/host.rs"
+pattern = "Some(contract) if contract.name.as_ref() == Some(&contract_name) => return,"
+change = "Some(contract) if contract.name.as_ref() != Some(&contract_name) => return,"
+
+[[mutations]]
+name = "host_register_ref_needs_both"
+file = "src/host.rs"
+pattern = "if known || self.backend.has_contract(&address) {"
+change = "if known && self.backend.has_contract(&address) {"
+
+[[mutations]]
+name = "host_call_proxy_ignores_amount"
+file = "src/host.rs"
+pattern = "let use_proxy = T::cl_type() != <()>::cl_type() || !call_def.amount().is_zero();"
+change = "let use_proxy = T::cl_type() != <()>::cl_type();"
+
+[[mutations]]
+name = "host_call_proxy_ignores_return_type"
+file = "src/host.rs"
+pattern = "let use_proxy = T::cl_type() != <()>::cl_type() || !call_def.amount().is_zero();"
+change = "let use_proxy = !call_def.amount().is_zero();"
+
+[[mutations]]
+name = "host_call_tracks_children_of_failed_call"
+file = "src/host.rs"
+pattern = "self.track_child_contracts(call_result.is_ok());"
+change = "self.track_child_contracts(true);"
+
+[[mutations]]
+name = "host_track_children_ignores_failure"
+file = "src/host.rs"
+pattern = """
+        if !succeeded {
+            return;"""
+change = """
+        if false {
+            return;"""
+
+[[mutations]]
+name = "host_child_always_initialized"
+file = "src/host.rs"
+pattern = "contract.events_initialized = captures_events;"
+change = "contract.events_initialized = true;"
+
+[[mutations]]
+name = "host_raw_call_capture_inverted"
+file = "src/host.rs"
+pattern = "if captures_events {"
+change = "if !captures_events {"
+
+[[mutations]]
+name = "host_raw_call_native_as_events"
+file = "src/host.rs"
+pattern = "events_map.insert(*contract_address, events);"
+change = "events_map.insert(*contract_address, native_events.clone());"
+
+[[mutations]]
+name = "host_last_call_caller_is_callee"
+file = "src/host.rs"
+pattern = """
+            backend.caller(),
+            last_call_gas_cost,"""
+change = """
+            address,
+            last_call_gas_cost,"""
+
+[[mutations]]
+name = "host_duration_in_secs"
+file = "src/host.rs"
+pattern = "u64::try_from(self.as_millis())"
+change = "u64::try_from(self.as_secs() as u128)"
+
+[[mutations]]
+name = "host_transfer_allows_contract"
+file = "src/host.rs"
+pattern = "if to.is_contract() {"
+change = "if false {"
+
+[[mutations]]
+name = "ev_set_captures_skips_init"
+file = "src/host/events.rs"
+pattern = """
+        if captures {
+            // Initialize"""
+change = """
+        if false {
+            // Initialize"""
+
+[[mutations]]
+name = "ev_get_event_counts_native"
+file = "src/host/events.rs"
+pattern = "let events_count = self.events_count(&contract_address);"
+change = "let events_count = self.native_events_count(&contract_address);"
+
+[[mutations]]
+name = "ev_get_native_event_counts_regular"
+file = "src/host/events.rs"
+pattern = "let events_count = self.native_events_count(&contract_address);"
+change = "let events_count = self.events_count(&contract_address);"
+
+[[mutations]]
+name = "ev_get_event_accepts_leftover"
+file = "src/host/events.rs"
+pattern = "if remainder.is_empty() {"
+change = "if true {"
+
+[[mutations]]
+name = "ev_get_native_event_reads_regular"
+file = "src/host/events.rs"
+pattern = "backend.get_native_event(&contract_address, event_absolute_position)?"
+change = "backend.get_event(&contract_address, event_absolute_position)?"
+
+[[mutations]]
+name = "ev_event_names_skip_first"
+file = "src/host/events.rs"
+pattern = """
+        (0..events_count)
+            .map(|event_id| {
+                backend
+                    .get_event(&addr.address(), event_id)"""
+change = """
+        (1..events_count)
+            .map(|event_id| {
+                backend
+                    .get_event(&addr.address(), event_id)"""
+
+[[mutations]]
+name = "ev_events_skip_last"
+file = "src/host/events.rs"
+pattern = """
+            .get_events_count(&contract_address)
+            .unwrap_or_default();"""
+change = """
+            .get_events_count(&contract_address)
+            .unwrap_or_default()
+            .saturating_sub(1);"""
+
+[[mutations]]
+name = "ev_emitted_event_any_differs"
+file = "src/host/events.rs"
+pattern = """
+                self.get_event_bytes(&contract_address, event_id)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "Couldn't get event at address {:?} with id {}: {:?}",
+                            &contract_address, event_id, e
+                        )
+                    })
+            })
+            .any(|bytes| bytes == event_bytes)"""
+change = """
+                self.get_event_bytes(&contract_address, event_id)
+                    .unwrap_or_else(|e| {
+                        panic!(
+                            "Couldn't get event at address {:?} with id {}: {:?}",
+                            &contract_address, event_id, e
+                        )
+                    })
+            })
+            .any(|bytes| bytes != event_bytes)"""
+
+[[mutations]]
+name = "ev_emitted_native_event_needs_two"
+file = "src/host/events.rs"
+pattern = "if events_count > 0 {"
+change = "if events_count > 1 {"
+
+[[mutations]]
+name = "ev_emitted_native_event_reads_regular"
+file = "src/host/events.rs"
+pattern = "self.get_native_event_bytes(&contract_address, event_id)"
+change = "self.get_event_bytes(&contract_address, event_id)"
+
+[[mutations]]
+name = "ev_emitted_name_reads_native"
+file = "src/host/events.rs"
+pattern = "self.get_event_bytes(addr, event_id).unwrap_or_else(|e| {"
+change = "self.get_native_event_bytes(addr, event_id).unwrap_or_else(|e| {"
+
+[[mutations]]
+name = "ev_emitted_native_name_counts_regular"
+file = "src/host/events.rs"
+pattern = """
+        let events_count = self.native_events_count(addr);
+
+        (0..events_count)"""
+change = """
+        let events_count = self.events_count(addr);
+
+        (0..events_count)"""
+
+[[mutations]]
+name = "ev_last_events_count_not_updated"
+file = "src/host/events.rs"
+pattern = "contract.events_count = new_count;"
+change = ""
+
+[[mutations]]
+name = "ev_last_native_events_count_not_updated"
+file = "src/host/events.rs"
+pattern = "contract.native_events_count = new_count;"
+change = ""
+
+[[mutations]]
+name = "ev_last_events_from_zero"
+file = "src/host/events.rs"
+pattern = "let old_count = contract.events_count;"
+change = "let old_count = 0;"
+
+[[mutations]]
+name = "ev_last_native_events_from_zero"
+file = "src/host/events.rs"
+pattern = "let old_count = contract.native_events_count;"
+change = "let old_count = 0;"
+
+[[mutations]]
+name = "ev_init_needs_init_inverted"
+file = "src/host/events.rs"
+pattern = ".map(|contract| !contract.events_initialized)"
+change = ".map(|contract| contract.events_initialized)"
+
+[[mutations]]
+name = "ev_init_native_count_not_set"
+file = "src/host/events.rs"
+pattern = "contract.native_events_count = native_events_count;"
+change = ""
+
+[[mutations]]
+name = "utils_event_name_keeps_prefix"
+file = "src/utils.rs"
+pattern = 'name.strip_prefix("event_")'
+change = "Some(name.as_str())"
+
+[[mutations]]
+name = "utils_abs_pos_negative_bound"
+file = "src/utils.rs"
+pattern = "if abs_idx > len as i32 {"
+change = "if abs_idx >= len as i32 {"
+
+[[mutations]]
+name = "utils_hex_low_nibble"
+file = "src/utils.rs"
+pattern = "slots[1] = hex(*byte & 0xf);"
+change = "slots[1] = hex(*byte >> 4);"
+
+[[mutations]]
+name = "utils_preimage_drops_mapping_data"
+file = "src/utils.rs"
+pattern = "key.extend_from_slice(mapping_data);"
+change = "let _ = mapping_data;"
+
+[[mutations]]
+name = "utils_legacy_bound"
+file = "src/utils.rs"
+pattern = "if path.iter().all(|&idx| idx <= 15) {"
+change = "if path.iter().all(|&idx| idx < 15) {"
+
+[[mutations]]
+name = "cr_emitted_event_reads_native"
+file = "src/call_result.rs"
+pattern = """
+        self.contract_events(contract_address)
+            .contains("""
+change = """
+        self.contract_native_events(contract_address)
+            .contains("""
+
+[[mutations]]
+name = "cr_emitted_native_uses_regular_names"
+file = "src/call_result.rs"
+pattern = """
+        self.native_event_names(contract_address)
+            .contains("""
+change = """
+        self.event_names(contract_address)
+            .contains("""
+
+[[mutations]]
+name = "cr_native_event_names_reads_regular"
+file = "src/call_result.rs"
+pattern = """
+        self.native_events
+            .get(contract_address)
+            .unwrap_or(&vec![])
+            .iter()"""
+change = """
+        self.events
+            .get(contract_address)
+            .unwrap_or(&vec![])
+            .iter()"""
+
+[[mutations]]
+name = "cr_ccr_native_events_reads_regular"
+file = "src/call_result.rs"
+pattern = ".contract_native_events(&self.contract_address)"
+change = ".contract_events(&self.contract_address)"
+
+[[mutations]]
+name = "cr_ccr_emitted_native_uses_regular"
+file = "src/call_result.rs"
+pattern = ".emitted_native(&self.contract_address, event_name)"
+change = ".emitted(&self.contract_address, event_name)"
+
+[[mutations]]
+name = "cr_ccr_emitted_native_event_uses_regular"
+file = "src/call_result.rs"
+pattern = ".emitted_native_event(&self.contract_address, event)"
+change = ".emitted_event(&self.contract_address, event)"
+
+[[mutations]]
+name = "cr_error_of_ok_does_not_panic"
+file = "src/call_result.rs"
+pattern = """
+            Ok(_) => {
+                panic!("Last call result is not an error");
+            }"""
+change = "            Ok(_) => OdraError::VmError(crate::VmError::Panic),"
+
+[[mutations]]
+name = "addr_new_legacy_as_account"
+file = "src/address.rs"
+pattern = "LEGACY_CONTRACT_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),"
+change = "LEGACY_CONTRACT_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),"
+
+[[mutations]]
+name = "addr_new_account_as_contract"
+file = "src/address.rs"
+pattern = "ACCOUNT_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),"
+change = "ACCOUNT_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),"
+
+[[mutations]]
+name = "addr_is_contract_inverted"
+file = "src/address.rs"
+pattern = "self.as_contract_package_hash().is_some()"
+change = "self.as_contract_package_hash().is_none()"
+
+[[mutations]]
+name = "addr_formatted_account_as_key"
+file = "src/address.rs"
+pattern = "Address::Account(_) => EntityAddr::Account(self.value()).to_formatted_string(),"
+change = "Address::Account(_) => Key::from(*self).to_formatted_string(),"
+
+[[mutations]]
+name = "addr_try_from_key_rejects_hash"
+file = "src/address.rs"
+pattern = "Key::Hash(hash_addr) => Ok(Self::from(PackageHash::new(hash_addr))),"
+change = "Key::Hash(_) => Err(AddressError::AddressCreationError),"
+
+[[mutations]]
+name = "addr_zero_check_any"
+file = "src/address.rs"
+pattern = ".all(|&x| x == 0)"
+change = ".any(|&x| x == 0)"
+
+[[mutations]]
+name = "addr_from_str_rejects_hash"
+file = "src/address.rs"
+pattern = "Key::Account(_) | Key::Hash(_) => match key.try_into() {"
+change = "Key::Account(_) => match key.try_into() {"
+
+[[mutations]]
+name = "addr_decode_nibbles_swapped"
+file = "src/address.rs"
+pattern = "output[j] = (high_value << 4) | low_value;"
+change = "output[j] = (low_value << 4) | high_value;"
+
+[[mutations]]
+name = "addr_hex_upper_no_offset"
+file = "src/address.rs"
+pattern = "b'A'..=b'F' => Ok(c - b'A' + 10),"
+change = "b'A'..=b'F' => Ok(c - b'A'),"
+
+[[mutations]]
+name = "addr_hex_lower_off_by_one"
+file = "src/address.rs"
+pattern = "b'a'..=b'f' => Ok(c - b'a' + 10),"
+change = "b'a'..=b'f' => Ok(c - b'a' + 11),"
+
+[[mutations]]
+name = "addr_contract_key_as_account"
+file = "src/address.rs"
+pattern = "Address::Contract(package_hash) => Key::Hash(package_hash.value())"
+change = "Address::Contract(package_hash) => Key::Account(AccountHash::new(package_hash.value()))"
+
+[[mutations]]
+name = "addr_value_of_contract_zero"
+file = "src/address.rs"
+pattern = "Address::Contract(package_hash) => package_hash.value()"
+change = "Address::Contract(package_hash) => { let _ = package_hash; [0u8; 32] }"
+
+[[mutations]]
+name = "err_vm_error_code_one"
+file = "src/error.rs"
+pattern = "OdraError::VmError(_e) => 0"
+change = "OdraError::VmError(_e) => 1"
+
+[[mutations]]
+name = "err_user_bound_off_by_one"
+file = "src/error.rs"
+pattern = """
+    pub fn user(code: u16, msg: &str) -> Self {
+        if code >= ExecutionError::UserErrorTooHigh.code() {"""
+change = """
+    pub fn user(code: u16, msg: &str) -> Self {
+        if code > ExecutionError::UserErrorTooHigh.code() {"""
+
+[[mutations]]
+name = "err_arith_sub_as_add"
+file = "src/error.rs"
+pattern = "ArithmeticsError::SubtractingOverflow => Self::SubtractionOverflow,"
+change = "ArithmeticsError::SubtractingOverflow => Self::AdditionOverflow,"
+
+[[mutations]]
+name = "err_bytesrepr_leftover_as_formatting"
+file = "src/error.rs"
+pattern = "casper_types::bytesrepr::Error::LeftOverBytes => Self::LeftOverBytes,"
+change = "casper_types::bytesrepr::Error::LeftOverBytes => Self::Formatting,"
+
+[[mutations]]
+name = "err_odra_bytesrepr_eos_as_formatting"
+file = "src/error.rs"
+pattern = "BytesReprError::EarlyEndOfStream => ExecutionError::EarlyEndOfStream,"
+change = "BytesReprError::EarlyEndOfStream => ExecutionError::Formatting,"
+
+[[mutations]]
+name = "err_zero_address_as_creation_failed"
+file = "src/error.rs"
+pattern = "AddressError::ZeroAddress => Self::ZeroAddress,"
+change = "AddressError::ZeroAddress => Self::AddressCreationFailed,"
+
+[[mutations]]
+name = "err_anyhow_drops_message"
+file = "src/error.rs"
+pattern = "OdraError::VmError(VmError::Other(value.to_string()))"
+change = "OdraError::VmError(VmError::Other({ let _ = value; String::new() }))"
+
+[[mutations]]
+name = "err_user_eq_generic_needs_both"
+file = "src/error.rs"
+pattern = "if self.message == CASPER_ERROR_GENERIC_NAME || other.message == CASPER_ERROR_GENERIC_NAME {"
+change = "if self.message == CASPER_ERROR_GENERIC_NAME && other.message == CASPER_ERROR_GENERIC_NAME {"
+
+[[mutations]]
+name = "err_user_eq_ignores_message"
+file = "src/error.rs"
+pattern = "self.code == other.code && self.message == other.message"
+change = "self.code == other.code"
+
+[[mutations]]
+name = "err_clvalue_serialization_as_deserialization"
+file = "src/error.rs"
+pattern = "CLValueError::Serialization(_) => OdraError::VmError(Serialization),"
+change = "CLValueError::Serialization(_) => OdraError::VmError(VmError::Deserialization),"
+
+[[mutations]]
+name = "err_collection_index_as_unwrap"
+file = "src/error.rs"
+pattern = "CollectionError::IndexOutOfBounds => Self::IndexOutOfBounds"
+change = "CollectionError::IndexOutOfBounds => Self::UnwrapError"
+
+[[mutations]]
+name = "cc_payable_check_inverted"
+file = "src/contract_container.rs"
+pattern = "if !ep.is_payable && call_def.amount() > U512::zero() {"
+change = "if ep.is_payable && call_def.amount() > U512::zero() {"
+
+[[mutations]]
+name = "cc_zero_amount_non_payable"
+file = "src/contract_container.rs"
+pattern = "if !ep.is_payable && call_def.amount() > U512::zero() {"
+change = "if !ep.is_payable && call_def.amount() >= U512::zero() {"
+
+[[mutations]]
+name = "cc_init_allowed_at_runtime"
+file = "src/contract_container.rs"
+pattern = 'if ep.name == "init" && self.ctx == ExecutionContext::Runtime {'
+change = 'if ep.name == "init" && self.ctx == ExecutionContext::Installation {'
+
+[[mutations]]
+name = "cc_post_install_noop"
+file = "src/contract_container.rs"
+pattern = "self.ctx = ExecutionContext::Runtime;"
+change = ""
+
+[[mutations]]
+name = "cc_find_other_entry_point"
+file = "src/contract_container.rs"
+pattern = ".find(|ep| ep.name == call_def.entry_point())"
+change = ".find(|ep| ep.name != call_def.entry_point())"
+
+[[mutations]]
+name = "reg_add_same_version"
+file = "src/contract_register.rs"
+pattern = "Some(version_number) => version_number + 1,"
+change = "Some(version_number) => *version_number,"
+
+[[mutations]]
+name = "reg_is_registered_first_version_only"
+file = "src/contract_register.rs"
+pattern = ".range((*addr, 0)..=(*addr, ContractVersion::MAX))"
+change = ".range((*addr, 0)..(*addr, 1))"
+
+[[mutations]]
+name = "reg_get_first_version"
+file = "src/contract_register.rs"
+pattern = """
+            .get(&(*addr, *latest_version))
+            .map(|container| &**container)"""
+change = """
+            .get(&(*addr, 0))
+            .map(|container| &**container)"""
+
+[[mutations]]
+name = "reg_get_name_first_version"
+file = "src/contract_register.rs"
+pattern = "match self.contracts.get(&(*addr, *latest_version)) {"
+change = "match self.contracts.get(&(*addr, 0)) {"
+
+[[mutations]]
+name = "reg_get_address_other_name"
+file = "src/contract_register.rs"
+pattern = ".find(|contract| contract.1.name() == name)"
+change = ".find(|contract| contract.1.name() != name)"
+
+[[mutations]]
+name = "reg_revert_drops_latest"
+file = "src/contract_register.rs"
+pattern = "versions.get(addr).is_some_and(|latest| version <= latest)"
+change = "versions.get(addr).is_some_and(|latest| version < latest)"
+
+[[mutations]]
+name = "reg_revert_keeps_unknown"
+file = "src/contract_register.rs"
+pattern = "versions.get(addr).is_some_and(|latest| version <= latest)"
+change = "versions.get(addr).is_none_or(|latest| version <= latest)"
+
+[[mutations]]
+name = "reg_revert_keeps_counts"
+file = "src/contract_register.rs"
+pattern = "self.versions_count = versions.clone();"
+change = ""
+
+[[mutations]]
+name = "reg_get_shared_first_version"
+file = "src/contract_register.rs"
+pattern = "self.contracts.get(&(*addr, *latest_version)).cloned()"
+change = "self.contracts.get(&(*addr, 0)).cloned()"
+
+[[mutations]]
+name = "reg_get_mut_first_version"
+file = "src/contract_register.rs"
+pattern = """
+            .get_mut(&(*addr, *latest_version))
+            .map(Rc::make_mut)"""
+change = """
+            .get_mut(&(*addr, 0))
+            .map(Rc::make_mut)"""
+
+[[mutations]]
+name = "cs_account_has_value"
+file = "src/callstack.rs"
+pattern = "CallstackElement::Account(_) => U512::zero(),"
+change = "CallstackElement::Account(_) => U512::one(),"
+
+[[mutations]]
+name = "cs_attach_value_noop"
+file = "src/callstack.rs"
+pattern = "*call_def = call_def.clone().with_amount(amount);"
+change = "let _ = (call_def, amount);"
+
+[[mutations]]
+name = "cs_previous_is_first"
+file = "src/callstack.rs"
+pattern = ".get(self.elements.len() - 2)"
+change = ".get(0)"
+
+[[mutations]]
+name = "cs_record_not_cleared"
+file = "src/callstack.rs"
+pattern = "self.stack_record.clear();"
+change = ""
+
+[[mutations]]
+name = "cs_record_oldest_first"
+file = "src/callstack.rs"
+pattern = "for element in self.elements.iter().rev() {"
+change = "for element in self.elements.iter() {"
+
+[[mutations]]
+name = "cs_record_joined_by_space"
+file = "src/callstack.rs"
+pattern = 'self.stack_record.join("\n")'
+change = 'self.stack_record.join(" ")'
+
+[[mutations]]
+name = "cd_with_amount_noop"
+file = "src/call_def.rs"
+pattern = "self.amount = amount;"
+change = "let _ = amount;"
+
+[[mutations]]
+name = "maybe_is_some_inverted"
+file = "src/args.rs"
+pattern = "matches!(self, Maybe::Some(_))"
+change = "matches!(self, Maybe::None)"
+
+[[mutations]]
+name = "maybe_none_to_bytes_not_empty"
+file = "src/args.rs"
+pattern = "Maybe::None => Ok(Vec::new())"
+change = "Maybe::None => Ok(vec![0])"
+
+[[mutations]]
+name = "maybe_none_serialized_length_one"
+file = "src/args.rs"
+pattern = "Maybe::None => 0"
+change = "Maybe::None => 1"
+
+[[mutations]]
+name = "maybe_none_from_bytes_eats_rest"
+file = "src/args.rs"
+pattern = "Ok((Maybe::None, bytes))"
+change = "Ok((Maybe::None, &bytes[bytes.len()..]))"
+
+[[mutations]]
+name = "maybe_is_required"
+file = "src/args.rs"
+pattern = """
+    fn is_required() -> bool {
+        false"""
+change = """
+    fn is_required() -> bool {
+        true"""
+
+[[mutations]]
+name = "maybe_unwrap_or_ignores_value"
+file = "src/args.rs"
+pattern = """
+            Maybe::Some(value) => value,
+            Maybe::None => default"""
+change = """
+            Maybe::Some(_) => default,
+            Maybe::None => default"""
+
+[[mutations]]
+name = "args_parameter_of_required_none"
+file = "src/args.rs"
+pattern = "true => Some(Parameter::new(name, T::cl_type())),"
+change = "true => None,"
+
+[[mutations]]
+name = "args_odra_argument_always_required"
+file = "src/args.rs"
+pattern = "is_required: T::is_required()"
+change = "is_required: true"
+
+[[mutations]]
+name = "ext_set_noop"
+file = "src/external.rs"
+pattern = "self.value.set(address);"
+change = "let _ = address;"
+
+[[mutations]]
+name = "ext_missing_address_as_unwrap"
+file = "src/external.rs"
+pattern = ".get_or_revert_with(ExecutionError::MissingAddress);"
+change = ".get_or_revert_with(ExecutionError::UnwrapError);"
+
+[[mutations]]
+name = "sub_module_ignores_index"
+file = "src/module.rs"
+pattern = ".get_or_init(|| T::new(Rc::new(self.env.child(self.index))))"
+change = ".get_or_init(|| T::new(Rc::new(self.env.child(0))))"
+
+[[mutations]]
+name = "epc_remove_keeps_only_named"
+file = "src/entry_point_callback.rs"
+pattern = "self.entry_points.retain(|ep| ep.name != name);"
+change = "self.entry_points.retain(|ep| ep.name == name);"
+
+[[mutations]]
+name = "epc_has_entry_point_inverted"
+file = "src/entry_point_callback.rs"
+pattern = "self.entry_points.iter().any(|ep| ep.name == name)"
+change = "self.entry_points.iter().any(|ep| ep.name != name)"
+
+[[mutations]]
+name = "epc_new_payable_not_payable"
+file = "src/entry_point_callback.rs"
+pattern = """
+            is_payable: true,
+            is_offchain: false"""
+change = """
+            is_payable: false,
+            is_offchain: false"""
+
+[[mutations]]
+name = "epc_new_offchain_not_offchain"
+file = "src/entry_point_callback.rs"
+pattern = """
+            is_payable: false,
+            is_offchain: true"""
+change = """
+            is_payable: false,
+            is_offchain: false"""
+
+[[mutations]]
+name = "dep_try_deploy_upgradable"
+file = "src/host/deployer.rs"
+pattern = "InstallConfig::new::<<R as OdraContract>::HostRef>(false, true)"
+change = "InstallConfig::new::<<R as OdraContract>::HostRef>(true, true)"
+
+[[mutations]]
+name = "dep_try_deploy_no_key_override"
+file = "src/host/deployer.rs"
+pattern = "InstallConfig::new::<<R as OdraContract>::HostRef>(false, true)"
+change = "InstallConfig::new::<<R as OdraContract>::HostRef>(false, false)"
+
+[[mutations]]
+name = "dep_upgradable_cfg_not_upgradable"
+file = "src/host/deployer.rs"
+pattern = "InstallConfig::new::<T>(true, true)"
+change = "InstallConfig::new::<T>(false, true)"
+
+[[mutations]]
+name = "dep_install_is_upgrade"
+file = "src/host/deployer.rs"
+pattern = "init_args.insert(consts::IS_UPGRADE_ARG, false)?;"
+change = "init_args.insert(consts::IS_UPGRADE_ARG, true)?;"
+
+[[mutations]]
+name = "dep_install_override_inverted"
+file = "src/host/deployer.rs"
+pattern = "init_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, cfg.allow_key_override)?;"
+change = "init_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, !cfg.allow_key_override)?;"
+
+[[mutations]]
+name = "dep_install_upgradable_inverted"
+file = "src/host/deployer.rs"
+pattern = "init_args.insert(consts::IS_UPGRADABLE_ARG, cfg.is_upgradable)?;"
+change = "init_args.insert(consts::IS_UPGRADABLE_ARG, !cfg.is_upgradable)?;"
+
+[[mutations]]
+name = "dep_install_package_key_without_suffix"
+file = "src/host/deployer.rs"
+pattern = """
+        init_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}_package_hash", cfg.package_named_key)"""
+change = """
+        init_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}", cfg.package_named_key)"""
+
+[[mutations]]
+name = "dep_install_skips_event_check"
+file = "src/host/deployer.rs"
+pattern = """
+        crate::contract_def::assert_events_can_be_emitted(&contract_ident, &R::contract_events());
+        let caller = R::HostRef::entry_points_caller();"""
+change = "        let caller = R::HostRef::entry_points_caller();"
+
+[[mutations]]
+name = "dep_upgrade_not_upgrade"
+file = "src/host/deployer.rs"
+pattern = "upgrade_args.insert(consts::IS_UPGRADE_ARG, true)?;"
+change = "upgrade_args.insert(consts::IS_UPGRADE_ARG, false)?;"
+
+[[mutations]]
+name = "dep_upgrade_zero_package_hash"
+file = "src/host/deployer.rs"
+pattern = "contract_to_upgrade.value()"
+change = "[0u8; 32]"
+
+[[mutations]]
+name = "dep_upgrade_always_new_group"
+file = "src/host/deployer.rs"
+pattern = "upgrade_args.insert(consts::CREATE_UPGRADE_GROUP, cfg.force_create_upgrade_group)?;"
+change = "upgrade_args.insert(consts::CREATE_UPGRADE_GROUP, true)?;"
+
+[[mutations]]
+name = "dep_upgrade_override_inverted"
+file = "src/host/deployer.rs"
+pattern = "upgrade_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, cfg.allow_key_override)?;"
+change = "upgrade_args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, !cfg.allow_key_override)?;"
+
+[[mutations]]
+name = "dep_upgrade_package_key_without_suffix"
+file = "src/host/deployer.rs"
+pattern = """
+        upgrade_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}_package_hash", cfg.package_named_key)"""
+change = """
+        upgrade_args.insert(
+            consts::PACKAGE_HASH_KEY_NAME_ARG,
+            format!("{}", cfg.package_named_key)"""
+
+[[mutations]]
+name = "dep_upgrade_cfg_forces_group"
+file = "src/host/deployer.rs"
+pattern = "force_create_upgrade_group: false,"
+change = "force_create_upgrade_group: true,"
+
+[[mutations]]
+name = "cdef_validate_plural_for_one"
+file = "src/contract_def.rs"
+pattern = '1 => ("field", "has"),'
+change = '1 => ("fields", "have"),'
+
+[[mutations]]
+name = "cdef_assert_events_needs_two_errors"
+file = "src/contract_def.rs"
+pattern = "if !errors.is_empty() {"
+change = "if errors.len() > 1 {"
+
+[[mutations]]
+name = "cdef_has_any_needs_all"
+file = "src/contract_def.rs"
+pattern = "self.args.iter().any(|arg| cl_type_has_any(&arg.ty))"
+change = "self.args.iter().all(|arg| cl_type_has_any(&arg.ty))"
+
+[[mutations]]
+name = "cdef_result_ignores_err"
+file = "src/contract_def.rs"
+pattern = "CLType::Result { ok, err } => cl_type_has_any(ok) || cl_type_has_any(err),"
+change = "CLType::Result { ok, err } => { let _ = err; cl_type_has_any(ok) }"
+
+[[mutations]]
+name = "cdef_tuple3_last_only"
+file = "src/contract_def.rs"
+pattern = "cl_type_has_any(ty1) || cl_type_has_any(ty2) || cl_type_has_any(ty3)"
+change = "{ let _ = (ty1, ty2); cl_type_has_any(ty3) }"
+
+[[mutations]]
+name = "cdef_tuple2_last_only"
+file = "src/contract_def.rs"
+pattern = "CLType::Tuple2([ty1, ty2]) => cl_type_has_any(ty1) || cl_type_has_any(ty2),"
+change = "CLType::Tuple2([ty1, ty2]) => { let _ = ty1; cl_type_has_any(ty2) }"
+
+[[mutations]]
+name = "ep_regular_non_reentrant_lost"
+file = "src/entry_point.rs"
+pattern = """
+                    (true, false) => vec![
+                        crate::contract_def::EntrypointAttribute::NonReentrant
+                    ],"""
+change = "                    (true, false) => vec![],"
+
+[[mutations]]
+name = "ep_regular_payable_lost"
+file = "src/entry_point.rs"
+pattern = """
+                    (false, true) => vec![
+                        crate::contract_def::EntrypointAttribute::Payable
+                    ],"""
+change = "                    (false, true) => vec![],"
+
+[[mutations]]
+name = "ep_constructor_wrong_name"
+file = "src/entry_point.rs"
+pattern = 'name: crate::prelude::String::from("init"),'
+change = 'name: crate::prelude::String::from("constructor"),'
+
+[[mutations]]
+name = "ep_constructor_public"
+file = "src/entry_point.rs"
+pattern = "ty: crate::contract_def::EntrypointType::Constructor,"
+change = "ty: crate::contract_def::EntrypointType::Public,"
+
+[[mutations]]
+name = "ep_factory_def_wrong_name"
+file = "src/entry_point.rs"
+pattern = 'name: crate::prelude::string::String::from("new_contract"),'
+change = 'name: crate::prelude::string::String::from("new"),'
+
+[[mutations]]
+name = "ep_casper_constructor_public"
+file = "src/entry_point.rs"
+pattern = 'casper_types::EntryPointAccess::Groups(vec![casper_types::Group::new("constructor_group")]),'
+change = "casper_types::EntryPointAccess::Public,"
+
+[[mutations]]
+name = "ep_casper_template_public"
+file = "src/entry_point.rs"
+pattern = "casper_types::EntryPointAccess::Template,"
+change = "casper_types::EntryPointAccess::Public,"
+
+[[mutations]]
+name = "ep_casper_factory_called"
+file = "src/entry_point.rs"
+pattern = "casper_types::EntryPointType::Factory,"
+change = "casper_types::EntryPointType::Called,"
+
+[[mutations]]
+name = "ep_casper_upgrader_factory_group"
+file = "src/entry_point.rs"
+pattern = 'casper_types::Group::new("upgrader_group")'
+change = 'casper_types::Group::new("factory_group")'
+
+[[mutations]]
+name = "ep_casper_upgrader_as_factory_upgrade"
+file = "src/entry_point.rs"
+pattern = "EntryPoint::Upgrader { args } => upgrader(args),"
+change = "EntryPoint::Upgrader { args } => factory_upgrade(args),"
+
+[[mutations]]
+name = "gas_bottom_not_padded"
+file = "src/gas_report.rs"
+pattern = 'format!("{:09}", cspr_bottom)'
+change = 'format!("{}", cspr_bottom)'
+
+[[mutations]]
+name = "gas_whole_cspr_without_zero"
+file = "src/gas_report.rs"
+pattern = 'cspr_bottom_str = "0";'
+change = 'cspr_bottom_str = "";'
+
+[[mutations]]
+name = "fac_new_contract_no_event"
+file = "src/host/factory.rs"
+pattern = """
+    env.emit_event(event(name, address));
+    utils::try_serialize(&(address, access))"""
+change = """
+    let _ = (name, event);
+    utils::try_serialize(&(address, access))"""
+
+[[mutations]]
+name = "fac_new_contract_returns_unit"
+file = "src/host/factory.rs"
+pattern = "utils::try_serialize(&(address, access))"
+change = "{ let _ = (address, access); utils::try_serialize(&()) }"
+
+[[mutations]]
+name = "fac_upgrade_no_event"
+file = "src/host/factory.rs"
+pattern = """
+        .ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;
+    env.emit_event(event(name, address));"""
+change = """
+        .ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;
+    let _ = (name, address, event);"""
+
+[[mutations]]
+name = "fac_upgrade_unknown_child_other_error"
+file = "src/host/factory.rs"
+pattern = ".ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;"
+change = ".ok_or(OdraError::VmError(VmError::InvalidContext))?;"
+
+[[mutations]]
+name = "fac_batch_no_event"
+file = "src/host/factory.rs"
+pattern = """
+        if let Some(address) = env.upgrade_child_contract(&name, upgrade_args, child)? {
+            env.emit_event(event(name, address));"""
+change = """
+        if let Some(address) = env.upgrade_child_contract(&name, upgrade_args, child)? {
+            let _ = (name, address, event);"""
+
+[[mutations]]
+name = "fac_batch_drops_args"
+file = "src/host/factory.rs"
+pattern = "env.upgrade_child_contract(&name, upgrade_args, child)?"
+change = "env.upgrade_child_contract(&name, { let _ = upgrade_args; RuntimeArgs::new() }, child)?"
+
+[[mutations]]
+name = "fac_name_arg_renamed"
+file = "src/host/factory.rs"
+pattern = 'const CONTRACT_NAME_ARG: &str = "contract_name";'
+change = 'const CONTRACT_NAME_ARG: &str = "name";'
+
+[[mutations]]
+name = "env_named_arg_optional_as_required"
+file = "src/contract_env.rs"
+pattern = "if T::is_required() {"
+change = "if !T::is_required() {"
+
+[[mutations]]
+name = "env_random_short_returns_whole_seed"
+file = "src/contract_env.rs"
+pattern = "return seed_bytes[..size].to_vec();"
+change = "return seed_bytes.to_vec();"
+
+[[mutations]]
+name = "env_random_long_zero_padded"
+file = "src/contract_env.rs"
+pattern = "rng.fill_bytes(&mut extra);"
+change = ""
+
+[[mutations]]
+name = "env_random_number_not_reduced"
+file = "src/contract_env.rs"
+pattern = "return candidate % high;"
+change = "return candidate;"
+
+[[mutations]]
+name = "env_emit_event_as_native"
+file = "src/contract_env.rs"
+pattern = "backend.emit_event(&bytes.into())"
+change = "backend.emit_native_event(&bytes.into())"
+
+[[mutations]]
+name = "env_emit_native_as_event"
+file = "src/contract_env.rs"
+pattern = "backend.emit_native_event(&bytes.into())"
+change = "backend.emit_event(&bytes.into())"
+
+[[mutations]]
+name = "env_bad_signature_other_error"
+file = "src/contract_env.rs"
+pattern = ".unwrap_or_else(|_| self.revert(ExecutionError::CouldNotDeserializeSignature));"
+change = ".unwrap_or_else(|_| self.revert(ExecutionError::UnwrapError));"
+
+[[mutations]]
+name = "env_child_overwrites_last_slot"
+file = "src/contract_env.rs"
+pattern = "let Some(slot) = new_path.get_mut(self.path_len as usize) else {"
+change = "let Some(slot) = new_path.get_mut((self.path_len as usize).min(MAX_PATH_LEN - 1)) else {"
+
+[[mutations]]
+name = "exec_handle_attached_value_clears"
+file = "src/contract_env.rs"
+pattern = "self.env.backend.borrow().handle_attached_value();"
+change = "self.env.backend.borrow().clear_attached_value();"
+
+[[mutations]]
+name = "exec_clear_attached_value_handles"
+file = "src/contract_env.rs"
+pattern = "self.env.backend.borrow().clear_attached_value();"
+change = "self.env.backend.borrow().handle_attached_value();"
+
+[[mutations]]
+name = "uint_exceeds_at_max"
+file = "src/uints.rs"
+pattern = "value > max_u256"
+change = "value >= max_u256"
+
+[[mutations]]
+name = "uint_to_u256_high_words"
+file = "src/uints.rs"
+pattern = "words.copy_from_slice(&src[0..4]);"
+change = "words.copy_from_slice(&src[4..8]);"
+
+[[mutations]]
+name = "uint_to_u512_big_endian"
+file = "src/uints.rs"
+pattern = "U512::from_little_endian(&bytes)"
+change = "U512::from_big_endian(&bytes)"
+
+[[mutations]]
+name = "conc_workers_ignore_limit"
+file = "src/host/concurrently.rs"
+pattern = "let workers = items.len().min(max_threads.max(1));"
+change = "let workers = items.len().max(max_threads.max(1));"
+
+[[mutations]]
+name = "conc_zero_threads_kept"
+file = "src/host/concurrently.rs"
+pattern = "let workers = items.len().min(max_threads.max(1));"
+change = "let workers = items.len().min(max_threads);"
+
+[[mutations]]
+name = "conc_blank_env_is_error"
+file = "src/host/concurrently.rs"
+pattern = "Some(value) if value.trim().is_empty() => MAX_CONCURRENT_THREADS,"
+change = "Some(value) if value.is_empty() => MAX_CONCURRENT_THREADS,"
+
+[[mutations]]
+name = "conc_results_out_of_order"
+file = "src/host/concurrently.rs"
+pattern = '*results[index].lock().expect("result slot poisoned") = Some(result);'
+change = '*results[items.len() - 1 - index].lock().expect("result slot poisoned") = Some(result);'
+
+[[mutations]]
+name = "hook_reporter_result_ignored"
+file = "src/host/revert_hook.rs"
+pattern = "Some(report) if report(panic_info) => {}"
+change = "Some(report) => { let _ = report(panic_info); }"
+
+[[mutations]]
+name = "uor_option_with_ignores_error"
+file = "src/unwrap_or_revert.rs"
+pattern = "self.unwrap_or_else(|| rev.revert(err))"
+change = "self.unwrap_or_else(|| { let _ = err; rev.revert(ExecutionError::UnwrapError) })"
+
+[[mutations]]
+name = "uor_result_with_ignores_error"
+file = "src/unwrap_or_revert.rs"
+pattern = "self.unwrap_or_else(|_| rev.revert(err))"
+change = "self.unwrap_or_else(|e| { let _ = err; rev.revert(e) })"
+
+[[mutations]]
+name = "uor_option_other_error"
+file = "src/unwrap_or_revert.rs"
+pattern = "self.unwrap_or_else(|| rev.revert(ExecutionError::UnwrapError))"
+change = "self.unwrap_or_else(|| rev.revert(ExecutionError::UnexpectedError))"
+
+[[mutations]]
+name = "crypto_keys_from_shifted_seed"
+file = "src/crypto.rs"
+pattern = "let secret_key = SecretKey::ed25519_from_bytes([i; 32])"
+change = "let secret_key = SecretKey::ed25519_from_bytes([i.wrapping_add(1); 32])"
+
+[[mutations]]
+name = "ctx_default_call_stack_reversed"
+file = "src/contract_context.rs"
+pattern = "vec![self.caller(), self.self_address()]"
+change = "vec![self.self_address(), self.caller()]"
+skip = "not reachable in this repo: every ContractContext (odra-vm, wasm-env, livenet-env, the test-vm offchain env, test_context) overrides call_stack, and a mockall mock replaces the default too; only an outside backend gets the default"
+
+[[mutations]]
+name = "validator_set_staked_noop"
+file = "src/validator.rs"
+pattern = "self.staked_amount = staked_amount;"
+change = "let _ = staked_amount;"
+
+[[mutations]]
+name = "cdef_blueprint_no_entrypoints"
+file = "src/contract_def.rs"
+pattern = "entrypoints: T::entrypoints()"
+change = "entrypoints: Vec::new()"
+
+[[mutations]]
+name = "cdef_into_event_args_optional"
+file = "src/contract_def.rs"
+pattern = """
+                is_required: true
+            })
+            .collect::<Vec<_>>();
+        Event { name, args }"""
+change = """
+                is_required: false
+            })
+            .collect::<Vec<_>>();
+        Event { name, args }"""
+
+[[mutations]]
+name = "gas_call_shows_no_entry_point"
+file = "src/gas_report.rs"
+pattern = "call_def.entry_point(),"
+change = '{ let _ = call_def; "" },'
+
+[[mutations]]
+name = "sub_module_mut_skips_init"
+file = "src/module.rs"
+pattern = "if self.module.get().is_none() {"
+change = "if false {"
+
+[[mutations]]
+name = "ext_ref_mut_skips_init"
+file = "src/external.rs"
+pattern = "if self.contract_ref.get().is_none() {"
+change = "if false {"
+
+[[mutations]]
+name = "nk_base64_key_raw"
+file = "src/named_keys.rs"
+pattern = "BASE64_STANDARD.encode(preimage)"
+change = "{ let _ = BASE64_STANDARD; String::from_utf8_lossy(&preimage).into_owned() }"
+
+[[mutations]]
+name = "nk_compound_get_default"
+file = "src/named_keys.rs"
+pattern = "env.get_dictionary_value($dict, &key).unwrap_or_default()"
+change = "{ let _ = key; <$value_type>::default() }"
+
+[[mutations]]
+name = "nk_single_value_missing_none"
+file = "src/named_keys.rs"
+pattern = ".unwrap_or_revert_with(self, $err)"
+change = ".unwrap_or_default()"
+
+[[mutations]]
+name = "ev_event_bytes_reads_native"
+file = "src/host/events.rs"
+pattern = "backend.get_event(&addr.address(), index)"
+change = "backend.get_native_event(&addr.address(), index)"
+
+[[mutations]]
+name = "ev_native_event_bytes_reads_regular"
+file = "src/host/events.rs"
+pattern = "backend.get_native_event(&addr.address(), index)"
+change = "backend.get_event(&addr.address(), index)"
+
+[[mutations]]
+name = "ev_native_count_reads_regular"
+file = "src/host/events.rs"
+pattern = ".get_native_events_count(&addr.address())"
+change = ".get_events_count(&addr.address())"
+
+[[mutations]]
+name = "ev_init_events_count_not_set"
+file = "src/host/events.rs"
+pattern = "contract.events_count = events_count;"
+change = "let _ = events_count;"
+
+[[mutations]]
+name = "ev_events_reads_native"
+file = "src/host/events.rs"
+pattern = ".get_event(&contract_address, event_id)"
+change = ".get_native_event(&contract_address, event_id)"
+
+[[mutations]]
+name = "env_remove_dictionary_inits"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().remove_dictionary(dictionary_name);"
+change = "self.backend.borrow().init_dictionary(dictionary_name);"
+
+[[mutations]]
+name = "env_caller_is_self"
+file = "src/contract_env.rs"
+pattern = "backend.caller()"
+change = "backend.self_address()"
+
+[[mutations]]
+name = "env_self_address_is_caller"
+file = "src/contract_env.rs"
+pattern = "backend.self_address()"
+change = "backend.caller()"
+
+[[mutations]]
+name = "exec_emit_event_native"
+file = "src/contract_env.rs"
+pattern = "self.env.emit_event(event);"
+change = "self.env.emit_native_event(event);"
+
+[[mutations]]
+name = "list_next_skips_one"
+file = "src/list.rs"
+pattern = "<Self as Iterator>::nth(self, 0)"
+change = "<Self as Iterator>::nth(self, 1)"
+
+[[mutations]]
+name = "list_env_ignores_index"
+file = "src/list.rs"
+pattern = "self.env.child(self.index)"
+change = "self.env.child(0)"
+
+[[mutations]]
+name = "list_pop_single_is_none"
+file = "src/list.rs"
+pattern = "if next_index == 0 {"
+change = "if next_index <= 1 {"
+
+[[mutations]]
+name = "seq_env_ignores_index"
+file = "src/sequence.rs"
+pattern = "self.env.child(self.index)"
+change = "self.env.child(0)"
+
+[[mutations]]
+name = "var_revert_with_ignores_error"
+file = "src/var.rs"
+pattern = "self.get().unwrap_or_revert_with(self, error)"
+change = "{ let _ = error; self.get().unwrap_or_revert(self) }"
+
+[[mutations]]
+name = "args_batch_key_lost"
+file = "src/args.rs"
+pattern = "contract.to_string(),"
+change = "{ let _ = contract; String::new() },"
+
+[[mutations]]
+name = "maybe_unwrap_other_error"
+file = "src/args.rs"
+pattern = "Maybe::None => env.revert(ExecutionError::UnwrapError)"
+change = "Maybe::None => env.revert(ExecutionError::MissingArg)"
+
+[[mutations]]
+name = "addr_from_entity_caller_lost"
+file = "src/address.rs"
+pattern = "Caller::Entity { package_hash, .. } => Address::from(package_hash),"
+change = "Caller::Entity { package_hash, .. } => { let _ = package_hash; Address::Contract(ContractPackageHash::new([0; 32])) }"
+
+[[mutations]]
+name = "addr_as_package_hash_zero"
+file = "src/address.rs"
+pattern = "let ph = PackageHash::new(cph);"
+change = "let ph = { let _ = cph; PackageHash::new([0; 32]) };"
+
+[[mutations]]
+name = "ep_batch_upgrade_def_arg_renamed"
+file = "src/entry_point.rs"
+pattern = 'name: crate::prelude::String::from("args"),'
+change = 'name: crate::prelude::String::from("batch"),'
+
+[[mutations]]
+name = "dc_initial_version_one"
+file = "src/host/deployed_contracts.rs"
+pattern = "current_version: 0,"
+change = "current_version: 1,"
+
+[[mutations]]
+name = "list_get_or_default_always_default"
+file = "src/list.rs"
+pattern = "self.get(index).unwrap_or_default()"
+change = "{ let _ = index; T::default() }"
+
+[[mutations]]
+name = "var_get_reads_parent_key"
+file = "src/var.rs"
+pattern = "env.get_value(&env.current_key())"
+change = "{ let _ = env; self.env.get_value(&self.env.current_key()) }"
+
+[[mutations]]
+name = "mapping_set_index_zero"
+file = "src/mapping.rs"
+pattern = "Var::<V>::instance(Rc::new(env), self.index).set(value)"
+change = "Var::<V>::instance(Rc::new(env), 0).set(value)"
+
+[[mutations]]
+name = "host_native_events_dropped"
+file = "src/host.rs"
+pattern = "native_events_map.insert(*contract_address, native_events);"
+change = "{ let _ = native_events; native_events_map.insert(*contract_address, Vec::new()); }"
+
+[[mutations]]
+name = "err_user_message_dropped"
+file = "src/error.rs"
+pattern = "message: msg.to_string()"
+change = "message: { let _ = msg; String::new() }"
+
+[[mutations]]
+name = "cs_addresses_reversed"
+file = "src/callstack.rs"
+pattern = "self.elements.iter().map(|e| *e.address()).collect()"
+change = "self.elements.iter().rev().map(|e| *e.address()).collect()"
+
+[[mutations]]
+name = "cc_name_lost"
+file = "src/contract_container.rs"
+pattern = "contract_name: name.to_string(),"
+change = "contract_name: { let _ = name; String::new() },"
+
+[[mutations]]
+name = "reg_is_registered_every_version"
+file = "src/contract_register.rs"
+pattern = ".any(|(_, contract)| contract.name() == name)"
+change = ".all(|(_, contract)| contract.name() == name)"
+
+[[mutations]]
+name = "ep_converted_args_optional"
+file = "src/entry_point.rs"
+pattern = """
+            ty: p.cl_type().clone(),
+            is_ref: false,
+            is_slice: false,
+            is_required: true"""
+change = """
+            ty: p.cl_type().clone(),
+            is_ref: false,
+            is_slice: false,
+            is_required: false"""
+
+[[mutations]]
+name = "seq_current_value_zero"
+file = "src/sequence.rs"
+pattern = "self.value.get().unwrap_or_default()"
+change = "T::zero()"
+
+[[mutations]]
+name = "fac_new_contract_drops_init_args"
+file = "src/host/factory.rs"
+pattern = "env.new_child_contract(&name, call_def.args().clone(), child)?"
+change = "env.new_child_contract(&name, { let _ = call_def; RuntimeArgs::new() }, child)?"
+
+[[mutations]]
+name = "ev_get_event_out_of_bounds_reads_first"
+file = "src/host/events.rs"
+pattern = """
+        let events_count = self.events_count(&contract_address);
+        let event_absolute_position = crate::utils::event_absolute_position(events_count, index)
+            .ok_or(EventError::IndexOutOfBounds)?;"""
+change = """
+        let events_count = self.events_count(&contract_address);
+        let event_absolute_position = crate::utils::event_absolute_position(events_count, index)
+            .unwrap_or(0);"""
+
+[[mutations]]
+name = "addr_from_bytes_hash_as_account"
+file = "src/address.rs"
+pattern = "Address::Contract(ContractPackageHash::new(raw_contract_package_hash))"
+change = "Address::Account(AccountHash::new(raw_contract_package_hash))"
+
+[[mutations]]
+name = "env_named_value_stored_under_empty_name"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().set_named_value(key, cl_value);"
+change = 'self.backend.borrow().set_named_value({ let _ = key; "" }, cl_value);'
+
+[[mutations]]
+name = "cdef_validate_field_names_unquoted"
+file = "src/contract_def.rs"
+pattern = '.map(|arg| format!("`{}`", arg.name))'
+change = ".map(|arg| arg.name.clone())"
+
+[[mutations]]
+name = "dep_load_skips_register"
+file = "src/host/deployer.rs"
+pattern = "env.register_contract(address, contract_name, caller);"
+change = "let _ = (contract_name, caller);"
+
+[[mutations]]
+name = "arith_sub_reports_add_error"
+file = "src/arithmetic.rs"
+pattern = "true => Err(ArithmeticsError::SubtractingOverflow.into()),"
+change = "true => Err(ArithmeticsError::AdditionOverflow.into()),"
+
+[[mutations]]
+name = "utils_abs_pos_positive_bound"
+file = "src/utils.rs"
+pattern = "if index >= len as i32 {"
+change = "if index > len as i32 {"
+
+[[mutations]]
+name = "cr_emitted_any_name"
+file = "src/call_result.rs"
+pattern = """
+        self.event_names(contract_address)
+            .contains(&event_name.to_string())"""
+change = "        { let _ = event_name; !self.event_names(contract_address).is_empty() }"
+
+[[mutations]]
+name = "gas_wasm_deploy_name_lost"
+file = "src/gas_report.rs"
+pattern = """
+                    "Wasm deploy: {} - {} CSPR",
+                    file_name,"""
+change = """
+                    "Wasm deploy: {} - {} CSPR",
+                    { let _ = file_name; "" },"""
+
+[[mutations]]
+name = "host_register_ref_other_name_unknown"
+file = "src/host.rs"
+pattern = "Some(_) => true,"
+change = "Some(_) => false,"
+
+[[mutations]]
+name = "host_children_not_inserted"
+file = "src/host.rs"
+pattern = "contracts.insert(address, contract);"
+change = "let _ = (address, contract);"
+
+[[mutations]]
+name = "host_set_caller_not_passed"
+file = "src/host.rs"
+pattern = "backend.set_caller(address)"
+change = "{ let _ = address; backend.set_caller(backend.caller()) }"
+
+[[mutations]]
+name = "ev_captures_always_on"
+file = "src/host/events.rs"
+pattern = "*self.captures_events.borrow_mut() = captures;"
+change = "*self.captures_events.borrow_mut() = true;"
+
+[[mutations]]
+name = "env_random_number_byte_count_floor"
+file = "src/contract_env.rs"
+pattern = "let bytes_len = bits.div_ceil(8);"
+change = "let bytes_len = bits / 8;"
+
+[[mutations]]
+name = "env_reentrancy_guard_not_set"
+file = "src/contract_env.rs"
+pattern = ".set_value(consts::REENTRANCY_GUARD.as_slice(), true);"
+change = ".set_value(consts::REENTRANCY_GUARD.as_slice(), false);"
+
+[[mutations]]
+name = "addr_new_package_as_account"
+file = "src/address.rs"
+pattern = "PACKAGE_STR_LENGTH => Ok(Self::Contract(ContractPackageHash::new(dst))),"
+change = "PACKAGE_STR_LENGTH => Ok(Self::Account(AccountHash::new(dst))),"
+
+[[mutations]]
+name = "reg_first_version_one"
+file = "src/contract_register.rs"
+pattern = "None => 0"
+change = "None => 1"
+
+[[mutations]]
+name = "maybe_some_not_inserted"
+file = "src/args.rs"
+pattern = "let _ = args.insert(name, v);"
+change = "let _ = (name, v, &args);"
+
+[[mutations]]
+name = "conc_first_item_skipped"
+file = "src/host/concurrently.rs"
+pattern = "let next = AtomicUsize::new(0);"
+change = "let next = AtomicUsize::new(1);"
+
+[[mutations]]
+name = "cdef_validate_fields_joined_without_space"
+file = "src/contract_def.rs"
+pattern = 'fields.join(", "),'
+change = 'fields.join(","),'
+
+[[mutations]]
+name = "utils_hex_high_nibble"
+file = "src/utils.rs"
+pattern = "slots[0] = hex((*byte >> 4) & 0xf);"
+change = "slots[0] = hex(*byte & 0xf);"
+
+[[mutations]]
+name = "mapping_get_index_zero"
+file = "src/mapping.rs"
+pattern = "Var::<V>::instance(Rc::new(env), self.index).get()"
+change = "Var::<V>::instance(Rc::new(env), 0).get()"
+
+[[mutations]]
+name = "var_set_parent_key"
+file = "src/var.rs"
+pattern = "env.set_value(&env.current_key(), value);"
+change = "{ let _ = env; self.env.set_value(&self.env.current_key(), value); }"
+
+[[mutations]]
+name = "fac_batch_args_name"
+file = "src/host/factory.rs"
+pattern = "let args: BTreeMap<String, Bytes> = execution_env(env).get_named_arg(BATCH_ARGS_ARG);"
+change = "let args: BTreeMap<String, Bytes> = execution_env(env).get_named_arg(CONTRACT_NAME_ARG);"
+
+[[mutations]]
+name = "cs_pop_keeps_top"
+file = "src/callstack.rs"
+pattern = "self.elements.pop()"
+change = "self.elements.last().cloned()"
+
+[[mutations]]
+name = "cr_contract_events_empty"
+file = "src/call_result.rs"
+pattern = "self.events.get(contract_address).unwrap_or(&vec![]).clone()"
+change = "{ let _ = contract_address; vec![] }"
+
+[[mutations]]
+name = "epc_call_ignores_call_def"
+file = "src/entry_point_callback.rs"
+pattern = "(self.f)(contract_env, call_def)"
+change = '{ let _ = call_def; (self.f)(contract_env, CallDef::new("", false, Default::default())) }'
+
+[[mutations]]
+name = "host_captures_off_by_default"
+file = "src/host.rs"
+pattern = "captures_events: Rc::new(RefCell::new(true))"
+change = "captures_events: Rc::new(RefCell::new(false))"
+
+[[mutations]]
+name = "ev_get_event_parse_error_as_formatting"
+file = "src/host/events.rs"
+pattern = "let (event, remainder) = T::from_bytes(&bytes).map_err(|_| EventError::Parsing)?;"
+change = "let (event, remainder) = T::from_bytes(&bytes).map_err(|_| EventError::Formatting)?;"
+
+[[mutations]]
+name = "ev_get_native_event_parse_error_as_formatting"
+file = "src/host/events.rs"
+pattern = """
+        T::from_bytes(&bytes)
+            .map_err(|_| EventError::Parsing)
+            .map(|r| r.0)"""
+change = """
+        T::from_bytes(&bytes)
+            .map_err(|_| EventError::Formatting)
+            .map(|r| r.0)"""
+
+[[mutations]]
+name = "env_delegate_undelegates"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().delegate(validator, amount)"
+change = "self.backend.borrow().undelegate(validator, amount)"
+
+[[mutations]]
+name = "env_migrate_schemas_forgets_old"
+file = "src/contract_env.rs"
+pattern = "self.env.get_named_value(EVENTS_SCHEMA).unwrap_or_default()"
+change = "Schemas::new()"
+
+[[mutations]]
+name = "env_hash_of_nothing"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().hash(value.as_ref())"
+change = "{ let _ = value; self.backend.borrow().hash(&[]) }"
+
+[[mutations]]
+name = "args_parameter_of_optional_some"
+file = "src/args.rs"
+pattern = "false => None"
+change = "false => Some(Parameter::new(name, T::cl_type()))"
+
+[[mutations]]
+name = "args_batch_cl_type_value_u32"
+file = "src/args.rs"
+pattern = """
+        CLType::Map {
+            key: Box::new(CLType::String),
+            value: Box::new(CLType::List(Box::new(CLType::U8)))"""
+change = """
+        CLType::Map {
+            key: Box::new(CLType::String),
+            value: Box::new(CLType::List(Box::new(CLType::U32)))"""
+
+[[mutations]]
+name = "dep_upgrade_skips_event_check"
+file = "src/host/deployer.rs"
+pattern = """
+        crate::contract_def::assert_events_can_be_emitted(&contract_ident, &R::contract_events());
+        let entry_points_caller = R::HostRef::entry_points_caller();"""
+change = "        let entry_points_caller = R::HostRef::entry_points_caller();"
+
+[[mutations]]
+name = "list_replace_out_of_bounds_other_error"
+file = "src/list.rs"
+pattern = "self.env.revert(CollectionError::IndexOutOfBounds);"
+change = "self.env.revert(ExecutionError::UnwrapError);"
+
+[[mutations]]
+name = "sub_module_events_dropped"
+file = "src/module.rs"
+pattern = "M::events()"
+change = "Vec::new()"
+
+[[mutations]]
+name = "seq_next_skips_one"
+file = "src/sequence.rs"
+pattern = "let next = value + T::one();"
+change = "let next = value + T::one() + T::one();"
+
+[[mutations]]
+name = "crypto_one_key_too_many"
+file = "src/crypto.rs"
+pattern = "for i in 0..amount {"
+change = "for i in 0..=amount {"
+
+[[mutations]]
+name = "cr_bytes_of_error_empty"
+file = "src/call_result.rs"
+pattern = 'panic!("Last call result is an error: {:?}", error);'
+change = "let _ = error; Bytes::new()"
+
+[[mutations]]
+name = "env_dict_get_empty_key"
+file = "src/contract_env.rs"
+pattern = ".get_dictionary_value(dictionary_name, key);"
+change = ".get_dictionary_value(dictionary_name, { let _ = key; &[] });"
+
+[[mutations]]
+name = "exec_missing_required_arg_other_error"
+file = "src/contract_env.rs"
+pattern = "Err(err) => self.env.revert(err)"
+change = "Err(_) => self.env.revert(ExecutionError::UnwrapError)"
+
+[[mutations]]
+name = "host_upgrade_inits_events_while_not_capturing"
+file = "src/host.rs"
+pattern = "if newly_known && *self.captures_events.borrow() {"
+change = "if newly_known {"
+
+[[mutations]]
+name = "addr_hex_digit_off_by_one"
+file = "src/address.rs"
+pattern = "b'0'..=b'9' => Ok(c - b'0'),"
+change = "b'0'..=b'9' => Ok((c - b'0' + 1) % 16),"
+
+[[mutations]]
+name = "list_iter_starts_at_one"
+file = "src/list.rs"
+pattern = "start: 0,"
+change = "start: 1.min(list.len()),"
+
+[[mutations]]
+name = "sub_module_event_schemas_dropped"
+file = "src/module.rs"
+pattern = "M::event_schemas()"
+change = "crate::prelude::BTreeMap::new()"
+
+[[mutations]]
+name = "utils_event_name_error_variant"
+file = "src/utils.rs"
+pattern = ".map_err(|_| EventError::CouldntExtractName)?"
+change = ".map_err(|_| EventError::Parsing)?"
+
+[[mutations]]
+name = "epc_argument_any_type"
+file = "src/entry_point_callback.rs"
+pattern = "ty: T::cl_type()"
+change = "ty: CLType::Any"
+
+[[mutations]]
+name = "err_execution_error_code_zero"
+file = "src/error.rs"
+pattern = "OdraError::ExecutionError(e) => e.code(),"
+change = "OdraError::ExecutionError(_e) => 0,"
+
+[[mutations]]
+name = "cdef_blueprint_name_empty"
+file = "src/contract_def.rs"
+pattern = "name: T::ident(),"
+change = "name: String::new(),"
+
+[[mutations]]
+name = "dep_load_name_empty"
+file = "src/host/deployer.rs"
+pattern = "let contract_name = T::HostRef::ident();"
+change = "let contract_name = String::new();"
+
+[[mutations]]
+name = "gas_bottom_modulo_wrong"
+file = "src/gas_report.rs"
+pattern = "let cspr_bottom = cspr % U512::from(1_000_000_000);"
+change = "let cspr_bottom = cspr % U512::from(100_000_000);"
+
+[[mutations]]
+name = "host_new_contract_not_remembered"
+file = "src/host.rs"
+pattern = """
+        self.deployed_contracts.borrow_mut().insert(
+            contract_address,
+            DeployedContract::with_name(contract_address, name)
+        );"""
+change = ""
+
+[[mutations]]
+name = "maybe_from_vec_drops_rest"
+file = "src/args.rs"
+pattern = "Self::from_bytes(bytes.as_slice()).map(|(x, remainder)| (x, Vec::from(remainder)))"
+change = "Self::from_bytes(bytes.as_slice()).map(|(x, _)| (x, Vec::new()))"
+
+[[mutations]]
+name = "env_dict_set_empty_key"
+file = "src/contract_env.rs"
+pattern = ".set_dictionary_value(dictionary_name, key, cl_value);"
+change = ".set_dictionary_value(dictionary_name, { let _ = key; &[] }, cl_value);"
+
+[[mutations]]
+name = "gas_report_lines_run_together"
+file = "src/gas_report.rs"
+pattern = 'writeln!(f, "{}", report)?;'
+change = 'write!(f, "{}", report)?;'
+
+[[mutations]]
+name = "ev_events_count_reads_native"
+file = "src/host/events.rs"
+pattern = ".get_events_count(&addr.address())"
+change = ".get_native_events_count(&addr.address())"
+
+[[mutations]]
+name = "list_nth_one_further"
+file = "src/list.rs"
+pattern = "let index = self.range.nth(n)?;"
+change = "let index = self.range.nth(n + 1)?;"
+
+[[mutations]]
+name = "mapping_add_noop"
+file = "src/mapping.rs"
+pattern = "var.add(value);"
+change = "let _ = (&mut var, value);"
+
+[[mutations]]
+name = "ext_address_at_field_zero"
+file = "src/external.rs"
+pattern = "value: Var::instance(env, index),"
+change = "value: Var::instance(env, { let _ = index; 0 }),"
+
+[[mutations]]
+name = "seq_value_at_own_path"
+file = "src/sequence.rs"
+pattern = "value: Var::instance(env.child(index).into(), 0)"
+change = "value: Var::instance(env.clone(), index)"
+
+[[mutations]]
+name = "list_values_at_list_path"
+file = "src/list.rs"
+pattern = "values: Mapping::instance(env.child(index).into(), 0),"
+change = "values: Mapping::instance(env.clone(), index),"
+
+[[mutations]]
+name = "cd_entry_point_empty"
+file = "src/call_def.rs"
+pattern = "entry_point: method.to_string(),"
+change = "entry_point: { let _ = method; String::new() },"
+
+[[mutations]]
+name = "err_user_error_code_offset"
+file = "src/error.rs"
+pattern = "ExecutionError::User(UserError { code, .. }) => *code,"
+change = "ExecutionError::User(UserError { code, .. }) => *code + 1,"
+
+[[mutations]]
+name = "maybe_unwrap_or_default_ignores_value"
+file = "src/args.rs"
+pattern = """
+            Maybe::Some(value) => value,
+            Maybe::None => T::default()"""
+change = """
+            Maybe::Some(_) => T::default(),
+            Maybe::None => T::default()"""
+
+[[mutations]]
+name = "hp_get_account_first"
+file = "src/host.rs"
+pattern = "backend.get_account(index)"
+change = "{ let _ = index; backend.get_account(0) }"
+
+[[mutations]]
+name = "hp_get_validator_first"
+file = "src/host.rs"
+pattern = "backend.get_validator(index)"
+change = "{ let _ = index; backend.get_validator(0) }"
+
+[[mutations]]
+name = "hp_advance_with_auctions_plain"
+file = "src/host.rs"
+pattern = "backend.advance_with_auctions(time_diff.into_millis());"
+change = "backend.advance_block_time(time_diff.into_millis());"
+
+[[mutations]]
+name = "hp_auction_delay_is_unbonding"
+file = "src/host.rs"
+pattern = "backend.auction_delay()"
+change = "backend.unbonding_delay()"
+
+[[mutations]]
+name = "hp_unbonding_delay_is_auction"
+file = "src/host.rs"
+pattern = "backend.unbonding_delay()"
+change = "backend.auction_delay()"
+
+[[mutations]]
+name = "hp_remove_validator_first"
+file = "src/host.rs"
+pattern = "backend.remove_validator(index);"
+change = "{ let _ = index; backend.remove_validator(0); }"
+
+[[mutations]]
+name = "hp_balance_of_caller"
+file = "src/host.rs"
+pattern = "backend.balance_of(&addr.address())"
+change = "{ let _ = addr; backend.balance_of(&backend.caller()) }"
+
+[[mutations]]
+name = "hp_sign_message_empty"
+file = "src/host.rs"
+pattern = "backend.sign_message(message, address)"
+change = "{ let _ = message; backend.sign_message(&Bytes::new(), address) }"
+
+[[mutations]]
+name = "hp_set_gas_zero"
+file = "src/host.rs"
+pattern = "backend.set_gas(gas)"
+change = "{ let _ = gas; backend.set_gas(0) }"
+
+[[mutations]]
+name = "hp_storage_value_empty_key"
+file = "src/host.rs"
+pattern = "self.backend.get_storage_value(address, key)"
+change = "{ let _ = key; self.backend.get_storage_value(address, &[]) }"
+
+[[mutations]]
+name = "hp_named_value_empty_name"
+file = "src/host.rs"
+pattern = "self.backend.get_named_value(address, name)"
+change = '{ let _ = name; self.backend.get_named_value(address, "") }'
+
+[[mutations]]
+name = "hp_delegated_amount_of_caller"
+file = "src/host.rs"
+pattern = "backend.delegated_amount(delegator, validator)"
+change = "{ let _ = delegator; backend.delegated_amount(backend.caller(), validator) }"
+
+[[mutations]]
+name = "envp_call_contract_self"
+file = "src/contract_env.rs"
+pattern = "let bytes = backend.call_contract(address, call);"
+change = "let bytes = { let _ = address; backend.call_contract(backend.self_address(), call) };"
+
+[[mutations]]
+name = "envp_attached_value_is_balance"
+file = "src/contract_env.rs"
+pattern = "backend.attached_value()"
+change = "backend.self_balance()"
+
+[[mutations]]
+name = "envp_self_balance_is_attached"
+file = "src/contract_env.rs"
+pattern = "backend.self_balance()"
+change = "backend.attached_value()"
+
+[[mutations]]
+name = "envp_transfer_zero"
+file = "src/contract_env.rs"
+pattern = "backend.transfer_tokens(to, amount)"
+change = "{ let _ = amount; backend.transfer_tokens(to, &U512::zero()) }"
+
+[[mutations]]
+name = "envp_delegated_amount_zero"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().delegated_amount(validator)"
+change = "{ let _ = validator; U512::zero() }"
+
+[[mutations]]
+name = "envp_validator_info_none"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().get_validator_info(validator)"
+change = "{ let _ = validator; None }"
+
+[[mutations]]
+name = "envp_debug_empty"
+file = "src/contract_env.rs"
+pattern = "backend.debug(message.as_ref())"
+change = '{ let _ = message; backend.debug("") }'
+
+[[mutations]]
+name = "envp_verify_empty_message"
+file = "src/contract_env.rs"
+pattern = ".verify_signature(message, &signature, public_key)"
+change = ".verify_signature({ let _ = message; &[] }, &signature, public_key)"
+
+[[mutations]]
+name = "envp_call_stack_empty"
+file = "src/contract_env.rs"
+pattern = "backend.call_stack()"
+change = "{ let _ = backend; Vec::new() }"
+
+[[mutations]]
+name = "envp_init_dictionary_removes"
+file = "src/contract_env.rs"
+pattern = "self.backend.borrow().init_dictionary(dictionary_name);"
+change = "self.backend.borrow().remove_dictionary(dictionary_name);"
+
+[[mutations]]
+name = "envp_block_time_millis_in_secs"
+file = "src/contract_env.rs"
+pattern = """
+    pub fn get_block_time_millis(&self) -> u64 {
+        let backend = self.backend.borrow();
+        backend.get_block_time()"""
+change = """
+    pub fn get_block_time_millis(&self) -> u64 {
+        let backend = self.backend.borrow();
+        backend.get_block_time() / 1000"""
+
+[[mutations]]
+name = "envp_new_child_unnamed"
+file = "src/contract_env.rs"
+pattern = "backend.new_child_contract(name, init_args, entry_points_caller)"
+change = '{ let _ = name; backend.new_child_contract("", init_args, entry_points_caller) }'
+
+[[mutations]]
+name = "envp_upgrade_child_unnamed"
+file = "src/contract_env.rs"
+pattern = "backend.upgrade_child_contract(name, upgrade_args, entry_points_caller)"
+change = '{ let _ = name; backend.upgrade_child_contract("", upgrade_args, entry_points_caller) }'
+
+[[mutations]]
+name = "maybe_arg_unwrap_drops_value"
+file = "src/args.rs"
+pattern = """
+            Some(v) => v,
+            None => Maybe::None"""
+change = """
+            Some(_) => Maybe::None,
+            None => Maybe::None"""
+
+[[mutations]]
+name = "cs_first_is_top"
+file = "src/callstack.rs"
+pattern = """
+    pub fn first(&self) -> CallstackElement {
+        self.elements
+            .first()"""
+change = """
+    pub fn first(&self) -> CallstackElement {
+        self.elements
+            .last()"""
+
+[[mutations]]
+name = "cs_current_is_bottom"
+file = "src/callstack.rs"
+pattern = """
+    pub fn current(&self) -> &CallstackElement {
+        self.elements
+            .last()"""
+change = """
+    pub fn current(&self) -> &CallstackElement {
+        self.elements
+            .first()"""
+
+[[mutations]]
+name = "ep_casper_regular_without_args"
+file = "src/entry_point.rs"
+pattern = """
+        args.into_iter().flatten().collect(),
+        ret_ty,
+        casper_types::EntryPointAccess::Public,"""
+change = """
+        { let _ = args; Vec::new() },
+        ret_ty,
+        casper_types::EntryPointAccess::Public,"""
+
+[[mutations]]
+name = "host_last_call_result_for_caller"
+file = "src/host.rs"
+pattern = ".contract_last_call(contract_address)"
+change = ".contract_last_call({ let _ = contract_address; self.caller() })"
+
+[[mutations]]
+name = "conc_single_thread"
+file = "src/host/concurrently.rs"
+pattern = "self.concurrently_with(max_threads, items, f)"
+change = "{ let _ = max_threads; self.concurrently_with(1, items, f) }"
+
+[[mutations]]
+name = "addr_from_package_hash_zero"
+file = "src/address.rs"
+pattern = "let contract_package_hash = ContractPackageHash::new(package_hash.value());"
+change = "let contract_package_hash = { let _ = package_hash; ContractPackageHash::new([0; 32]) };"
+
+[[mutations]]
+name = "contract_events_none"
+file = "src/contract.rs"
+pattern = """
+    fn contract_events() -> crate::prelude::Vec<crate::contract_def::Event> {
+        Self::events()"""
+change = """
+    fn contract_events() -> crate::prelude::Vec<crate::contract_def::Event> {
+        crate::prelude::Vec::new()"""
+
+[[mutations]]
+name = "hook_mark_clears"
+file = "src/host/revert_hook.rs"
+pattern = "REVERT.with(|revert| revert.set(Some(report)));"
+change = "{ let _ = report; REVERT.with(|revert| revert.set(None)); }"
+
+[[mutations]]
+name = "nk_dictionary_value_wrong_key"
+file = "src/named_keys.rs"
+pattern = """
+            pub fn get(&self) -> Option<$value_ty> {
+                self.env().get_dictionary_value($dict, $key.as_bytes())"""
+change = """
+            pub fn get(&self) -> Option<$value_ty> {
+                self.env().get_dictionary_value($dict, $dict.as_bytes())"""

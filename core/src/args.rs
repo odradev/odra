@@ -270,4 +270,101 @@ mod tests {
 
         assert_eq!(params.len(), 2);
     }
+
+    #[test]
+    fn maybe_none_is_no_bytes_at_all() {
+        let none: Maybe<u32> = Maybe::None;
+        assert_eq!(none.to_bytes().unwrap(), Vec::<u8>::new());
+        assert_eq!(none.serialized_length(), 0);
+
+        let some = Maybe::Some(5u32);
+        assert_eq!(some.to_bytes().unwrap(), 5u32.to_bytes().unwrap());
+        assert_eq!(some.serialized_length(), 4);
+    }
+
+    #[test]
+    fn maybe_from_bytes_that_do_not_parse_is_none_and_keeps_the_bytes() {
+        let (value, rest) = Maybe::<u32>::from_bytes(&[1]).unwrap();
+        assert!(value.is_none());
+        assert_eq!(rest, &[1]);
+
+        let (value, rest) = Maybe::<u32>::from_bytes(&[5, 0, 0, 0, 9]).unwrap();
+        assert_eq!(value.unwrap_or(0), 5);
+        assert_eq!(rest, &[9]);
+    }
+
+    #[test]
+    fn maybe_unwrap_or() {
+        assert_eq!(Maybe::Some(1).unwrap_or(2), 1);
+        assert_eq!(Maybe::None.unwrap_or(2), 2);
+    }
+
+    #[test]
+    fn a_maybe_argument_is_optional() {
+        assert!(!<Maybe<u32> as EntrypointArgument>::is_required());
+        assert!(!odra_argument::<Maybe<u32>>("a").is_required);
+        assert!(odra_argument::<u32>("b").is_required);
+        assert_eq!(odra_argument::<u32>("b").ty, CLType::U32);
+        assert_eq!(
+            parameter::<u32>("b"),
+            Some(Parameter::new("b", CLType::U32))
+        );
+        assert_eq!(parameter::<Maybe<u32>>("a"), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "UnwrapError")]
+    fn unwrapping_maybe_none_reverts_with_unwrap_error() {
+        let (env, _) = crate::test_context::memory_env();
+        Maybe::<u32>::None.unwrap(&env);
+    }
+
+    #[test]
+    fn batch_upgrade_args_are_the_runtime_args_of_each_contract_by_name() {
+        let mut child_args = RuntimeArgs::new();
+        child_args.insert("x", 1u32).unwrap();
+        let batch =
+            BatchUpgradeArgs::from(BTreeMap::from([(String::from("a"), child_args.clone())]));
+
+        let mut args = RuntimeArgs::new();
+        batch.insert_runtime_arg("args", &mut args);
+
+        let map: BTreeMap<String, casper_types::bytesrepr::Bytes> =
+            args.get("args").unwrap().clone().into_t().unwrap();
+        assert_eq!(
+            map,
+            BTreeMap::from([(
+                String::from("a"),
+                casper_types::bytesrepr::Bytes::from(child_args.to_bytes().unwrap())
+            )])
+        );
+    }
+
+    #[test]
+    fn only_maybe_some_becomes_a_runtime_arg() {
+        let mut args = RuntimeArgs::new();
+        Maybe::Some(5u32).insert_runtime_arg("a", &mut args);
+        Maybe::<u32>::None.insert_runtime_arg("b", &mut args);
+
+        assert_eq!(args.get("a").unwrap().clone().into_t::<u32>().unwrap(), 5);
+        assert!(args.get("b").is_none());
+    }
+
+    #[test]
+    fn batch_upgrade_args_are_a_map_of_bytes_by_name() {
+        assert_eq!(
+            <BatchUpgradeArgs<RuntimeArgs> as EntrypointArgument>::cl_type(),
+            CLType::Map {
+                key: Box::new(CLType::String),
+                value: Box::new(CLType::List(Box::new(CLType::U8)))
+            }
+        );
+    }
+
+    #[test]
+    fn maybe_from_vec_keeps_the_rest() {
+        let (value, rest) = Maybe::<u32>::from_vec(vec![5, 0, 0, 0, 9]).unwrap();
+        assert_eq!(value.unwrap_or(0), 5);
+        assert_eq!(rest, vec![9]);
+    }
 }
