@@ -172,8 +172,11 @@ fn into_runtime_args_impl<'a>(
     names: impl Iterator<Item = &'a syn::Ident>
 ) -> TokenStream2 {
     let args_ident = syn::Ident::new("args", ident.span());
+    // The argument's name is the field's, without the `r#` of a raw identifier, as an entry point
+    // names its arguments.
     let inserts = names.map(|name| {
-        quote::quote!(odra::args::EntrypointArgument::insert_runtime_arg(self.#name, stringify!(#name), &mut #args_ident);)
+        let arg_name = syn::ext::IdentExt::unraw(name).to_string();
+        quote::quote!(odra::args::EntrypointArgument::insert_runtime_arg(self.#name, #arg_name, &mut #args_ident);)
     });
     quote::quote! {
         impl Into<odra::casper_types::RuntimeArgs> for #ident {

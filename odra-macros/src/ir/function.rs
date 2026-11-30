@@ -1,7 +1,7 @@
 use proc_macro2::Ident;
 use quote::format_ident;
 use quote::ToTokens;
-use syn::{parse_quote, spanned::Spanned};
+use syn::{ext::IdentExt, parse_quote, spanned::Spanned};
 
 use super::attr::OdraAttrs;
 use super::errors::{self, OffchainMisuse};
@@ -78,8 +78,15 @@ const PROTECTED_FUNCTIONS: [&str; 6] = [
 ];
 const PROTECTED_ARGS: [&str; 2] = ["gas", "attached_value"];
 
+/// The name of an identifier outside Rust (entry point, argument, schema): a raw identifier
+/// without its `r#`, as `#[no_mangle] fn r#type` exports `type`. For Rust `r#type` and `type`
+/// are one name, so the checks compare this name too.
+fn wire_name(ident: &Ident) -> String {
+    ident.unraw().to_string()
+}
+
 fn validate_fn_name(name: &Ident) -> syn::Result<()> {
-    if PROTECTED_FUNCTIONS.contains(&name.to_string().as_str()) {
+    if PROTECTED_FUNCTIONS.contains(&wire_name(name).as_str()) {
         return Err(errors::reserved_fn_name(name));
     }
     Ok(())
@@ -95,7 +102,7 @@ fn validate_fn_arg(arg: &syn::FnArg) -> syn::Result<()> {
             _ => return Err(errors::arg_without_name(arg))
         }
     };
-    if PROTECTED_ARGS.contains(&name.to_string().as_str()) {
+    if PROTECTED_ARGS.contains(&wire_name(name).as_str()) {
         return Err(errors::reserved_arg_name(name));
     }
     validate_arg_type(ty)
@@ -263,7 +270,7 @@ impl FnIR {
     fn new(code: FnCode, odra_attrs: OdraAttrs) -> Self {
         let sig = code.sig();
         let args = sig.inputs.iter().filter_map(FnArgIR::named).collect();
-        let fn_type = match sig.ident.to_string().as_str() {
+        let fn_type = match wire_name(&sig.ident).as_str() {
             CONSTRUCTOR_NAME => FnType::Constructor,
             UPGRADER_NAME => FnType::Upgrader,
             FACTORY_NAME => FnType::Factory,
@@ -331,8 +338,9 @@ impl FnIR {
         format_ident!("execute_{}", self.name())
     }
 
+    /// The entry point's name: the function's name without the `r#` of a raw identifier.
     pub fn name_str(&self) -> String {
-        self.name().to_string()
+        wire_name(&self.name())
     }
 
     pub fn fn_type(&self) -> FnType {
@@ -432,14 +440,17 @@ impl FnArgIR {
         self.ident.clone()
     }
 
+    /// The argument's name in a call: without the `r#` of a raw identifier.
     pub fn name_str(&self) -> String {
-        self.ident.to_string()
+        wire_name(&self.ident)
     }
 
     /// The name with the span of the type: for a use of the value whose bound error should point
-    /// at the type, as every other error about the argument does.
+    /// at the type, as every other error about the argument does. A raw identifier stays raw.
     pub fn name_spanned_as_type(&self) -> Ident {
-        Ident::new(&self.ident.to_string(), self.code.ty.span())
+        let mut ident = self.ident.clone();
+        ident.set_span(self.code.ty.span());
+        ident
     }
 
     pub fn ty(&self) -> &syn::Type {

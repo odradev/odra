@@ -18,6 +18,7 @@ pub mod no_ret;
 pub mod offchain;
 pub mod optional_args;
 pub mod pauseable;
+pub mod raw_names;
 pub mod reentrancy_guard;
 pub mod signature_verifier;
 pub mod storage;

@@ -29,7 +29,7 @@ impl DeployerItem {
                         role: ArgsRole::Init,
                         module_name: module_name.clone(),
                         ident: module.init_args_ident(),
-                        fields: f.args().iter().map(FnArgIR::name_and_ty).collect()
+                        fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
                     }),
                     _ => None
                 },
@@ -38,7 +38,7 @@ impl DeployerItem {
                         role: ArgsRole::Upgrade,
                         module_name,
                         ident: module.upgrade_args_ident(),
-                        fields: f.args().iter().map(FnArgIR::name_and_ty).collect()
+                        fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
                     }),
                     _ => None
                 },
@@ -148,7 +148,8 @@ struct ArgsStructItem {
     role: ArgsRole,
     module_name: String,
     ident: Ident,
-    fields: Vec<(String, syn::Type)>
+    /// The constructor's (or upgrader's) arguments, a raw identifier kept raw: `r#in: u32`.
+    fields: Vec<(Ident, syn::Type)>
 }
 
 impl ToTokens for ArgsStructItem {
@@ -165,7 +166,6 @@ impl ToTokens for ArgsStructItem {
             )
         };
         let fields = self.fields.iter().map(|(name, ty)| {
-            let name = format_ident!("{}", name);
             let ty = utils::ty::unreferenced_ty(ty);
             quote!(pub #name: #ty)
         });

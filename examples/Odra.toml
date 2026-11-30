@@ -157,3 +157,6 @@ fqn = "odra_modules::cep18_token::Cep18"
 
 [[contracts]]
 fqn = "odra_modules::dapp::OwnedDappRegistry"
+
+[[contracts]]
+fqn = "features::raw_names::RawNames"

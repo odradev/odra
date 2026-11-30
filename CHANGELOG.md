@@ -16,6 +16,13 @@ Changelog for `odra`.
 - CasperVM, to match OdraVM: `balance_of` an account that does not exist yet returns zero instead of panicking, and
   a native transfer of more than the sender holds fails with `VmError::BalanceExceeded` instead of
   `VmError::Other("Casper EngineStateError: Transfer error: Insufficient funds")` (#777).
+- An entry point or an argument named with a raw identifier (`pub fn r#type(&self, r#in: u32)`) is named
+  without the `r#` (`type`, `in`) in the contract's entry points, its schema, the contract and host refs
+  and the deployer, as its wasm export already was. The entry point was registered as `r#type`, so the
+  contract failed to install on Casper (`Function not found: r#type`), and an argument named `r#in` made
+  `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
+  argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
+  checks: `r#init` is the constructor, `r#env` is reserved (#757).
 
 ## [2.11.0]
 ### Added
