@@ -101,6 +101,36 @@ fn reads_cep18_named_key_and_dictionary() {
     );
 }
 
+/// Only the `state` dictionary wraps its items in `Bytes`; a named dictionary stores plain values,
+/// so a `List<U8>` item there keeps its length prefix (odradev/odra#782).
+#[test]
+fn unwraps_bytes_only_in_the_state_dictionary() {
+    let reader = reader("cep18_schema");
+    let blob = Bytes::from(vec![1u8, 2]).to_bytes().unwrap();
+    let list_u8 = || NamedCLType::List(Box::new(NamedCLType::U8));
+
+    // A named dictionary of `Vec<u8>`: the stored value is the plain list.
+    let location = dictionary("blobs", "k", list_u8());
+    let value = json!({ "cl_type": { "List": "U8" }, "bytes": hex::encode(&blob) });
+    assert_eq!(
+        reader.decode_raw(&value, &location).unwrap(),
+        "020000000102"
+    );
+    assert_eq!(reader.decode(&value, &location).unwrap(), "[1,2]");
+
+    // The same list as a `state` item is wrapped once more.
+    let location = dictionary("state", "k", list_u8());
+    let value = json!({
+        "cl_type": { "List": "U8" },
+        "bytes": hex::encode(Bytes::from(blob).to_bytes().unwrap())
+    });
+    assert_eq!(
+        reader.decode_raw(&value, &location).unwrap(),
+        "020000000102"
+    );
+    assert_eq!(reader.decode(&value, &location).unwrap(), "[1,2]");
+}
+
 #[test]
 fn decode_accepts_the_whole_stored_value() {
     let reader = reader("erc20_schema");

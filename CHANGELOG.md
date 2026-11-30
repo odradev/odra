@@ -185,6 +185,11 @@ Changelog for `odra`.
   it diluted every later auction reward. The delegation now comes back in one transfer after the unbonding
   delay, and a full undelegation no longer queues an extra zero-amount transfer (#781).
 
+- `odra-storage-reader`: `decode` and `decodeRaw` unwrap a `List<U8>` dictionary item from `Bytes` only in
+  Odra's `state` dictionary. Named dictionaries (CEP-18's, or one a layout declares with
+  `odra::schema::dictionary`) store plain values, so a `Vec<u8>`/`Bytes` item there lost its length prefix:
+  `decode` failed and `decodeRaw` returned the bytes without it (#782).
+
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
   them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
