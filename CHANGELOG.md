@@ -167,6 +167,10 @@ Changelog for `odra`.
   or two generated names that meet, like `try_swap_no_ret` of `try_swap` and of `swap_no_ret`) is reported by
   the macro on that function's name. It never compiled: rustc reported a duplicate definition on the macro
   attribute and pointed at the other function (#735).
+- `odra-casper-account-manager`: `plan` counts the keys before the removals, as the wasm applies them (it adds
+  every key first). On an account with the maximum number of keys, a change that adds one key and removes
+  another was accepted by `plan` and then reverted on chain with `MaxKeysLimit`; `plan` now rejects it with
+  `TooManyKeys` (#775).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
