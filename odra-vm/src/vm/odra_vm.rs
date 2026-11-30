@@ -562,8 +562,8 @@ impl OdraVm {
         let mut transfer_error = None;
         {
             let mut state = self.state.borrow_mut();
-            if state.transfer(from, to, amount).is_err() {
-                transfer_error = Some(OdraError::VmError(VmError::BalanceExceeded));
+            if let Err(error) = state.transfer(from, to, amount) {
+                transfer_error = Some(OdraError::VmError(error));
             }
         }
 
@@ -587,11 +587,7 @@ impl OdraVm {
         }
 
         let mut state = self.state.borrow_mut();
-        if state.transfer(from, to, amount).is_err() {
-            return Err(OdraError::VmError(VmError::BalanceExceeded));
-        }
-
-        Ok(())
+        state.transfer(from, to, amount).map_err(OdraError::VmError)
     }
 
     /// Reads the balance of the current contract from the global state.
@@ -869,6 +865,68 @@ mod tests {
 
         // when transferring tokens the vm should panic
         instance.transfer_tokens(&to, &amount);
+    }
+
+    #[test]
+    fn host_transfer_to_an_unknown_account_creates_it() {
+        // An account outside the 20 default ones, like a new account on Casper.
+        let (_, env) = setup_env();
+        let caller = env.caller();
+        let caller_balance = env.balance_of(&caller);
+        let unknown = utils::account_address_from_str("abcd");
+        let amount = U512::from(10);
+
+        assert_eq!(env.transfer(unknown, amount), Ok(()));
+
+        assert_eq!(env.balance_of(&caller), caller_balance - amount);
+        assert_eq!(env.balance_of(&unknown), amount);
+    }
+
+    #[test]
+    fn contract_transfer_to_an_unknown_contract_reverts_and_keeps_the_balance() {
+        // given a contract holding some tokens
+        let instance = OdraVm::new();
+        let contract = setup_contract(&instance, TEST_ENTRY_POINT);
+        instance
+            .state
+            .borrow_mut()
+            .set_balance(contract, U512::from(100));
+        push_address(&instance, &contract);
+        let unknown = utils::contract_address_from_u32(42);
+
+        // when the contract transfers tokens to a contract the vm does not know
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            instance.transfer_tokens(&unknown, &U512::from(30))
+        }));
+
+        // then the vm reverts with the cause and no balance changes
+        assert_eq!(
+            instance.error(),
+            Some(OdraError::VmError(VmError::InvalidContractAddress))
+        );
+        assert_eq!(instance.balance_of(&contract), U512::from(100));
+        assert_eq!(instance.balance_of(&unknown), U512::zero());
+    }
+
+    #[test]
+    fn contract_transfer_to_an_unknown_account_creates_it() {
+        // given a contract holding some tokens
+        let instance = OdraVm::new();
+        let contract = setup_contract(&instance, TEST_ENTRY_POINT);
+        instance
+            .state
+            .borrow_mut()
+            .set_balance(contract, U512::from(100));
+        push_address(&instance, &contract);
+        let unknown = utils::account_address_from_str("abcd");
+
+        // when the contract transfers tokens to an account the vm has not seen
+        instance.transfer_tokens(&unknown, &U512::from(30));
+
+        // then the account is created with the transferred amount
+        assert_eq!(instance.error(), None);
+        assert_eq!(instance.balance_of(&contract), U512::from(70));
+        assert_eq!(instance.balance_of(&unknown), U512::from(30));
     }
 
     #[test]

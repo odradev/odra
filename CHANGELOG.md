@@ -8,6 +8,14 @@ Changelog for `odra`.
   renounced left the pending owner set, and that account could still call `accept_ownership` and take over a
   contract that was meant to have no owner. It now reverts with `CallerNotTheNewOwner`, as in OpenZeppelin's
   `Ownable2Step` (#774).
+- OdraVM: a transfer of CSPR to an account it has no balance for (any account but the 20 default ones) creates
+  that account with the transferred amount, as Casper does for a new account. It used to debit the sender, keep
+  the debit and fail with `BalanceExceeded`, so `HostEnv::transfer` lost the tokens. A failed transfer now changes
+  no balance and returns its cause: `BalanceExceeded` when the sender is short of funds, `InvalidContractAddress`
+  when a contract sends to a contract OdraVM does not know (#777).
+- CasperVM, to match OdraVM: `balance_of` an account that does not exist yet returns zero instead of panicking, and
+  a native transfer of more than the sender holds fails with `VmError::BalanceExceeded` instead of
+  `VmError::Other("Casper EngineStateError: Transfer error: Insufficient funds")` (#777).
 
 ## [2.11.0]
 ### Added
