@@ -44,6 +44,9 @@ Changelog for `odra`.
   or spaces inside the brackets (`[ lib ]`). It used to miss it and build the `odra_module` cfg from the package
   name instead of the library name, so with `ODRA_BUILD_PROTOCOL=2` the module of a crate with
   `[lib] name = ".."` was not selected (#779).
+- `Erc721Token::mint` emits `Transfer { from: None, to: Some(to), token_id }`, as ERC-721 requires and as `burn`
+  already does the other way round. Before, a mint emitted no event, so indexers that follow `Transfer` missed
+  every minted token. Deployed contracts that are upgraded emit one more event per mint (#789).
 
 ## [2.11.0]
 ### Added
