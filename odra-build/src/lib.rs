@@ -129,8 +129,9 @@ fn lib_name(manifest: &Path) -> Option<String> {
 fn lib_name_in(manifest: &str) -> Option<String> {
     manifest
         .lines()
-        .map(str::trim)
-        .skip_while(|line| *line != "[lib]")
+        // Without a `#` comment, so `[lib] # the library` is the header and `# [lib]` is not.
+        .map(|line| line.split('#').next().unwrap_or(line).trim())
+        .skip_while(|line| table_header(line) != Some("lib"))
         .skip(1)
         .take_while(|line| !line.starts_with('['))
         .filter_map(|line| line.strip_prefix("name"))
@@ -140,6 +141,14 @@ fn lib_name_in(manifest: &str) -> Option<String> {
             name.trim_matches(|c| c == '"' || c == '\'').to_string()
         })
         .find(|name| !name.is_empty())
+}
+
+/// The name of the table a manifest line (without its comment) opens, with the spaces inside the
+/// brackets trimmed: `lib` for `[ lib ]`. `None` for any other line, an array of tables (`[[bin]]`)
+/// included.
+fn table_header(line: &str) -> Option<&str> {
+    let header = line.strip_prefix('[')?.strip_suffix(']')?.trim();
+    (!header.starts_with('[')).then_some(header)
 }
 
 const CONTRACT_SCHEMAS_DIR: &str = "resources/casper_contract_schemas";
@@ -700,6 +709,37 @@ mod test {
             name("[lib]\ntest = false\n[[bin]]\nname = \"my_token_build_contract\"\n"),
             None
         );
+        // A header with a comment or spaces inside the brackets (#779).
+        assert_eq!(
+            name("[package]\nname = \"my-token\"\n[lib] # the lib\nname = \"token_lib\"\n"),
+            Some("token_lib".to_string())
+        );
+        assert_eq!(
+            name("[package]\nname = \"my-token\"\n[ lib ]\nname = \"token_lib\"\n"),
+            Some("token_lib".to_string())
+        );
+        assert_eq!(
+            name("[package]\nname = \"my-token\"\n  [lib]#x\nname = \"token_lib\"\n"),
+            Some("token_lib".to_string())
+        );
+        // A commented-out header or key, and a table that only starts with `lib`.
+        assert_eq!(name("# [lib]\nname = \"token_lib\"\n"), None);
+        assert_eq!(name("[lib]\n# name = \"token_lib\"\n"), None);
+        assert_eq!(name("[library]\nname = \"token_lib\"\n"), None);
+        assert_eq!(name("[[lib]]\nname = \"token_lib\"\n"), None);
+    }
+
+    #[test]
+    fn test_table_header() {
+        let header = super::table_header;
+        assert_eq!(header("[lib]"), Some("lib"));
+        assert_eq!(header("[ lib ]"), Some("lib"));
+        assert_eq!(header("[dependencies.serde]"), Some("dependencies.serde"));
+        assert_eq!(header("[[bin]]"), None);
+        assert_eq!(header("[ [bin] ]"), None);
+        assert_eq!(header("[lib"), None);
+        assert_eq!(header("name = \"[lib]\""), None);
+        assert_eq!(header(""), None);
     }
 
     #[test]
