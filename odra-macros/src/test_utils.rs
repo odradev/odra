@@ -65,6 +65,26 @@ pub mod mock {
         ModuleImplIR::try_from((&attr, &module)).unwrap()
     }
 
+    /// A module with an entry point behind `#[cfg]`, whose argument and return types may exist
+    /// only with the cfg on.
+    pub fn module_with_cfg() -> ModuleImplIR {
+        let module = quote! {
+            impl Erc20 {
+                pub fn total_supply(&self) -> U256 {
+                    self.total_supply.get_or_default()
+                }
+
+                /// Exists only with the feature on.
+                #[cfg(feature = "extra")]
+                pub fn extra(&mut self, value: Extra) -> Extra {
+                    value
+                }
+            }
+        };
+        let attr = quote!();
+        ModuleImplIR::try_from((&attr, &module)).unwrap()
+    }
+
     pub fn module_factory_on() -> ModuleImplIR {
         let module = quote! {
             impl Erc20 {

@@ -2,6 +2,7 @@
 pub mod access_control;
 pub mod arg_names;
 pub mod call_stack;
+pub mod cfg_entry_points;
 pub mod collecting_events;
 pub mod cross_calls;
 pub mod custom_types;

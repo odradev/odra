@@ -5,7 +5,7 @@ use syn::parse_quote;
 use crate::{
     ast::{
         factory::FactoryWasmFnsItem,
-        parts_utils::{UsePreludeItem, UseSuperItem},
+        parts_utils::{CfgGated, UsePreludeItem, UseSuperItem},
         Target
     },
     ir::{FnArgIR, FnIR, FnType, ModuleImplIR},
@@ -22,7 +22,7 @@ pub struct ModuleWasmPartsItem {
     entry_points_fn: EntryPointsFnItem,
     call_fn: CallFnItem,
     factory_fns: Option<FactoryWasmFnsItem>,
-    entry_points: Vec<NoMangleFnItem>
+    entry_points: Vec<CfgGated<NoMangleFnItem>>
 }
 
 impl ModuleWasmPartsItem {
@@ -43,7 +43,7 @@ impl ModuleWasmPartsItem {
             },
             entry_points: functions
                 .iter()
-                .map(|f| NoMangleFnItem::new(f, &exec_parts_mod_ident, kind))
+                .map(|f| CfgGated::new(f, NoMangleFnItem::new(f, &exec_parts_mod_ident, kind)))
                 .collect()
         })
     }
@@ -92,29 +92,38 @@ impl ToTokens for ModuleWasmPartsItem {
 /// like) plus its own three, and also emits `fn child_contract_entry_points()` with the installed
 /// form, which `new_contract` and the upgrades hand to the host.
 struct EntryPointsFnItem {
-    entry_points: Vec<syn::Expr>,
-    child_entry_points: Option<Vec<syn::Expr>>
+    entry_points: Vec<CfgGated<syn::Expr>>,
+    child_entry_points: Option<Vec<CfgGated<syn::Expr>>>
 }
 
 impl EntryPointsFnItem {
     fn new(module: &ModuleImplIR, kind: Target, functions: &[&FnIR]) -> Self {
         match kind {
             Target::Module => Self {
-                entry_points: functions.iter().copied().map(installed_entry_point).collect(),
+                entry_points: functions.iter().copied().map(gated_installed_entry_point).collect(),
                 child_entry_points: None
             },
             Target::Factory => Self {
                 entry_points: functions
                     .iter()
                     .copied()
-                    .map(template_entry_point)
-                    .chain([
-                        factory_ep(parameters(&module.factory_fn())),
-                        factory_upgrade_ep(parameters(&module.factory_upgrade_fn())),
-                        factory_batch_upgrade_ep()
-                    ])
+                    .map(|f| CfgGated::new(f, template_entry_point(f)))
+                    .chain(
+                        [
+                            factory_ep(parameters(&module.factory_fn())),
+                            factory_upgrade_ep(parameters(&module.factory_upgrade_fn())),
+                            factory_batch_upgrade_ep()
+                        ]
+                        .map(CfgGated::ungated)
+                    )
                     .collect(),
-                child_entry_points: Some(functions.iter().copied().map(installed_entry_point).collect())
+                child_entry_points: Some(
+                    functions
+                        .iter()
+                        .copied()
+                        .map(gated_installed_entry_point)
+                        .collect()
+                )
             }
         }
     }
@@ -123,13 +132,16 @@ impl EntryPointsFnItem {
 impl ToTokens for EntryPointsFnItem {
     fn to_tokens(&self, tokens: &mut TokenStream) {
 
-        let listing = |fn_ident: Ident, items: &[syn::Expr]| {
+        let listing = |fn_ident: Ident, items: &[CfgGated<syn::Expr>]| {
+            let adds = items
+                .iter()
+                .map(|item| item.map(|ep| quote!(entry_points.add(#ep);)));
             quote! {
                 #[inline]
                 fn #fn_ident() -> odra::casper_types::EntryPoints {
                     use odra::entry_point::EntityEntryPointsExt;
                     let mut entry_points = odra::casper_types::EntryPoints::new();
-                    #(entry_points.add(#items);)*
+                    #(#adds)*
                     entry_points
                 }
             }
@@ -283,6 +295,11 @@ impl ToTokens for NoMangleFnItem {
             }
         });
     }
+}
+
+/// [installed_entry_point] behind the function's `#[cfg]`s.
+fn gated_installed_entry_point(func: &FnIR) -> CfgGated<syn::Expr> {
+    CfgGated::new(func, installed_entry_point(func))
 }
 
 /// The `EntryPoint` of a function as the installed contract declares it.

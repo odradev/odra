@@ -3,7 +3,7 @@ use quote::{quote, ToTokens};
 
 use crate::{
     ast::{
-        parts_utils::{UsePreludeItem, UseSuperItem},
+        parts_utils::{CfgGated, UsePreludeItem, UseSuperItem},
         Target
     },
     ir::{FnIR, ModuleImplIR},
@@ -16,7 +16,7 @@ use crate::{
 /// attached value handled around the call when the function asks for them.
 pub struct ModuleExecPartsItem {
     mod_ident: Ident,
-    exec_functions: Vec<ExecFunctionItem>
+    exec_functions: Vec<CfgGated<ExecFunctionItem>>
 }
 
 impl ModuleExecPartsItem {
@@ -30,7 +30,7 @@ impl ModuleExecPartsItem {
             exec_functions: module
                 .functions()
                 .iter()
-                .map(|f| ExecFunctionItem::new(f, &module_ident))
+                .map(|f| CfgGated::new(f, ExecFunctionItem::new(f, &module_ident)))
                 .collect()
         })
     }

@@ -174,6 +174,19 @@ fn is_reference_receiver(receiver: &syn::Receiver) -> bool {
 /// An attribute here would be dropped without a trace, so it is rejected instead.
 const NO_ODRA_ATTRIBUTE_FUNCTIONS: [&str; 2] = [CONSTRUCTOR_NAME, UPGRADER_NAME];
 
+/// `#[cfg]` on `init` or `upgrade`: they shape how the contract is installed (the init and
+/// upgrade args types, the `call()` installer), which cannot follow a cfg.
+fn validate_cfg_on_special_fn(fn_name: &str, attrs: &[syn::Attribute]) -> syn::Result<()> {
+    if !NO_ODRA_ATTRIBUTE_FUNCTIONS.contains(&fn_name) {
+        return Ok(());
+    }
+    errors::check_all(
+        utils::attr::cfg_attrs(attrs)
+            .iter()
+            .map(|attr| Err(errors::cfg_on_special_fn(attr, fn_name)))
+    )
+}
+
 fn validate_fn_attrs(fn_name: &str, attrs: &OdraAttrs) -> syn::Result<()> {
     if !NO_ODRA_ATTRIBUTE_FUNCTIONS.contains(&fn_name) {
         return Ok(());
@@ -254,6 +267,7 @@ impl FnIR {
         errors::check_all([
             validate_fn_name(&sig.ident),
             validate_signature(sig, is_offchain),
+            validate_cfg_on_special_fn(&fn_name, code.attrs()),
             errors::check_all(sig.inputs.iter().map(validate_fn_arg)),
             attr_checks
         ])?;
@@ -312,6 +326,11 @@ impl FnIR {
 
     pub fn attributes(&self) -> &[syn::Attribute] {
         self.code.attrs()
+    }
+
+    /// The function's `#[cfg(..)]` attributes, copied onto every item generated for it.
+    pub fn cfg_attrs(&self) -> Vec<syn::Attribute> {
+        utils::attr::cfg_attrs(self.attributes())
     }
 
     pub fn docs(&self) -> Vec<String> {

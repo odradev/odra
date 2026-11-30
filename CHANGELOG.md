@@ -82,6 +82,17 @@ Changelog for `odra`.
   contract, and a value above `u64::MAX` motes panicked. Such a call now fails with
   `LivenetError::ExecutionError` (`VmError::Other` through `HostEnv`) before anything is sent; send a value
   through the proxy (`HostEnv::call_contract` does). Calls without a value pay the same as before (#784).
+- `#[cfg(..)]` on an entry point applies to everything `#[odra::module]` generates for it: its exec part, its
+  wasm export and its entry in `entry_points()`, the deployer's entry point list and dispatch arm,
+  `HasEntrypoints`, the schema entry points and the custom types of its arguments and return type. Only the
+  contract and host refs had it, so with the cfg off the module did not compile (the generated code called a
+  function that did not exist) (#758).
+
+### Changed
+- **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
+  them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
+  which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
+  the module (#758).
 
 ## [2.11.0]
 ### Added

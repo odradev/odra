@@ -160,3 +160,6 @@ fqn = "odra_modules::dapp::OwnedDappRegistry"
 
 [[contracts]]
 fqn = "features::raw_names::RawNames"
+
+[[contracts]]
+fqn = "features::cfg_entry_points::CfgEntryPoints"
