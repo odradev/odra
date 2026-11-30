@@ -200,12 +200,9 @@ impl TryFrom<&[u8; 33]> for Address {
         let address = Address::from_bytes(value)
             .map(|(address, _)| address)
             .map_err(|_| AddressError::AddressCreationError)?;
-        if address
-            .to_bytes()
-            .map_err(|_| AddressError::AddressCreationError)?
-            .iter()
-            .all(|&x| x == 0)
-        {
+        // The first byte is the key tag, so check the hash: a zero contract package hash is as
+        // much a zero address as a zero account hash.
+        if address.value() == [0u8; 32] {
             Err(AddressError::ZeroAddress)
         } else {
             Ok(address)
@@ -490,5 +487,42 @@ mod tests {
             entity_addr: EntityAddr::SmartContract(package_hash.value())
         };
         assert_eq!(address, caller.into());
+    }
+
+    #[test]
+    fn from_33_bytes_rejects_a_zero_contract_package_hash() {
+        // Tag 1 is `Key::Hash`, the rest is a zero hash.
+        let mut bytes = [0u8; 33];
+        bytes[0] = 1;
+        assert_eq!(Address::try_from(&bytes), Err(AddressError::ZeroAddress));
+
+        let mut hash = [0u8; 32];
+        hash[31] = 1;
+        bytes[32] = 1;
+        assert_eq!(
+            Address::try_from(&bytes),
+            Ok(Address::Contract(ContractPackageHash::new(hash)))
+        );
+
+        // The zero account stays rejected.
+        assert_eq!(
+            Address::try_from(&[0u8; 33]),
+            Err(AddressError::ZeroAddress)
+        );
+    }
+
+    #[test]
+    fn a_zero_hash_parses_from_a_string() {
+        // Only the 33-byte conversion rejects a zero hash: a contract may use a zero address on
+        // purpose, e.g. to lock tokens (casper-trade's `zero_address()`).
+        let zeros = "00".repeat(32);
+        assert_eq!(
+            Address::from_str(&format!("hash-{zeros}")),
+            Ok(Address::Contract(ContractPackageHash::new([0; 32])))
+        );
+        assert_eq!(
+            Address::from_str(&format!("account-hash-{zeros}")),
+            Ok(Address::Account(AccountHash::new([0; 32])))
+        );
     }
 }

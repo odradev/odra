@@ -65,6 +65,8 @@ Changelog for `odra`.
 - `List::get` returns `None` for an index at or past `len()`, and `get_or_default` the default. After `pop` it
   returned the popped value, which stays in the storage until the next `push` overwrites it. The storage layout
   does not change; `get` reads the length too (#828).
+- `Address::try_from(&[u8; 33])` rejects a zero contract package hash (`[1, 0, …, 0]`) with `ZeroAddress`, as it
+  did a zero account. It compared all 33 bytes, the key tag included, so only the zero account was caught (#831).
 
 ## [2.11.0]
 ### Added
