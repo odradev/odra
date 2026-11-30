@@ -208,9 +208,110 @@ pub(crate) fn motes_to_cspr(motes: U512) -> String {
 
 #[cfg(test)]
 mod tests {
-    use odra::casper_types::U512;
+    use clap::{builder::TypedValueParser, error::ErrorKind, Arg, Command};
+    use odra::casper_types::{CLType, CLValue, U512};
+    use odra::schema::casper_contract_schema::NamedCLType;
 
-    use super::{motes_to_cspr, parse_cspr_token_amount};
+    use super::{motes_to_cspr, parse_cspr_token_amount, CLTypedParser, EnumCLParser, GasParser};
+
+    fn status_parser() -> EnumCLParser {
+        EnumCLParser::new(vec![
+            ("Active".to_string(), 0),
+            ("Paused".to_string(), 1),
+            ("Terminated".to_string(), 2),
+        ])
+    }
+
+    fn status_arg() -> Arg {
+        Arg::new("status").long("status")
+    }
+
+    #[test]
+    fn enum_variant_is_parsed_to_its_discriminant() {
+        let value = status_parser()
+            .parse_ref(&Command::new("t"), Some(&status_arg()), "Paused".as_ref())
+            .unwrap();
+        assert_eq!(value, CLValue::from_components(CLType::U8, vec![1]));
+        assert_eq!(value.cl_type(), &CLType::U8);
+        let value = status_parser()
+            .parse_ref(&Command::new("t"), None, "Terminated".as_ref())
+            .unwrap();
+        assert_eq!(value.inner_bytes(), &vec![2u8]);
+    }
+
+    #[test]
+    fn unknown_enum_variant_names_the_arg_and_the_variants() {
+        let err = status_parser()
+            .parse_ref(&Command::new("t"), Some(&status_arg()), "Gone".as_ref())
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidValue);
+        let message = err.to_string();
+        assert!(
+            message
+                .contains("Unknown variant 'Gone' for --status. Valid: Active|Paused|Terminated"),
+            "{message}"
+        );
+        // Without the arg, the message says `--unknown`.
+        let err = status_parser()
+            .parse_ref(&Command::new("t"), None, "Gone".as_ref())
+            .unwrap_err();
+        assert!(err.to_string().contains("for --unknown."), "{err}");
+    }
+
+    #[test]
+    fn typed_parse_error_shows_the_value_and_the_expected_format() {
+        let arg = Arg::new("amount").long("amount");
+        let err = CLTypedParser::new(NamedCLType::U32)
+            .parse_ref(&Command::new("t"), Some(&arg), "abc".as_ref())
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidValue);
+        let message = err.to_string();
+        assert!(
+            message.contains("Failed to parse --amount\n  Value:    'abc'\n  Expected: UINT\n"),
+            "{message}"
+        );
+        let err = CLTypedParser::new(NamedCLType::U32)
+            .parse_ref(&Command::new("t"), None, "abc".as_ref())
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("Failed to parse --unknown"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn typed_parse_error_of_the_codec_is_passed_on() {
+        let err = CLTypedParser::new(NamedCLType::Custom("Foo".to_string()))
+            .parse_ref(&Command::new("t"), None, "x".as_ref())
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidValue);
+        let message = err.to_string();
+        assert!(message.contains("Unsupported type: Foo"), "{message}");
+        assert!(!message.contains("Failed to parse"), "{message}");
+    }
+
+    #[test]
+    fn gas_of_exactly_the_minimum_is_accepted() {
+        let parse = |value: &str| GasParser.parse_ref(&Command::new("t"), None, value.as_ref());
+        assert_eq!(parse("2500000000").unwrap(), 2_500_000_000);
+        assert_eq!(parse("2.5 cspr").unwrap(), 2_500_000_000);
+        assert_eq!(
+            parse("2499999999").unwrap_err().kind(),
+            ErrorKind::ValueValidation
+        );
+    }
+
+    #[test]
+    fn cspr_amount_ignores_case_and_surrounding_spaces() {
+        assert_eq!(
+            parse_cspr_token_amount("2.5 CSPR").unwrap(),
+            U512::from(2_500_000_000u64)
+        );
+        assert_eq!(
+            parse_cspr_token_amount(" 2.5 cspr ").unwrap(),
+            U512::from(2_500_000_000u64)
+        );
+    }
 
     #[test]
     fn test_motes_to_cspr() {

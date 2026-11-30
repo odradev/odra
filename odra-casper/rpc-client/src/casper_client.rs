@@ -316,4 +316,145 @@ mod tests {
         client.invalidate_state_root_hash();
         assert_eq!(client.cached_state_root_hash(), None);
     }
+
+    fn digest(seed: u8) -> Digest {
+        Digest::hash([seed])
+    }
+
+    fn cl_value(value: u32) -> StoredValue {
+        StoredValue::CLValue(casper_types::CLValue::from_t(value).unwrap())
+    }
+
+    #[test]
+    fn query_cache_is_dropped_when_the_state_root_hash_moves_on() {
+        let client = CasperClient::new(configuration(None));
+        let key = Key::Hash([1; 32]);
+        let item = ("hash-01".to_string(), "state".to_string(), "k".to_string());
+        let bytes = Bytes::from(vec![7u8]);
+        client.cache_global_state(digest(1), key, vec![], Some(cl_value(1)));
+        client.cache_dictionary_item(digest(1), item.clone(), Some(bytes.clone()));
+        assert_eq!(
+            client.cached_global_state(digest(1), &key, &[]),
+            Some(Some(cl_value(1)))
+        );
+        assert_eq!(
+            client.cached_dictionary_item(digest(1), &item),
+            Some(Some(bytes))
+        );
+        assert_eq!(client.cached_dictionary_item(digest(2), &item), None);
+        assert_eq!(client.cached_global_state(digest(2), &key, &[]), None);
+    }
+
+    #[test]
+    fn caching_at_a_new_state_root_hash_starts_a_new_cache() {
+        let client = CasperClient::new(configuration(None));
+        let key = Key::Hash([1; 32]);
+        let item = ("hash-01".to_string(), "state".to_string(), "k".to_string());
+        client.cache_dictionary_item(digest(1), item.clone(), Some(Bytes::from(vec![1u8])));
+        client.cache_global_state(digest(2), key, vec![], Some(cl_value(2)));
+        assert_eq!(
+            client.cached_global_state(digest(2), &key, &[]),
+            Some(Some(cl_value(2)))
+        );
+        assert_eq!(client.cached_dictionary_item(digest(2), &item), None);
+        client.cache_dictionary_item(digest(3), item.clone(), None);
+        assert_eq!(client.cached_dictionary_item(digest(3), &item), Some(None));
+        assert_eq!(client.cached_global_state(digest(3), &key, &[]), None);
+    }
+
+    #[test]
+    fn global_state_is_cached_per_path() {
+        let client = CasperClient::new(configuration(None));
+        let key = Key::Hash([1; 32]);
+        let path = vec!["counter".to_string()];
+        client.cache_global_state(digest(1), key, path.clone(), Some(cl_value(5)));
+        assert_eq!(client.cached_global_state(digest(1), &key, &[]), None);
+        assert_eq!(
+            client.cached_global_state(digest(1), &key, &path),
+            Some(Some(cl_value(5)))
+        );
+    }
+
+    fn message(
+        entity: EntityAddr,
+        payload: MessagePayload
+    ) -> casper_types::contract_messages::Message {
+        casper_types::contract_messages::Message::new(
+            entity,
+            payload,
+            "odra_events".to_string(),
+            casper_types::contract_messages::TopicNameHash::new([0x4d; 32]),
+            0,
+            0
+        )
+    }
+
+    #[test]
+    fn native_events_are_counted_and_read_over_every_entity_in_order() {
+        let client = CasperClient::new(configuration(None));
+        let old = EntityAddr::SmartContract([1; 32]);
+        let new = EntityAddr::SmartContract([2; 32]);
+        let bytes = |b: u8| Bytes::from(vec![b]);
+        client.record_messages(vec![
+            message(new, MessagePayload::Bytes(bytes(3))),
+            message(old, MessagePayload::Bytes(bytes(1))),
+            message(old, MessagePayload::String("not an event".to_string())),
+            message(old, MessagePayload::Bytes(bytes(2))),
+        ]);
+        let versions = [old, new];
+        assert_eq!(client.recorded_native_events_count(&versions), 3);
+        assert_eq!(client.recorded_native_events_count(&[new]), 1);
+        assert_eq!(client.recorded_native_event(&versions, 0), Some(bytes(1)));
+        assert_eq!(client.recorded_native_event(&versions, 1), Some(bytes(2)));
+        assert_eq!(client.recorded_native_event(&versions, 2), Some(bytes(3)));
+        assert_eq!(client.recorded_native_event(&versions, 3), None);
+        assert_eq!(
+            client.recorded_native_events_count(&[EntityAddr::SmartContract([9; 32])]),
+            0
+        );
+    }
+
+    #[test]
+    fn last_transaction_gas_is_the_latest_recorded() {
+        let client = CasperClient::new(configuration(None));
+        assert_eq!(client.last_transaction_gas(), U512::zero());
+        client.record_gas(U512::from(42), None);
+        assert_eq!(client.last_transaction_gas(), U512::from(42));
+        assert_eq!(client.gas_report().iter().count(), 0);
+    }
+
+    #[test]
+    fn cached_state_root_hash_expires() {
+        let client = CasperClient::new(configuration(None));
+        let fetched = |age: u64| {
+            Instant::now()
+                .checked_sub(Duration::from_secs(age))
+                .unwrap()
+        };
+        *client.state_root_hash.borrow_mut() = Some((digest(1), fetched(4)));
+        assert_eq!(client.cached_state_root_hash(), Some(digest(1)));
+        *client.state_root_hash.borrow_mut() = Some((digest(1), fetched(6)));
+        assert_eq!(client.cached_state_root_hash(), None);
+    }
+
+    #[test]
+    fn pinned_state_root_hash_is_reported_and_named_in_the_refusal() {
+        let pinned = Digest::hash(b"past");
+        let client = CasperClient::new(configuration(Some(pinned)));
+        assert_eq!(client.pinned_state_root_hash(), Some(pinned));
+        match client.ensure_not_pinned() {
+            Err(LivenetError::ClientError(message)) => {
+                assert!(
+                    message.contains(&base16::encode_lower(&pinned)),
+                    "{message}"
+                );
+                assert!(message.contains(ENV_STATE_ROOT_HASH), "{message}");
+            }
+            other => panic!("unexpected {other:?}")
+        }
+        assert_eq!(
+            CasperClient::new(configuration(None)).pinned_state_root_hash(),
+            None
+        );
+    }
 }

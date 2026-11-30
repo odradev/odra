@@ -342,3 +342,7 @@ impl CasperHost {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "casper_host_tests.rs"]
+mod tests;

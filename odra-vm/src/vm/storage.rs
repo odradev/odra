@@ -148,12 +148,13 @@ impl Storage {
 #[cfg(test)]
 mod test {
     use odra_core::casper_types::bytesrepr::Bytes;
+    use odra_core::casper_types::U512;
     use odra_core::prelude::Address;
     use odra_core::utils::serialize;
 
     use crate::vm::utils;
 
-    use super::Storage;
+    use super::{AccountBalance, Storage};
 
     fn setup() -> (Address, [u8; 3], u8) {
         let address = utils::account_address_from_str("add");
@@ -404,5 +405,48 @@ mod test {
         );
         // the snapshot is wiped out
         assert_eq!(storage.state_snapshot, None);
+    }
+
+    #[test]
+    fn values_of_different_addresses_do_not_collide() {
+        // given two contracts writing under the same key
+        let mut storage = Storage::default();
+        let (address, key, value) = setup();
+        let other = utils::account_address_from_str("bee");
+        storage
+            .set_value(&address, &key, serialize(&value))
+            .unwrap();
+        storage.set_value(&other, &key, serialize(&1u8)).unwrap();
+
+        // then each one reads its own value
+        assert_eq!(
+            storage.get_value(&address, &key).unwrap(),
+            Some(serialize(&value))
+        );
+        assert_eq!(
+            storage.get_value(&other, &key).unwrap(),
+            Some(serialize(&1u8))
+        );
+    }
+
+    #[test]
+    fn restore_snapshot_brings_back_the_balances() {
+        // given two accounts with balances and a snapshot
+        let (from, _, _) = setup();
+        let to = utils::account_address_from_str("bee");
+        let mut balances = std::collections::BTreeMap::new();
+        balances.insert(from, AccountBalance::from(100u32));
+        balances.insert(to, AccountBalance::from(5u32));
+        let mut storage = Storage::new(balances);
+        storage.take_snapshot();
+
+        // when tokens move and the snapshot is restored
+        storage.transfer(&from, &to, &U512::from(30)).unwrap();
+        assert_eq!(storage.balance_of(&from).unwrap().value(), U512::from(70));
+        storage.restore_snapshot();
+
+        // then both balances are as before
+        assert_eq!(storage.balance_of(&from).unwrap().value(), U512::from(100));
+        assert_eq!(storage.balance_of(&to).unwrap().value(), U512::from(5));
     }
 }

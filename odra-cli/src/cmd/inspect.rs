@@ -280,4 +280,89 @@ mod tests {
         assert_eq!(cmd.contracts[0].key_name, "TestContract");
         assert!(!cmd.contracts[0].entry_points.is_empty());
     }
+
+    use crate::test_utils::TestStore;
+
+    fn inspect(argv: &[&str]) -> ContractsSchemaReport {
+        let mut cmd = InspectCmd::default();
+        cmd.add_contract::<TestContract>();
+        cmd.add_contract_named::<TestStore>("Store".to_string());
+        let args = Command::from(&cmd).try_get_matches_from(argv).unwrap();
+        cmd.exec(
+            &crate::test_utils::mock_host_env(),
+            &args,
+            &CustomTypeSet::new(),
+            &crate::test_utils::mock_contracts_container()
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn inspects_the_named_contract_or_all() {
+        let report = inspect(&[INSPECT_SUBCOMMAND, "Store"]);
+        assert_eq!(report.contracts.len(), 1);
+        assert_eq!(report.contracts[0].key_name, "Store");
+        assert_eq!(report.contracts[0].ident, "TestStore");
+        // `Status` is only used by the storage of `TestStore`.
+        assert_eq!(report.contracts[0].types, vec!["Status"]);
+        let report = inspect(&[INSPECT_SUBCOMMAND]);
+        let names = report
+            .contracts
+            .iter()
+            .map(|c| c.key_name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["TestContract", "Store"]);
+    }
+
+    #[test]
+    fn entry_point_report_has_the_kind_args_and_return_type() {
+        let report = &inspect(&[INSPECT_SUBCOMMAND, "TestContract"]).contracts[0];
+        let ep = |name: &str| report.entry_points.iter().find(|e| e.name == name).unwrap();
+        let add = ep("add");
+        assert_eq!(add.mutability, "view");
+        let args = add
+            .arguments
+            .iter()
+            .map(|a| (a.name.as_str(), a.ty.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(args, vec![("x", "UINT"), ("y", "UINT")]);
+        assert_eq!(add.return_type, "UINT");
+        assert_eq!(ep("mutable").mutability, "mutable");
+    }
+
+    #[test]
+    fn report_prints_entry_points_types_and_storage() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "report_prints_entry_points_types_and_storage",
+            || {
+                inspect(&[INSPECT_SUBCOMMAND, "TestContract"]).pretty_print();
+                inspect(&[INSPECT_SUBCOMMAND, "Store"]).pretty_print();
+                println!("--");
+                ContractsSchemaReport { contracts: vec![] }.pretty_print();
+            }
+        ) else {
+            return;
+        };
+        let (reports, empty) = out.split_once("--").unwrap();
+        assert!(
+            reports.contains("Contract: TestContract (TestContract)"),
+            "{out}"
+        );
+        assert!(
+            reports.contains("[view] add(x: UINT, y: UINT) -> UINT"),
+            "{out}"
+        );
+        assert!(reports.contains("Contract: Store (TestStore)"), "{out}");
+        assert!(reports.contains("           Sets the count."), "{out}");
+        assert!(reports.contains("Types & events:"), "{out}");
+        assert!(reports.contains("  Status"), "{out}");
+        assert!(reports.contains("Storage layout:"), "{out}");
+        assert!(reports.contains("count [2]"), "{out}");
+        assert!(!reports.contains("No contracts registered"), "{out}");
+        assert!(
+            empty.contains("No contracts registered in the CLI builder."),
+            "{out}"
+        );
+    }
 }

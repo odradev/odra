@@ -166,4 +166,23 @@ mod tests {
             .expect_err("--help should return an error, not exit");
         assert_eq!(err.kind(), ErrorKind::DisplayHelp);
     }
+
+    #[test]
+    fn excluded_subcommand_is_not_parsed() {
+        let main = MainCmd::default()
+            .subcommand(command!("repl"))
+            .subcommand(command!("whoami"));
+        let argv = || vec!["odra-cli".to_string(), "repl".to_string()];
+        assert!(main.try_get_matches_from(argv()).is_ok());
+        let err = main
+            .try_get_matches_from_excluding(argv(), &["repl"])
+            .expect_err("repl is excluded");
+        assert_eq!(err.kind(), ErrorKind::InvalidSubcommand);
+        assert!(main
+            .try_get_matches_from_excluding(
+                vec!["odra-cli".to_string(), "whoami".to_string()],
+                &["repl"]
+            )
+            .is_ok());
+    }
 }

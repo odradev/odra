@@ -130,4 +130,24 @@ mod tests {
         let json = serde_json::to_value(&report).unwrap();
         assert!(json.get("problem").is_none());
     }
+
+    #[test]
+    fn report_prints_the_caller_and_the_problem() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "report_prints_the_caller_and_the_problem",
+            || {
+                ConfigCmd
+                    .report(Ok("account-hash-00".to_string()))
+                    .pretty_print();
+                ConfigCmd
+                    .report(Err("Something is missing.".to_string()))
+                    .pretty_print();
+            }
+        ) else {
+            return;
+        };
+        assert!(out.contains("Caller address:  account-hash-00"), "{out}");
+        assert!(out.contains("Something is missing."), "{out}");
+    }
 }

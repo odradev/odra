@@ -1,0 +1,428 @@
+# Mutation testing of the odra facade crate with mewtwo (cargo mewtwo skill).
+# src/lib.rs is re-exports plus one macro_rules (link_contract_crates). A mutant removes or
+# changes a part of the public surface, so the tests that kill it are the ones naming it by its
+# odra:: path. Tier 1 is the crate's own integration tests; tier 2 the trybuild suite (pass and
+# fail cases against odra); tier 3 the examples on OdraVM, whose build script writes the file
+# link_contract_crates includes. A later tier runs only on a mutant the earlier ones let through.
+[mewtwo]
+build-command = "cargo build -p odra"
+test-all-command = [
+    "cargo test -p odra --test error_codes --test facade",
+    "cargo test -p odra --test macros",
+    "cargo test -p odra-examples --lib",
+]
+test-one-command = "cargo test -p odra --test error_codes --test facade -- --exact TEST_NAME"
+
+[[mutations]]
+name = "lcc_wrong_file_name"
+file = "src/lib.rs"
+pattern = '"/odra_contract_crates.rs"'
+change = '"/odra_contract_crate.rs"'
+
+[[mutations]]
+name = "lcc_no_path_separator"
+file = "src/lib.rs"
+pattern = 'env!("OUT_DIR"), "/odra_contract_crates.rs"'
+change = 'env!("OUT_DIR"), "odra_contract_crates.rs"'
+
+[[mutations]]
+name = "lcc_manifest_dir"
+file = "src/lib.rs"
+pattern = 'env!("OUT_DIR")'
+change = 'env!("CARGO_MANIFEST_DIR")'
+
+[[mutations]]
+name = "lcc_empty_body"
+file = "src/lib.rs"
+pattern = 'include!(concat!(env!("OUT_DIR"), "/odra_contract_crates.rs"));'
+change = ""
+skip = "not observable natively: the included file holds only extern crate NAME as _ items (odra-build contract_crates_source), which bind no name; their one effect is linking the crate into a wasm binary that does not name it, so only a wasm build of such a contract (plan step 14, CasperVM) can tell"
+
+[[mutations]]
+name = "lcc_not_exported"
+file = "src/lib.rs"
+pattern = "#[macro_export]"
+change = ""
+
+[[mutations]]
+name = "schema_cfg_flipped"
+file = "src/lib.rs"
+pattern = '#[cfg(not(target_arch = "wasm32"))]'
+change = '#[cfg(target_arch = "wasm32")]'
+
+[[mutations]]
+name = "macros_glob_dropped"
+file = "src/lib.rs"
+pattern = "pub use odra_macros::*;"
+change = ""
+
+[[mutations]]
+name = "core_mod_args_dropped"
+file = "src/lib.rs"
+pattern = "args, consts,"
+change = "consts,"
+
+[[mutations]]
+name = "core_mod_consts_dropped"
+file = "src/lib.rs"
+pattern = "args, consts, contract_def,"
+change = "args, contract_def,"
+
+[[mutations]]
+name = "core_mod_contract_def_dropped"
+file = "src/lib.rs"
+pattern = "consts, contract_def, entry_point,"
+change = "consts, entry_point,"
+
+[[mutations]]
+name = "core_mod_entry_point_dropped"
+file = "src/lib.rs"
+pattern = "contract_def, entry_point, entry_point_callback,"
+change = "contract_def, entry_point_callback,"
+
+[[mutations]]
+name = "core_mod_entry_point_callback_dropped"
+file = "src/lib.rs"
+pattern = "entry_point_callback, host,"
+change = "host,"
+
+[[mutations]]
+name = "core_mod_host_dropped"
+file = "src/lib.rs"
+pattern = "host, module,"
+change = "module,"
+
+[[mutations]]
+name = "core_mod_module_dropped"
+file = "src/lib.rs"
+pattern = "module, prelude,"
+change = "prelude,"
+
+[[mutations]]
+name = "core_mod_prelude_dropped"
+file = "src/lib.rs"
+pattern = "prelude, uints,"
+change = "uints,"
+
+[[mutations]]
+name = "core_mod_uints_dropped"
+file = "src/lib.rs"
+pattern = " uints,"
+change = ""
+
+[[mutations]]
+name = "core_mod_utils_dropped"
+file = "src/lib.rs"
+pattern = """
+    utils
+};"""
+change = "};"
+
+[[mutations]]
+name = "nk_base64_dropped"
+file = "src/lib.rs"
+pattern = "base64_encoded_key_value_storage, compound"
+change = "compound"
+
+[[mutations]]
+name = "nk_compound_dropped"
+file = "src/lib.rs"
+pattern = "compound_key_value_storage, dictionary"
+change = "dictionary"
+
+[[mutations]]
+name = "nk_dictionary_dropped"
+file = "src/lib.rs"
+pattern = "dictionary_value_storage,"
+change = ""
+
+[[mutations]]
+name = "nk_key_value_dropped"
+file = "src/lib.rs"
+pattern = "key_value_storage, single_value_storage"
+change = "single_value_storage"
+
+[[mutations]]
+name = "nk_single_dropped"
+file = "src/lib.rs"
+pattern = ", single_value_storage"
+change = ""
+
+[[mutations]]
+name = "ces_dropped"
+file = "src/lib.rs"
+pattern = "{casper_event_standard, casper_event_standard::Event,"
+change = "{casper_event_standard::Event,"
+
+[[mutations]]
+name = "ces_event_dropped"
+file = "src/lib.rs"
+pattern = "casper_event_standard::Event, casper_types}"
+change = "casper_types}"
+
+[[mutations]]
+name = "casper_types_dropped"
+file = "src/lib.rs"
+pattern = ", casper_types};"
+change = "};"
+
+[[mutations]]
+name = "type_AddressError_dropped"
+file = "src/lib.rs"
+pattern = "AddressError, "
+change = ""
+
+[[mutations]]
+name = "type_CallDef_dropped"
+file = "src/lib.rs"
+pattern = "CallDef, "
+change = ""
+
+[[mutations]]
+name = "type_CollectionError_dropped"
+file = "src/lib.rs"
+pattern = "CollectionError, "
+change = ""
+
+[[mutations]]
+name = "type_ContractAddress_dropped"
+file = "src/lib.rs"
+pattern = "ContractAddress, "
+change = ""
+
+[[mutations]]
+name = "type_ContractCallResult_dropped"
+file = "src/lib.rs"
+pattern = "ContractCallResult, "
+change = ""
+
+[[mutations]]
+name = "type_ContractEnv_dropped"
+file = "src/lib.rs"
+pattern = "ContractEnv, "
+change = ""
+
+[[mutations]]
+name = "type_ContractRef_dropped"
+file = "src/lib.rs"
+pattern = "ContractRef, "
+change = ""
+
+[[mutations]]
+name = "type_DeployReport_dropped"
+file = "src/lib.rs"
+pattern = "DeployReport, "
+change = ""
+
+[[mutations]]
+name = "type_EventError_dropped"
+file = "src/lib.rs"
+pattern = "EventError, "
+change = ""
+
+[[mutations]]
+name = "type_ExecutionEnv_dropped"
+file = "src/lib.rs"
+pattern = "ExecutionEnv, "
+change = ""
+
+[[mutations]]
+name = "type_GasReport_dropped"
+file = "src/lib.rs"
+pattern = "GasReport, "
+change = ""
+
+[[mutations]]
+name = "type_ContractContext_dropped"
+file = "src/lib.rs"
+pattern = "ContractContext,"
+change = ""
+
+[[mutations]]
+name = "type_OdraContract_dropped"
+file = "src/lib.rs"
+pattern = "OdraContract,"
+change = ""
+
+[[mutations]]
+name = "type_VmError_dropped"
+file = "src/lib.rs"
+pattern = """
+    VmError
+};"""
+change = "};"
+
+[[mutations]]
+name = "lcc_include_str"
+file = "src/lib.rs"
+pattern = "include!(concat!("
+change = "include_str!(concat!("
+
+[[mutations]]
+name = "swap_args_consts"
+file = "src/lib.rs"
+pattern = "args, consts,"
+change = "args as consts, consts as args,"
+
+[[mutations]]
+name = "swap_entry_point_modules"
+file = "src/lib.rs"
+pattern = "entry_point, entry_point_callback,"
+change = "entry_point_callback as entry_point, entry_point as entry_point_callback,"
+
+[[mutations]]
+name = "swap_host_module"
+file = "src/lib.rs"
+pattern = "host, module,"
+change = "host as module, module as host,"
+
+[[mutations]]
+name = "schema_wrong_crate"
+file = "src/lib.rs"
+pattern = "pub use odra_schema as schema;"
+change = "pub use odra_core::contract_def as schema;"
+
+[[mutations]]
+name = "event_is_instance_trait"
+file = "src/lib.rs"
+pattern = "casper_event_standard::Event,"
+change = "casper_event_standard::EventInstance as Event,"
+
+[[mutations]]
+name = "swap_contract_ref_address"
+file = "src/lib.rs"
+pattern = "ContractAddress, ContractCallResult,"
+change = "ContractRef as ContractAddress, ContractCallResult,"
+
+[[mutations]]
+name = "swap_event_vm_error"
+file = "src/lib.rs"
+pattern = "EventError, "
+change = "VmError as EventError, "
+
+[[mutations]]
+name = "swap_contract_env_execution_env"
+file = "src/lib.rs"
+pattern = "ExecutionEnv, "
+change = "ContractEnv as ExecutionEnv, "
+
+[[mutations]]
+name = "nk_single_is_dictionary"
+file = "src/lib.rs"
+pattern = ", single_value_storage"
+change = ", dictionary_value_storage as single_value_storage"
+
+[[mutations]]
+name = "wasm_env_cfg_flipped"
+file = "src/lib.rs"
+pattern = """
+#[cfg(target_arch = "wasm32")]
+pub use odra_casper_wasm_env;"""
+change = """
+#[cfg(not(target_arch = "wasm32"))]
+pub use odra_casper_wasm_env;"""
+skip = "unviable natively by construction: odra-casper-wasm-env is a wasm32-only dependency, so the flipped cfg names a crate that is not there; the wasm side (every contract entry point names odra::odra_casper_wasm_env) is covered by the wasm builds of plan step 14"
+
+[[mutations]]
+name = "no_std_dropped"
+file = "src/lib.rs"
+pattern = """
+#![no_std]
+"""
+change = ""
+skip = "equivalent: lib.rs has no code of its own, only re-exports and a macro_rules, so the std prelude it would get is never used, and wasm32-unknown-unknown has std too, so both builds stay the same"
+
+[[mutations]]
+name = "feature_test_support_not_forwarded"
+file = "Cargo.toml"
+pattern = 'test-support = ["odra-casper-wasm-env/test-support"]'
+change = "test-support = []"
+skip = "not observable natively: odra-casper-wasm-env is a wasm32-only dependency and the feature only makes ContractEnv::debug print from wasm; covered by the CasperVM wasm suite (plan steps 13-14)"
+
+[[mutations]]
+name = "feature_disable_allocator_not_forwarded"
+file = "Cargo.toml"
+pattern = 'disable-allocator = ["odra-casper-wasm-env/disable-allocator"]'
+change = "disable-allocator = []"
+skip = "not observable natively: odra-casper-wasm-env is a wasm32-only dependency and the feature only removes its global allocator from the wasm; covered by a wasm build (plan step 14)"
+
+[[mutations]]
+name = "schema_dep_on_wasm_too"
+file = "Cargo.toml"
+pattern = """
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+odra-schema"""
+change = """
+[dependencies.odra-schema-unused]
+package = "odra-schema"
+path = "../odra-schema"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+odra-schema"""
+skip = "not observable natively: on the host odra-schema is a dependency either way; the mutant only adds it to wasm builds, which a wasm build of a contract (plan step 14) would show as size or a compile error"
+
+[[mutations]]
+name = "swap_uints_utils"
+file = "src/lib.rs"
+pattern = """
+ uints,
+    utils
+"""
+change = """
+ utils as uints,
+    uints as utils
+"""
+
+[[mutations]]
+name = "swap_prelude_is_utils"
+file = "src/lib.rs"
+pattern = "module, prelude,"
+change = "module, utils as prelude,"
+
+[[mutations]]
+name = "swap_address_collection_error"
+file = "src/lib.rs"
+pattern = "AddressError, "
+change = "CollectionError as AddressError, "
+
+[[mutations]]
+name = "swap_deploy_gas_report"
+file = "src/lib.rs"
+pattern = "DeployReport, "
+change = "GasReport as DeployReport, "
+
+[[mutations]]
+name = "swap_call_def_result"
+file = "src/lib.rs"
+pattern = "CallDef, "
+change = "ContractCallResult as CallDef, "
+
+[[mutations]]
+name = "swap_context_is_contract_ref"
+file = "src/lib.rs"
+pattern = "ContractContext,"
+change = "ContractRef as ContractContext,"
+
+[[mutations]]
+name = "swap_odra_contract_is_contract_ref"
+file = "src/lib.rs"
+pattern = "OdraContract,"
+change = "ContractRef as OdraContract,"
+
+[[mutations]]
+name = "nk_compound_is_base64"
+file = "src/lib.rs"
+pattern = "compound_key_value_storage, dictionary"
+change = "base64_encoded_key_value_storage as compound_key_value_storage, dictionary"
+
+[[mutations]]
+name = "nk_key_value_is_dictionary"
+file = "src/lib.rs"
+pattern = "key_value_storage, single_value_storage"
+change = "dictionary_value_storage as key_value_storage, single_value_storage"
+
+[[mutations]]
+name = "lcc_wrong_extension"
+file = "src/lib.rs"
+pattern = '/odra_contract_crates.rs"'
+change = '/odra_contract_crates"'

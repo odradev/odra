@@ -448,9 +448,232 @@ mod tests {
             ),
             "{err}"
         );
+        // The reason of the parser follows.
+        assert!(
+            err.to_string().ends_with(
+                ": Formatting error:\nexpected formats\nexpected tuple with 2 elements, found 1"
+            ),
+            "{err}"
+        );
 
         let err =
             resolve_storage_from_text(&layout(), "total_supply", &keys(&[ACCOUNT])).unwrap_err();
         assert_eq!(err, StorageLayoutError::UnusedKeys { count: 1 });
+
+        let err = resolve_storage_from_text(&layout(), "allowances", &[]).unwrap_err();
+        assert_eq!(
+            err,
+            StorageLayoutError::MissingKey {
+                path: "allowances".to_string(),
+                ty: Type(<(Address, Address) as crate::NamedCLTyped>::ty())
+            }
+        );
+    }
+
+    #[test]
+    fn hints_the_text_format_of_a_type() {
+        let b = |ty: NamedCLType| Box::new(ty);
+        let cases = [
+            (NamedCLType::Bool, "true|false"),
+            (NamedCLType::I32, "INT"),
+            (NamedCLType::U8, "0-255|0x00|0b00000000"),
+            (NamedCLType::U32, "UINT"),
+            (NamedCLType::I64, "INT"),
+            (NamedCLType::U64, "UINT"),
+            (NamedCLType::U128, "DECIMAL"),
+            (NamedCLType::U256, "DECIMAL"),
+            (NamedCLType::U512, "DECIMAL"),
+            (NamedCLType::String, "TEXT"),
+            (NamedCLType::Key, "hash-...|account-hash-..."),
+            (NamedCLType::URef, "uref-...-NNN"),
+            (NamedCLType::PublicKey, "HEX_PUBLIC_KEY"),
+            (NamedCLType::ByteArray(32), "0xHEX"),
+            (NamedCLType::Unit, "(empty)"),
+            (
+                NamedCLType::Tuple2([b(NamedCLType::U8), b(NamedCLType::Bool)]),
+                "0-255|0x00|0b00000000:true|false"
+            ),
+            (NamedCLType::List(b(NamedCLType::U8)), "BYTE,BYTE,..."),
+            (NamedCLType::List(b(NamedCLType::U32)), "UINT (repeatable)"),
+            (
+                NamedCLType::Option(b(NamedCLType::Bool)),
+                "none|some:true|false"
+            ),
+            (
+                NamedCLType::Result {
+                    ok: b(NamedCLType::U32),
+                    err: b(NamedCLType::String)
+                },
+                "ok:UINT|err:TEXT"
+            ),
+            (
+                NamedCLType::Map {
+                    key: b(NamedCLType::String),
+                    value: b(NamedCLType::U32)
+                },
+                "TEXT=UINT[,TEXT=UINT]"
+            ),
+            (NamedCLType::Tuple1([b(NamedCLType::U32)]), "UINT"),
+            (
+                NamedCLType::Tuple3([
+                    b(NamedCLType::U32),
+                    b(NamedCLType::String),
+                    b(NamedCLType::Bool)
+                ]),
+                "UINT:TEXT:true|false"
+            ),
+            (NamedCLType::Custom("Point".into()), "Point")
+        ];
+        for (ty, hint) in cases {
+            assert_eq!(format_type_hint(&ty), hint, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn maps_named_types_to_cl_types() {
+        let b = |ty: NamedCLType| Box::new(ty);
+        let c = |ty: CLType| Box::new(ty);
+        let cases = [
+            (NamedCLType::Bool, CLType::Bool),
+            (NamedCLType::I32, CLType::I32),
+            (NamedCLType::I64, CLType::I64),
+            (NamedCLType::U8, CLType::U8),
+            (NamedCLType::U32, CLType::U32),
+            (NamedCLType::U64, CLType::U64),
+            (NamedCLType::U128, CLType::U128),
+            (NamedCLType::U256, CLType::U256),
+            (NamedCLType::U512, CLType::U512),
+            (NamedCLType::String, CLType::String),
+            (NamedCLType::Key, CLType::Key),
+            (NamedCLType::URef, CLType::URef),
+            (NamedCLType::PublicKey, CLType::PublicKey),
+            (NamedCLType::Unit, CLType::Unit),
+            (NamedCLType::ByteArray(32), CLType::ByteArray(32)),
+            (
+                NamedCLType::List(b(NamedCLType::U8)),
+                CLType::List(c(CLType::U8))
+            ),
+            (
+                NamedCLType::Tuple1([b(NamedCLType::U8)]),
+                CLType::Tuple1([c(CLType::U8)])
+            ),
+            (
+                NamedCLType::Tuple2([b(NamedCLType::U8), b(NamedCLType::String)]),
+                CLType::Tuple2([c(CLType::U8), c(CLType::String)])
+            ),
+            (NamedCLType::Custom("Point".into()), CLType::Any),
+            (
+                NamedCLType::Option(b(NamedCLType::U8)),
+                CLType::Option(c(CLType::U8))
+            ),
+            (
+                NamedCLType::Result {
+                    ok: b(NamedCLType::U32),
+                    err: b(NamedCLType::String)
+                },
+                CLType::Result {
+                    ok: c(CLType::U32),
+                    err: c(CLType::String)
+                }
+            ),
+            (
+                NamedCLType::Map {
+                    key: b(NamedCLType::String),
+                    value: b(NamedCLType::U32)
+                },
+                CLType::Map {
+                    key: c(CLType::String),
+                    value: c(CLType::U32)
+                }
+            ),
+            (
+                NamedCLType::Tuple3([
+                    b(NamedCLType::U32),
+                    b(NamedCLType::String),
+                    b(NamedCLType::Bool)
+                ]),
+                CLType::Tuple3([c(CLType::U32), c(CLType::String), c(CLType::Bool)])
+            )
+        ];
+        for (ty, cl_type) in cases {
+            assert_eq!(named_cl_type_to_cl_type(&ty), cl_type, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn displays_errors() {
+        let cases = [
+            (Error::InvalidHexString, "Invalid hex string"),
+            (Error::InvalidBinaryString, "Invalid binary string"),
+            (Error::HexDecode, "Hex decode error"),
+            (Error::Parse("bad".into()), "bad"),
+            (Error::BigUint("big".into()), "big"),
+            (Error::Serialization, "Serialization error"),
+            (Error::Deserialization, "Deserialization error"),
+            (Error::InvalidURef, "Invalid URef"),
+            (Error::InvalidPublicKey, "Invalid public key"),
+            (Error::InvalidMap, "Invalid map"),
+            (
+                Error::InvalidEventMemberType("X".into()),
+                "Invalid event member type X"
+            ),
+            (Error::InvalidEventType("X".into()), "Invalid event type X"),
+            (Error::UnexpectedType, "Unexpected type while decoding"),
+            (Error::Other("x".into()), "Unexpected error: x")
+        ];
+        for (error, text) in cases {
+            assert_eq!(error.to_string(), text);
+        }
+        assert_eq!(
+            DecodeError::Value(Error::HexDecode).to_string(),
+            "Hex decode error"
+        );
+        assert_eq!(
+            DecodeError::Decoding("short".into()).to_string(),
+            "Decoding error: short"
+        );
+        assert_eq!(
+            DecodeError::UnknownType("Point".into()).to_string(),
+            "Unknown type `Point`"
+        );
+    }
+
+    #[test]
+    fn describes_the_expected_formats() {
+        let text = |format: Format| (format.to_string(), format!("{format:?}"));
+        let lines = |s: &str| (s.to_string(), s.to_string());
+        assert_eq!(
+            text(Format::Tuple {
+                actual: 3,
+                expected: 2
+            }),
+            lines("expected tuple with 2 elements, found 3")
+        );
+        assert_eq!(
+            text(Format::InvalidLength {
+                actual: 3,
+                expected: 4
+            }),
+            lines("expected length 4, found 3")
+        );
+        assert_eq!(
+            text(Format::PatternLength {
+                actual: 3,
+                expected: 16
+            }),
+            lines("pattern length 3 does not divide expected length 16")
+        );
+        assert_eq!(text(Format::U8), lines("'0x00'\n'0b00000001'\n'1'\n'255'"));
+        assert_eq!(text(Format::Result), lines("'ok:{value}'\n'err:{value}'"));
+        assert_eq!(text(Format::Option), lines("'none'\n'some:{value}'"));
+        assert_eq!(text(Format::Map), lines("'key1=value1,key2=value2,...'"));
+        assert_eq!(
+            text(Format::ByteArray),
+            lines("'0x000102...'\n'0x00,0x01,...'\n'0,1,...'")
+        );
+        assert_eq!(
+            Error::Formatting(Format::Option).to_string(),
+            "Formatting error:\nexpected formats\n'none'\n'some:{value}'"
+        );
     }
 }

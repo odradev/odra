@@ -70,3 +70,53 @@ impl From<&WhoamiCmd> for Command {
         Command::new(WHOAMI_SUBCOMMAND).about("Prints the address of the current caller.")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_the_caller() {
+        let env = HostEnv::new(odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()));
+        let caller = env.caller();
+        let report = WhoamiCmd::new()
+            .exec(
+                &env,
+                &ArgMatches::default(),
+                &CustomTypeSet::new(),
+                &crate::test_utils::mock_contracts_container()
+            )
+            .unwrap();
+        let balance = env.balance_of(&caller);
+        assert_eq!(report.address, caller.to_string());
+        assert_eq!(report.public_key, env.public_key(&caller).to_hex_string());
+        assert_eq!(report.balance_motes, balance.to_string());
+        assert_eq!(report.balance_cspr, motes_to_cspr(balance));
+        assert_ne!(report.balance_cspr, report.balance_motes);
+    }
+
+    #[test]
+    fn report_prints_the_balance_in_cspr_and_motes() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "report_prints_the_balance_in_cspr_and_motes",
+            || {
+                WhoamiReport {
+                    address: "account-hash-00".to_string(),
+                    public_key: "01ab".to_string(),
+                    balance_motes: "1500000000".to_string(),
+                    balance_cspr: "1.5".to_string()
+                }
+                .pretty_print()
+            }
+        ) else {
+            return;
+        };
+        assert!(out.contains("Address: account-hash-00"), "{out}");
+        assert!(out.contains("Public key: 01ab"), "{out}");
+        assert!(
+            out.contains("Balance: 1.5 CSPR (1500000000 motes)"),
+            "{out}"
+        );
+    }
+}

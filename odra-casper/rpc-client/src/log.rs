@@ -87,3 +87,34 @@ pub fn link<T: AsRef<str>>(message: T) {
         prettycli::link(message.as_ref());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_names_are_parsed_case_insensitively() {
+        assert_eq!(LogLevel::from_str("none"), LogLevel::None);
+        assert_eq!(LogLevel::from_str("error"), LogLevel::Error);
+        assert_eq!(LogLevel::from_str("warn"), LogLevel::Warn);
+        assert_eq!(LogLevel::from_str("info"), LogLevel::Info);
+        assert_eq!(LogLevel::from_str("debug"), LogLevel::Debug);
+        assert_eq!(LogLevel::from_str("DEBUG"), LogLevel::Debug);
+        assert_eq!(LogLevel::from_str("Warn"), LogLevel::Warn);
+    }
+
+    #[test]
+    fn unknown_level_is_info() {
+        assert_eq!(LogLevel::from_str("verbose"), LogLevel::Info);
+        assert_eq!(LogLevel::from_str(""), LogLevel::Info);
+    }
+
+    #[test]
+    fn the_configured_level_and_the_less_verbose_ones_are_logged() {
+        // The test process sets no ODRA_LOG_LEVEL, so the level is the default one, info.
+        assert_eq!(std::env::var("ODRA_LOG_LEVEL").ok(), None);
+        assert!(should_log(LogLevel::Error));
+        assert!(should_log(LogLevel::Info));
+        assert!(!should_log(LogLevel::Debug));
+    }
+}

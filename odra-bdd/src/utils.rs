@@ -42,6 +42,16 @@ mod tests {
 
         // Large numbers
         assert_eq!(to_motes("1000.123456789"), U256::from(1000123456789_u64));
+        assert_eq!(
+            to_motes("5000000000"),
+            U256::from(5_000_000_000u64) * U256::from(1_000_000_000u64)
+        );
+    }
+
+    #[test]
+    fn to_motes_ignores_underscores() {
+        assert_eq!(to_motes("1_000"), U256::from(1_000_000_000_000u64));
+        assert_eq!(to_motes("0.000_000_001"), U256::from(1));
     }
 
     #[test]
@@ -51,7 +61,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
+    #[should_panic(expected = "multiple decimal points")]
     fn test_to_motes_multiple_dots() {
         to_motes("1.2.3");
     }

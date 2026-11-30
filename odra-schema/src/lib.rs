@@ -432,6 +432,7 @@ mod test {
         let arg = super::argument::<u32>("arg1");
         assert_eq!(arg.name, "arg1");
         assert_eq!(arg.ty, casper_contract_schema::NamedCLType::U32.into());
+        assert!(!arg.optional);
     }
 
     #[test]
@@ -439,6 +440,7 @@ mod test {
         let arg = super::argument::<Maybe<u32>>("arg1");
         assert_eq!(arg.name, "arg1");
         assert_eq!(arg.ty, casper_contract_schema::NamedCLType::U32.into());
+        assert!(arg.optional);
     }
 
     #[test]
@@ -450,6 +452,8 @@ mod test {
         assert_eq!(entry_point.description, Some("description".to_string()));
         assert!(entry_point.is_mutable);
         assert!(!entry_point.is_payable);
+        assert!(entry_point.is_contract_context);
+        assert!(matches!(entry_point.access, Access::Public));
         assert_eq!(entry_point.arguments.len(), 1);
         assert_eq!(
             entry_point.return_ty,
@@ -515,6 +519,8 @@ mod test {
     fn test_event() {
         let event = super::event("event1");
         assert_eq!(event.name, "event1");
+        // The event's payload is the custom type of the same name.
+        assert_eq!(event.ty, "event1".into());
     }
 
     #[test]
@@ -680,5 +686,223 @@ mod test {
         assert_eq!(schema.errors.len(), 0);
         assert_eq!(schema.events.len(), 1);
         assert_eq!(schema.storage, TestSchema::storage_kind());
+    }
+
+    /// A module with a constructor, an upgrader, one plain entry point, and a custom type
+    /// listed by both an entry point and the storage.
+    struct Installable;
+
+    fn installable_type() -> CustomType {
+        custom_struct("Shared", vec![struct_member::<u32>("value")])
+    }
+
+    impl SchemaEntrypoints for Installable {
+        fn schema_entrypoints() -> Vec<Entrypoint> {
+            vec![
+                entry_point::<()>(
+                    "init",
+                    "Sets the owner",
+                    true,
+                    false,
+                    vec![super::argument::<Address>("owner")]
+                ),
+                entry_point::<()>(
+                    "upgrade",
+                    "Migrates the state",
+                    true,
+                    false,
+                    vec![super::argument::<u8>("version")]
+                ),
+                entry_point::<u32>("get", "Reads the value", false, false, vec![]),
+            ]
+        }
+    }
+    impl SchemaEvents for Installable {}
+    impl SchemaErrors for Installable {
+        fn schema_errors() -> Vec<UserError> {
+            vec![super::error("NotOwner", "The caller is not the owner", 1)]
+        }
+    }
+    impl SchemaCustomTypes for Installable {
+        fn schema_types() -> Vec<Option<CustomType>> {
+            vec![Some(installable_type()), None]
+        }
+    }
+    impl SchemaStorageLayout for Installable {
+        fn storage_kind() -> StorageKind {
+            StorageKind::module(vec![])
+        }
+
+        fn custom_types() -> Vec<Option<CustomType>> {
+            vec![Some(installable_type())]
+        }
+    }
+
+    fn installable_schema(repository: &str, homepage: &str) -> ContractSchema {
+        super::schema::<Installable>(
+            "installable",
+            "Installable",
+            "0.1.0",
+            vec![],
+            repository,
+            homepage
+        )
+    }
+
+    #[test]
+    fn schema_header() {
+        let schema = installable_schema("", "");
+        assert_eq!(
+            schema.casper_contract_schema_version,
+            CONTRACT_SCHEMA_VERSION
+        );
+        assert_eq!(schema.casper_contract_schema_version, 1);
+        assert_eq!(schema.toolchain, env!("RUSTC_VERSION"));
+        assert!(
+            schema.toolchain.starts_with("rustc "),
+            "{}",
+            schema.toolchain
+        );
+        // An empty link is left out, not written as "".
+        assert_eq!(schema.repository, None);
+        assert_eq!(schema.homepage, None);
+        assert_eq!(schema.errors, Installable::schema_errors());
+    }
+
+    #[test]
+    fn schema_lists_a_type_once() {
+        // `Shared` comes from an entry point and from the storage; `None` is a type without a
+        // custom type (e.g. `u32`).
+        let schema = installable_schema("", "");
+        assert_eq!(schema.types, vec![installable_type()]);
+    }
+
+    #[test]
+    fn schema_moves_init_to_the_call_method() {
+        let schema = installable_schema("", "");
+        // `init` and `upgrade` are not callable entry points of the deployed contract.
+        let names: Vec<_> = schema
+            .entry_points
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["get"]);
+
+        let call = schema.call.expect("the call method");
+        assert_eq!(call.wasm_file_name, "installable.wasm");
+        assert_eq!(call.description, Some("Sets the owner".to_string()));
+        let arguments: Vec<_> = call
+            .arguments
+            .iter()
+            .map(|a| (a.name.as_str(), a.ty.clone(), a.optional))
+            .collect();
+        assert_eq!(
+            arguments,
+            vec![
+                (
+                    odra_core::consts::PACKAGE_HASH_KEY_NAME_ARG,
+                    NamedCLType::String.into(),
+                    false
+                ),
+                (
+                    odra_core::consts::ALLOW_KEY_OVERRIDE_ARG,
+                    NamedCLType::Bool.into(),
+                    false
+                ),
+                (
+                    odra_core::consts::IS_UPGRADABLE_ARG,
+                    NamedCLType::Bool.into(),
+                    false
+                ),
+                (
+                    odra_core::consts::IS_UPGRADE_ARG,
+                    NamedCLType::Bool.into(),
+                    false
+                ),
+                ("owner", NamedCLType::Key.into(), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn delegated_description_comes_from_the_submodule() {
+        struct Metadata;
+        impl SchemaEntrypoints for Metadata {
+            fn schema_entrypoints() -> Vec<Entrypoint> {
+                vec![
+                    entry_point::<String>("name", "Returns the name", false, false, vec![]),
+                    entry_point::<String>("symbol", "", false, false, vec![]),
+                ]
+            }
+        }
+        struct Token {
+            metadata: SubModule<Metadata>
+        }
+        let describe =
+            |name: &str| delegated_description(|t: &Token| &t.metadata, name, "fallback");
+
+        assert_eq!(describe("name"), "Returns the name");
+        // An empty description and an unknown entry point fall back.
+        assert_eq!(describe("symbol"), "fallback");
+        assert_eq!(describe("decimals"), "fallback");
+    }
+
+    /// A fresh, empty directory under the system temp dir.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("odra-schema-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn camel_to_snake_keeps_digits_in_words() {
+        assert_eq!(camel_to_snake("MyContract"), "my_contract");
+        assert_eq!(camel_to_snake("Erc20Token"), "erc20_token");
+        assert_eq!(camel_to_snake("Cep78"), "cep78");
+    }
+
+    #[test]
+    fn finds_the_schema_file_of_a_contract() {
+        let dir = temp_dir("find-schema");
+        let file = dir.join("erc20_token_schema.json");
+        std::fs::write(&file, "{}").unwrap();
+        std::fs::write(dir.join("erc20_token.json"), "{}").unwrap();
+
+        assert_eq!(find_schema_file_path("Erc20Token", dir.clone()), Ok(file));
+        assert_eq!(
+            find_schema_file_path("Missing", dir.clone()),
+            Err("Schema not found")
+        );
+        // A directory of that name is not a schema file.
+        std::fs::create_dir(dir.join("folder_schema.json")).unwrap();
+        assert_eq!(
+            find_schema_file_path("Folder", dir.clone()),
+            Err("Schema not found")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_the_json_files_of_a_directory() {
+        let dir = temp_dir("find-schemas");
+        std::fs::write(dir.join("a_schema.json"), "{}").unwrap();
+        std::fs::write(dir.join("notes.txt"), "").unwrap();
+        std::fs::create_dir(dir.join("nested.json")).unwrap();
+
+        assert_eq!(
+            find_schemas_file_paths(dir.clone()),
+            Ok(vec![dir.join("a_schema.json")])
+        );
+        assert_eq!(
+            find_schemas_file_paths(dir.join("missing")),
+            Err("Schemas not found")
+        );
+        // A file is not a directory of schemas.
+        assert_eq!(
+            find_schemas_file_paths(dir.join("a_schema.json")),
+            Err("Schemas not found")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

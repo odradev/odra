@@ -434,4 +434,100 @@ mod tests {
         let cmd = upgrade_cmd();
         assert_eq!(cmd.contracts[1].package_named_key, "SecondTestContract");
     }
+
+    fn second_address() -> Address {
+        Address::new("hash-0202020202020202020202020202020202020202020202020202020202020202")
+            .unwrap()
+    }
+
+    fn exec_upgrade(cmd: &UpgradeCmd, argv: &[&str]) -> (Result<UpgradeReport>, Vec<u64>) {
+        use crate::container::ContractsData;
+        let mut data = ContractsData::default();
+        data.add_contract::<TestContract>(Address::new(PACKAGE_HASH).unwrap(), None)
+            .unwrap();
+        data.add_contract::<TestContract>(second_address(), Some("SecondTestContract".to_string()))
+            .unwrap();
+        let container = test_utils::container_with_data(data);
+        let (host, env) = test_utils::RecordingHost::env();
+        let args = Command::from(cmd).try_get_matches_from(argv).unwrap();
+        let result = cmd.exec(&env, &args, &CustomTypeSet::new(), &container);
+        let gas = host.gas.borrow().clone();
+        (result, gas)
+    }
+
+    #[test]
+    fn upgrades_the_named_contract_with_the_gas() {
+        let mut cmd = upgrade_cmd();
+        for contract in &mut cmd.contracts {
+            contract.upgrader = |_, address, _, _| Ok(address);
+        }
+        let (report, gas) = exec_upgrade(
+            &cmd,
+            &[
+                "upgrade",
+                "SecondTestContract",
+                "--gas",
+                "10000000000",
+                "--version",
+                "2"
+            ]
+        );
+        let report = report.unwrap();
+        assert_eq!(report.contract, "SecondTestContract");
+        assert_eq!(report.package_hash, second_address().to_string());
+        assert_eq!(gas, vec![10_000_000_000, 0]);
+    }
+
+    #[test]
+    fn failed_upgrade_names_the_contract_and_resets_the_gas() {
+        let mut cmd = upgrade_cmd();
+        cmd.contracts[0].upgrader =
+            |_, _, _, _| Err(OdraError::VmError(VmError::Other("no wasm".to_string())));
+        let (result, gas) = exec_upgrade(
+            &cmd,
+            &[
+                "upgrade",
+                "TestContract",
+                "--gas",
+                "10000000000",
+                "--version",
+                "2"
+            ]
+        );
+        assert_eq!(
+            result.err().unwrap().to_string(),
+            "Upgrading TestContract failed with: no wasm"
+        );
+        assert_eq!(gas, vec![10_000_000_000, 0]);
+    }
+
+    #[test]
+    fn upgrade_command_of_a_contract_without_upgrade_describes_the_contract() {
+        let mut cmd = UpgradeCmd::default();
+        cmd.add_contract::<test_utils::TestStore>();
+        let about = Command::from(&cmd.contracts[0])
+            .get_about()
+            .unwrap()
+            .to_string();
+        assert_eq!(about, "Upgrades the TestStore contract");
+    }
+
+    #[test]
+    fn report_prints_the_package_hash() {
+        let Some(out) =
+            test_utils::stdout_of(module_path!(), "report_prints_the_package_hash", || {
+                UpgradeReport {
+                    contract: "Token".to_string(),
+                    package_hash: "hash-01".to_string()
+                }
+                .pretty_print()
+            })
+        else {
+            return;
+        };
+        assert!(
+            out.contains("Contract Token upgraded, package hash: hash-01"),
+            "{out}"
+        );
+    }
 }

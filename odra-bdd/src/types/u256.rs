@@ -50,8 +50,22 @@ impl<const T: usize> FromStr for U256Param<T> {
 #[cfg(test)]
 mod tests {
 
+    use super::*;
+
     #[test]
     fn test_u256_param_from_str() {
-        // TODO: implement this test
+        let param = U256Param::<18>::from_str("42").unwrap();
+        assert_eq!(param.as_u256(), U256::from(42u64));
+        assert_eq!(*param, U256::from(42u64));
+        assert_eq!(format!("{param:?}"), "42");
+        assert!(U256Param::<18>::from_str("4.2").is_err());
+    }
+
+    #[test]
+    fn from_a_u256_keeps_the_value() {
+        assert_eq!(
+            U256Param::<18>::from(U256::from(7u64)).as_u256(),
+            U256::from(7u64)
+        );
     }
 }

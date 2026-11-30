@@ -165,4 +165,57 @@ mod tests {
         let command: Command = (&cmd).into();
         assert_eq!(command.get_arguments().count(), 1);
     }
+
+    /// Records how many contracts the container had when the script ran.
+    struct RecordingScript(std::rc::Rc<std::cell::Cell<Option<usize>>>);
+
+    impl DeployScript for RecordingScript {
+        fn deploy(
+            &self,
+            _env: &HostEnv,
+            container: &mut DeployedContractsContainer
+        ) -> core::result::Result<(), DeployError> {
+            use crate::ContractProvider;
+            self.0.set(Some(container.all_contracts().len()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn deploy_applies_the_mode_before_running_the_script() {
+        use crate::container::ContractsData;
+        use crate::test_utils::TestContract;
+
+        let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+        let cmd = DeployCmd::new(RecordingScript(seen.clone()));
+        let run = |argv: &[&str]| {
+            let mut data = ContractsData::default();
+            data.add_contract::<TestContract>(
+                odra::prelude::Address::new(
+                    "hash-0101010101010101010101010101010101010101010101010101010101010101"
+                )
+                .unwrap(),
+                None
+            )
+            .unwrap();
+            let mut container = test_utils::container_with_data(data);
+            let args = Command::from(&cmd).try_get_matches_from(argv).unwrap();
+            cmd.run(
+                &test_utils::mock_host_env(),
+                &args,
+                &CustomTypeSet::default(),
+                &mut container
+            )
+            .unwrap();
+            seen.get()
+        };
+        assert_eq!(run(&["deploy"]), Some(1));
+        assert_eq!(run(&["deploy", "--deploy-mode", "override"]), Some(0));
+    }
+
+    #[test]
+    fn odra_error_keeps_its_debug_message() {
+        let err = DeployError::from(OdraError::VmError(odra::VmError::Other("boom".to_string())));
+        assert_eq!(err.to_string(), "Deploy error: VmError(Other(\"boom\"))");
+    }
 }

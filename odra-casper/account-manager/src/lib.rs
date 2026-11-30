@@ -37,3 +37,30 @@ pub const KEY_MANAGEMENT_THRESHOLD_ARG: &str = "key_management_threshold";
 /// The most associated keys an account can have (`max_associated_keys` in the chainspec of
 /// Casper 2.x mainnet and testnet).
 pub const MAX_ASSOCIATED_KEYS: usize = 100;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The argument names are a contract with the committed wasm and with tools that build the
+    /// arguments themselves, so they are written out here, not taken from the constants.
+    #[test]
+    fn argument_names_are_the_ones_the_wasm_reads() {
+        let names = [
+            (SET_KEYS_ARG, "set_keys"),
+            (REMOVE_KEYS_ARG, "remove_keys"),
+            (DEPLOYMENT_THRESHOLD_ARG, "deployment_threshold"),
+            (KEY_MANAGEMENT_THRESHOLD_ARG, "key_management_threshold")
+        ];
+        for (constant, expected) in names {
+            assert_eq!(constant, expected);
+            #[cfg(feature = "wasm")]
+            assert!(
+                ACCOUNT_MANAGER_WASM
+                    .windows(expected.len())
+                    .any(|window| window == expected.as_bytes()),
+                "{expected} is not in account_manager.wasm"
+            );
+        }
+    }
+}

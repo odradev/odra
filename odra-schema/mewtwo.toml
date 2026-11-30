@@ -1,0 +1,2276 @@
+[mewtwo]
+build-command = "cargo build -p odra-schema --features codec"
+test-all-command = "cargo test -p odra-schema --features codec"
+test-one-command = "cargo test -p odra-schema --features codec -- --exact TEST_NAME"
+
+[[mutations]]
+name = "lib_argument_optional_flipped"
+file = "src/lib.rs"
+pattern = """
+    if T::is_required() {
+        Argument::new(name"""
+change = """
+    if !T::is_required() {
+        Argument::new(name"""
+
+[[mutations]]
+name = "lib_entry_point_not_contract_context"
+file = "src/lib.rs"
+pattern = "is_contract_context: true"
+change = "is_contract_context: false"
+
+[[mutations]]
+name = "lib_entry_point_payable_from_mutable"
+file = "src/lib.rs"
+pattern = """
+        is_mutable,
+        is_payable,
+        arguments,"""
+change = """
+        is_mutable,
+        is_payable: is_mutable,
+        arguments,"""
+
+[[mutations]]
+name = "lib_delegated_description_name_not_matched"
+file = "src/lib.rs"
+pattern = ".find(|ep| ep.name == name)"
+change = ".find(|ep| ep.name != name)"
+
+[[mutations]]
+name = "lib_delegated_description_empty_kept"
+file = "src/lib.rs"
+pattern = """
+        .filter(|description| !description.is_empty())
+"""
+change = ""
+
+[[mutations]]
+name = "lib_delegated_description_always_fallback"
+file = "src/lib.rs"
+pattern = """
+        .and_then(|ep| ep.description)
+"""
+change = """
+        .and_then(|_| None::<String>)
+"""
+
+[[mutations]]
+name = "lib_event_ty_empty"
+file = "src/lib.rs"
+pattern = """
+        ty: name.into()
+    }
+}"""
+change = """
+        ty: "".into()
+    }
+}"""
+
+[[mutations]]
+name = "lib_error_codes_duplicates_not_merged"
+file = "src/lib.rs"
+pattern = """
+        if !same_code.contains(&error) {
+            same_code.push(error);
+        }"""
+change = "        same_code.push(error);"
+
+[[mutations]]
+name = "lib_error_codes_same_names_any"
+file = "src/lib.rs"
+pattern = "errors.iter().all(|error| error.name == errors[0].name)"
+change = "errors.iter().any(|error| error.name == errors[0].name)"
+
+[[mutations]]
+name = "lib_error_codes_description_never_shown"
+file = "src/lib.rs"
+pattern = "(Some(description), true) =>"
+change = "(Some(description), false) =>"
+
+[[mutations]]
+name = "lib_schema_types_not_deduplicated"
+file = "src/lib.rs"
+pattern = """
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .flatten()"""
+change = """
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flatten()"""
+
+[[mutations]]
+name = "lib_schema_storage_types_dropped"
+file = "src/lib.rs"
+pattern = """
+        .chain(<T as SchemaStorageLayout>::custom_types())
+"""
+change = ""
+
+[[mutations]]
+name = "lib_schema_init_args_dropped"
+file = "src/lib.rs"
+pattern = "let init_args = init_ep.map(|e| e.arguments.clone()).unwrap_or_default();"
+change = "let init_args: Vec<Argument> = init_ep.map(|_| vec![]).unwrap_or_default();"
+
+[[mutations]]
+name = "lib_schema_init_description_dropped"
+file = "src/lib.rs"
+pattern = "let init_description = init_ep.and_then(|e| e.description.clone());"
+change = "let init_description = init_ep.and_then(|_| None::<String>);"
+
+[[mutations]]
+name = "lib_schema_init_kept_in_entry_points"
+file = "src/lib.rs"
+pattern = '.filter(|e| e.name != "init" && e.name != "upgrade")'
+change = '.filter(|e| e.name != "upgrade")'
+
+[[mutations]]
+name = "lib_schema_upgrade_kept_in_entry_points"
+file = "src/lib.rs"
+pattern = '.filter(|e| e.name != "init" && e.name != "upgrade")'
+change = '.filter(|e| e.name != "init")'
+
+[[mutations]]
+name = "lib_schema_wasm_name_no_extension"
+file = "src/lib.rs"
+pattern = 'format!("{}.wasm", module_name)'
+change = "module_name.to_string()"
+
+[[mutations]]
+name = "lib_schema_empty_repository_kept"
+file = "src/lib.rs"
+pattern = """
+    let repository = match repository {
+        "" => None,"""
+change = """
+    let repository = match repository {
+        "" => Some(String::new()),"""
+
+[[mutations]]
+name = "lib_schema_empty_homepage_kept"
+file = "src/lib.rs"
+pattern = """
+    let homepage = match homepage {
+        "" => None,"""
+change = """
+    let homepage = match homepage {
+        "" => Some(String::new()),"""
+
+[[mutations]]
+name = "lib_schema_version_changed"
+file = "src/lib.rs"
+pattern = "pub const CONTRACT_SCHEMA_VERSION: u8 = 1;"
+change = "pub const CONTRACT_SCHEMA_VERSION: u8 = 2;"
+
+[[mutations]]
+name = "lib_schema_toolchain_empty"
+file = "src/lib.rs"
+pattern = 'toolchain: env!("RUSTC_VERSION").to_string(),'
+change = "toolchain: String::new(),"
+
+[[mutations]]
+name = "lib_call_constructor_args_dropped"
+file = "src/lib.rs"
+pattern = """
+        .chain(constructor_args.iter())
+"""
+change = ""
+
+[[mutations]]
+name = "lib_call_upgrade_args_swapped"
+file = "src/lib.rs"
+pattern = "                name: odra_core::consts::IS_UPGRADE_ARG.to_string(),"
+change = "                name: odra_core::consts::IS_UPGRADABLE_ARG.to_string(),"
+
+[[mutations]]
+name = "lib_call_override_optional"
+file = "src/lib.rs"
+pattern = """
+                ty: NamedCLType::Bool.into(),
+                optional: false
+            },
+            Argument {
+                name: odra_core::consts::IS_UPGRADABLE_ARG"""
+change = """
+                ty: NamedCLType::Bool.into(),
+                optional: true
+            },
+            Argument {
+                name: odra_core::consts::IS_UPGRADABLE_ARG"""
+
+[[mutations]]
+name = "lib_find_schema_file_name"
+file = "src/lib.rs"
+pattern = 'format!("{}_schema.json", camel_to_snake(contract_name))'
+change = 'format!("{}.json", camel_to_snake(contract_name))'
+
+[[mutations]]
+name = "lib_find_schema_file_dir_accepted"
+file = "src/lib.rs"
+pattern = "if path.exists() && path.is_file() {"
+change = "if path.exists() {"
+
+[[mutations]]
+name = "lib_find_schemas_any_extension"
+file = "src/lib.rs"
+pattern = 'if entry.path().is_file() && entry.path().extension() == Some("json".as_ref()) {'
+change = "if entry.path().is_file() {"
+
+[[mutations]]
+name = "lib_find_schemas_dirs_included"
+file = "src/lib.rs"
+pattern = 'if entry.path().is_file() && entry.path().extension() == Some("json".as_ref()) {'
+change = 'if entry.path().extension() == Some("json".as_ref()) {'
+
+[[mutations]]
+name = "lib_find_schemas_missing_dir_empty"
+file = "src/lib.rs"
+pattern = """
+        return Ok(paths);
+    }
+    Err("Schemas not found")"""
+change = """
+        return Ok(paths);
+    }
+    Ok(vec![])"""
+
+[[mutations]]
+name = "lib_camel_to_snake_digit_boundaries"
+file = "src/lib.rs"
+pattern = """
+        .without_boundaries(&[Boundary::UpperDigit, Boundary::LowerDigit])
+"""
+change = ""
+
+[[mutations]]
+name = "ty_contract_hash_as_key"
+file = "src/ty.rs"
+pattern = """
+        NamedCLType::ByteArray(32)
+    }
+}
+
+impl NamedCLTyped for Address"""
+change = """
+        NamedCLType::Key
+    }
+}
+
+impl NamedCLTyped for Address"""
+
+[[mutations]]
+name = "ty_address_as_byte_array"
+file = "src/ty.rs"
+pattern = """
+impl NamedCLTyped for Address {
+    fn ty() -> NamedCLType {
+        NamedCLType::Key"""
+change = """
+impl NamedCLTyped for Address {
+    fn ty() -> NamedCLType {
+        NamedCLType::ByteArray(32)"""
+
+[[mutations]]
+name = "ty_maybe_as_option"
+file = "src/ty.rs"
+pattern = """
+impl<T: NamedCLTyped> NamedCLTyped for Maybe<T> {
+    fn ty() -> NamedCLType {
+        T::ty()"""
+change = """
+impl<T: NamedCLTyped> NamedCLTyped for Maybe<T> {
+    fn ty() -> NamedCLType {
+        NamedCLType::Option(Box::new(T::ty()))"""
+
+[[mutations]]
+name = "ct_option_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Option<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Option<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_vec_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Vec<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Vec<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_result_err_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaCustomTypes for Result<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaCustomTypes for Result<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_map_value_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaCustomTypes for BTreeMap<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaCustomTypes for BTreeMap<T, E> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_tuple1_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes> SchemaCustomTypes for (T1,) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T1::schema_types()"""
+change = """
+impl<T1: SchemaCustomTypes> SchemaCustomTypes for (T1,) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_tuple2_second_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaCustomTypes for (T1, T2) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+change = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaCustomTypes for (T1, T2) {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+"""
+
+[[mutations]]
+name = "ct_tuple3_third_dropped"
+file = "src/custom_type.rs"
+pattern = """
+    for (T1, T2, T3)
+{
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+        types.extend(T3::schema_types());
+"""
+change = """
+    for (T1, T2, T3)
+{
+    fn schema_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+
+[[mutations]]
+name = "ct_maybe_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Maybe<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaCustomTypes for Maybe<T> {
+    fn schema_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_submodule_errors_dropped"
+file = "src/custom_type.rs"
+pattern = "        M::schema_errors()"
+change = "        vec![]"
+
+[[mutations]]
+name = "ct_submodule_events_dropped"
+file = "src/custom_type.rs"
+pattern = "        M::schema_events()"
+change = "        vec![]"
+
+[[mutations]]
+name = "ct_submodule_event_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+    fn custom_types() -> Vec<Option<CustomType>> {
+        M::custom_types()"""
+change = """
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_option_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaEvents for Option<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaEvents for Option<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_result_err_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaEvents for Result<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaEvents for Result<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_event_tuple3_third_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaEvents
+    for (T1, T2, T3)
+{
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+        types.extend(T3::schema_types());
+"""
+change = """
+SchemaEvents
+    for (T1, T2, T3)
+{
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+
+[[mutations]]
+name = "sl_child_path_root_prefixed"
+file = "src/storage_layout.rs"
+pattern = """
+    if parent.is_empty() {
+        name.to_string()"""
+change = """
+    if false {
+        name.to_string()"""
+
+[[mutations]]
+name = "sl_readable_mapping_list_gets_len"
+file = "src/storage_layout.rs"
+pattern = "collect_readable_fields(value, path, &with_key(key), false, out)"
+change = "collect_readable_fields(value, path, &with_key(key), true, out)"
+
+[[mutations]]
+name = "sl_readable_module_drops_keys"
+file = "src/storage_layout.rs"
+pattern = """
+                    &child_path(path, &field.name),
+                    keys,"""
+change = """
+                    &child_path(path, &field.name),
+                    &[],"""
+
+[[mutations]]
+name = "sl_readable_module_inherits_direct"
+file = "src/storage_layout.rs"
+pattern = """
+                    keys,
+                    true,
+                    out"""
+change = """
+                    keys,
+                    direct,
+                    out"""
+
+[[mutations]]
+name = "sl_readable_list_len_takes_index"
+file = "src/storage_layout.rs"
+pattern = """
+                    child_path(path, LIST_LENGTH_FIELD),
+                    keys.to_vec(),"""
+change = """
+                    child_path(path, LIST_LENGTH_FIELD),
+                    with_key(&index),"""
+
+[[mutations]]
+name = "sl_readable_dictionary_key_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            with_key(key),
+            value,
+            FieldStorage::Dictionary"""
+change = """
+            keys.to_vec(),
+            value,
+            FieldStorage::Dictionary"""
+
+[[mutations]]
+name = "sl_blanket_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+impl<T: NamedCLTyped + SchemaCustomTypes> SchemaStorageLayout for T {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: NamedCLTyped + SchemaCustomTypes> SchemaStorageLayout for T {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_var_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_mapping_key_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+        K::schema_types()
+            .into_iter()"""
+change = """
+        Vec::<Option<CustomType>>::new()
+            .into_iter()"""
+
+[[mutations]]
+name = "sl_mapping_value_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            .chain(V::custom_types())
+"""
+change = ""
+
+[[mutations]]
+name = "sl_list_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            item: Type(T::ty())
+        }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+            item: Type(T::ty())
+        }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_sequence_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+        StorageKind::Sequence { ty: Type(T::ty()) }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+        StorageKind::Sequence { ty: Type(T::ty()) }
+    }
+
+    fn custom_types() -> Vec<Option<CustomType>> {
+        Vec::new()"""
+
+[[mutations]]
+name = "sl_external_not_key"
+file = "src/storage_layout.rs"
+pattern = """
+        StorageKind::value(Address::ty())
+    }
+
+    fn custom_types"""
+change = """
+        StorageKind::value(NamedCLType::ByteArray(32))
+    }
+
+    fn custom_types"""
+
+[[mutations]]
+name = "sl_submodule_layout_empty"
+file = "src/storage_layout.rs"
+pattern = """
+        M::storage_kind()
+"""
+change = """
+        StorageKind::module(vec![])
+"""
+
+[[mutations]]
+name = "sl_submodule_types_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+        M::custom_types()
+"""
+change = """
+        Vec::new()
+"""
+
+[[mutations]]
+name = "sl_dictionary_key_value_swapped"
+file = "src/storage_layout.rs"
+pattern = "StorageKind::dictionary(name, K::ty(), key_encoding, V::ty())"
+change = "StorageKind::dictionary(name, V::ty(), key_encoding, K::ty())"
+
+[[mutations]]
+name = "sl_unused_keys_one_allowed"
+file = "src/storage_layout.rs"
+pattern = "    if unused > 0 {"
+change = "    if unused > 1 {"
+
+[[mutations]]
+name = "sl_empty_segments_kept"
+file = "src/storage_layout.rs"
+pattern = "path.split('.').filter(|s| !s.is_empty())"
+change = "path.split('.')"
+
+[[mutations]]
+name = "sl_path_too_deep_off_by_one"
+file = "src/storage_layout.rs"
+pattern = "if self.path.len() >= MAX_PATH_LEN {"
+change = "if self.path.len() > MAX_PATH_LEN {"
+
+[[mutations]]
+name = "sl_invalid_key_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+        let key = (self.next_key)(ty).map_err(|reason| StorageLayoutError::InvalidKey {
+            path: self.location(),"""
+change = """
+        let key = (self.next_key)(ty).map_err(|reason| StorageLayoutError::InvalidKey {
+            path: String::new(),"""
+
+[[mutations]]
+name = "sl_missing_key_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+        key.ok_or_else(|| StorageLayoutError::MissingKey {
+            path: self.location(),"""
+change = """
+        key.ok_or_else(|| StorageLayoutError::MissingKey {
+            path: String::new(),"""
+
+[[mutations]]
+name = "sl_mapping_key_not_added"
+file = "src/storage_layout.rs"
+pattern = """
+                self.mapping_data.extend_from_slice(&key_bytes);
+                self.unwrap(*value)"""
+change = """
+                let _ = key_bytes;
+                self.unwrap(*value)"""
+
+[[mutations]]
+name = "sl_list_key_type_u64"
+file = "src/storage_layout.rs"
+pattern = "let key_bytes = self.next_key(&Type(NamedCLType::U32))?;"
+change = "let key_bytes = self.next_key(&Type(NamedCLType::U64))?;"
+
+[[mutations]]
+name = "sl_list_items_index_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+                self.push_index(LIST_ITEMS_INDEX)?;
+"""
+change = ""
+
+[[mutations]]
+name = "sl_list_index_not_added"
+file = "src/storage_layout.rs"
+pattern = """
+                self.mapping_data.extend_from_slice(&key_bytes);
+                Ok(StorageKind::Value { ty: item })"""
+change = """
+                let _ = key_bytes;
+                Ok(StorageKind::Value { ty: item })"""
+
+[[mutations]]
+name = "sl_sequence_index_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+                self.push_index(SEQUENCE_VALUE_INDEX)?;
+"""
+change = ""
+
+[[mutations]]
+name = "sl_list_len_items_index"
+file = "src/storage_layout.rs"
+pattern = "self.push_index(LIST_LENGTH_INDEX)?;"
+change = "self.push_index(LIST_ITEMS_INDEX)?;"
+
+[[mutations]]
+name = "sl_list_len_not_visited"
+file = "src/storage_layout.rs"
+pattern = """
+                self.push_index(LIST_LENGTH_INDEX)?;
+                self.visited.push(segment.to_string());
+"""
+change = """
+                self.push_index(LIST_LENGTH_INDEX)?;
+"""
+
+[[mutations]]
+name = "sl_field_not_visited"
+file = "src/storage_layout.rs"
+pattern = """
+        self.push_index(field.index)?;
+        self.visited.push(segment.to_string());
+"""
+change = """
+        self.push_index(field.index)?;
+"""
+
+[[mutations]]
+name = "sl_unknown_field_no_available"
+file = "src/storage_layout.rs"
+pattern = """
+                name: segment.to_string(),
+                available: fields.iter().map(|f| f.name.clone()).collect()"""
+change = """
+                name: segment.to_string(),
+                available: Vec::new()"""
+
+[[mutations]]
+name = "sl_not_a_value_no_available"
+file = "src/storage_layout.rs"
+pattern = """
+            StorageKind::Module { fields } => Err(StorageLayoutError::NotAValue {
+                path: self.location(),
+                available: fields.iter().map(|f| f.name.clone()).collect()"""
+change = """
+            StorageKind::Module { fields } => Err(StorageLayoutError::NotAValue {
+                path: self.location(),
+                available: { let _ = fields; Vec::new() }"""
+
+[[mutations]]
+name = "sl_dictionary_invalid_key_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+                let key = encode_dictionary_key(&key_bytes, key_encoding).map_err(|reason| {
+                    StorageLayoutError::InvalidKey {
+                        path: self.location(),"""
+change = """
+                let key = encode_dictionary_key(&key_bytes, key_encoding).map_err(|reason| {
+                    StorageLayoutError::InvalidKey {
+                        path: String::new(),"""
+
+[[mutations]]
+name = "sl_base64_as_hex"
+file = "src/storage_layout.rs"
+pattern = "KeyEncoding::Base64 => Ok(BASE64_STANDARD.encode(key)),"
+change = "KeyEncoding::Base64 => Ok(hex::encode(key)),"
+
+[[mutations]]
+name = "sl_hex_hash_unhashed"
+file = "src/storage_layout.rs"
+pattern = "KeyEncoding::HexHash => Ok(hex::encode(blake2b(key)))"
+change = "KeyEncoding::HexHash => Ok(hex::encode(key))"
+
+[[mutations]]
+name = "sl_state_key_args_swapped"
+file = "src/storage_layout.rs"
+pattern = "utils::storage_key_preimage(path, mapping_data);"
+change = "utils::storage_key_preimage(mapping_data, path);"
+
+[[mutations]]
+name = "sl_blake2b_input_ignored"
+file = "src/storage_layout.rs"
+pattern = "let _ = hasher.write(bytes);"
+change = "let _ = hasher.write(&[]);"
+
+[[mutations]]
+name = "sl_display_unknown_field_list"
+file = "src/storage_layout.rs"
+pattern = """
+                "Unknown field `{name}`. Available fields: {}",
+                available.join(", ")"""
+change = """
+                "Unknown field `{name}`. Available fields: {}",
+                available.join("")"""
+
+[[mutations]]
+name = "sl_display_missing_key_no_type"
+file = "src/storage_layout.rs"
+pattern = 'write!(f, "`{path}` requires a key of type {:?}", ty.0)'
+change = 'write!(f, "`{path}` requires a key of type {:?}", ty)'
+
+[[mutations]]
+name = "sl_display_not_a_value_list"
+file = "src/storage_layout.rs"
+pattern = """
+                "`{path}` is a module, choose one of its fields: {}",
+                available.join(", ")"""
+change = """
+                "`{path}` is a module, choose one of its fields: {}",
+                available.join("")"""
+
+[[mutations]]
+name = "sl_display_unused_keys_count"
+file = "src/storage_layout.rs"
+pattern = 'write!(f, "{count} key(s) were given but not used")'
+change = 'write!(f, "key(s) were given but not used")'
+
+[[mutations]]
+name = "cx_hint_byte_list_guard_dropped"
+file = "src/codec/mod.rs"
+pattern = """
+        NamedCLType::List(t) if **t == NamedCLType::U8 => "BYTE,BYTE,...".into(),
+"""
+change = ""
+
+[[mutations]]
+name = "cx_hint_map_separator"
+file = "src/codec/mod.rs"
+pattern = 'format!("{}={}[,{}={}]", k, v, k, v)'
+change = 'format!("{}:{}[,{}:{}]", k, v, k, v)'
+
+[[mutations]]
+name = "cx_hint_result_swapped"
+file = "src/codec/mod.rs"
+pattern = 'format!("ok:{}|err:{}", format_type_hint(ok), format_type_hint(err))'
+change = 'format!("ok:{}|err:{}", format_type_hint(err), format_type_hint(ok))'
+
+[[mutations]]
+name = "cx_hint_option_no_some"
+file = "src/codec/mod.rs"
+pattern = 'format!("none|some:{}", format_type_hint(t))'
+change = 'format!("none|{}", format_type_hint(t))'
+
+[[mutations]]
+name = "cx_hint_tuple3_order"
+file = "src/codec/mod.rs"
+pattern = """
+            "{}:{}:{}",
+            format_type_hint(&t[0]),
+            format_type_hint(&t[1]),
+            format_type_hint(&t[2])"""
+change = """
+            "{}:{}:{}",
+            format_type_hint(&t[0]),
+            format_type_hint(&t[2]),
+            format_type_hint(&t[1])"""
+
+[[mutations]]
+name = "cx_hint_tuple1_wrapped"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::Tuple1(t) => format_type_hint(&t[0]),"
+change = '        NamedCLType::Tuple1(t) => format!("({})", format_type_hint(&t[0])),'
+
+[[mutations]]
+name = "cx_hint_custom_generic"
+file = "src/codec/mod.rs"
+pattern = """
+        NamedCLType::Custom(name) => name.clone()
+    }
+}"""
+change = """
+        NamedCLType::Custom(_) => "CUSTOM".into()
+    }
+}"""
+
+[[mutations]]
+name = "cx_hint_unsigned_as_signed"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::U32 | NamedCLType::U64 => "UINT".into(),'
+change = '        NamedCLType::U32 | NamedCLType::U64 => "INT".into(),'
+
+[[mutations]]
+name = "cx_cl_type_custom_unit"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::Custom(_) => CLType::Any,"
+change = "        NamedCLType::Custom(_) => CLType::Unit,"
+
+[[mutations]]
+name = "cx_cl_type_i64_as_i32"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::I64 => CLType::I64,"
+change = "        NamedCLType::I64 => CLType::I32,"
+
+[[mutations]]
+name = "cx_cl_type_result_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+            ok: Box::new(named_cl_type_to_cl_type(ok)),
+            err: Box::new(named_cl_type_to_cl_type(err))"""
+change = """
+            ok: Box::new(named_cl_type_to_cl_type(err)),
+            err: Box::new(named_cl_type_to_cl_type(ok))"""
+
+[[mutations]]
+name = "cx_cl_type_map_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+            key: Box::new(named_cl_type_to_cl_type(key)),
+            value: Box::new(named_cl_type_to_cl_type(value))"""
+change = """
+            key: Box::new(named_cl_type_to_cl_type(value)),
+            value: Box::new(named_cl_type_to_cl_type(key))"""
+
+[[mutations]]
+name = "cx_cl_type_tuple3_order"
+file = "src/codec/mod.rs"
+pattern = """
+            Box::new(named_cl_type_to_cl_type(&ty[1])),
+            Box::new(named_cl_type_to_cl_type(&ty[2]))"""
+change = """
+            Box::new(named_cl_type_to_cl_type(&ty[2])),
+            Box::new(named_cl_type_to_cl_type(&ty[1]))"""
+
+[[mutations]]
+name = "cx_cl_type_option_as_list"
+file = "src/codec/mod.rs"
+pattern = "NamedCLType::Option(ty) => CLType::Option(Box::new(named_cl_type_to_cl_type(ty))),"
+change = "NamedCLType::Option(ty) => CLType::List(Box::new(named_cl_type_to_cl_type(ty))),"
+
+[[mutations]]
+name = "cx_u8_bad_hex_error"
+file = "src/codec/mod.rs"
+pattern = """
+                    .map_err(|_| Error::InvalidHexString)
+                    .map(|byte| vec![byte])"""
+change = """
+                    .map_err(|_| Error::Formatting(Format::U8))
+                    .map(|byte| vec![byte])"""
+
+[[mutations]]
+name = "cx_uref_error_kind"
+file = "src/codec/mod.rs"
+pattern = ".map_err(|_| Error::InvalidURef)?"
+change = ".map_err(|_| Error::InvalidPublicKey)?"
+
+[[mutations]]
+name = "cx_public_key_error_kind"
+file = "src/codec/mod.rs"
+pattern = ".map_err(|_| Error::InvalidPublicKey)?"
+change = ".map_err(|_| Error::InvalidURef)?"
+
+[[mutations]]
+name = "cx_big_int_error_kind"
+file = "src/codec/mod.rs"
+pattern = ".map_err(|e| Error::BigUint(e.to_string()))?"
+change = ".map_err(|e| Error::Parse(e.to_string()))?"
+
+[[mutations]]
+name = "cx_option_none_prefix"
+file = "src/codec/mod.rs"
+pattern = "            if input == PREFIX_NONE {"
+change = "            if input.starts_with(PREFIX_NONE) {"
+
+[[mutations]]
+name = "cx_tuple2_extra_parts"
+file = "src/codec/mod.rs"
+pattern = "            if parts.len() != 2 {"
+change = "            if parts.len() < 2 {"
+
+[[mutations]]
+name = "cx_tuple3_extra_parts"
+file = "src/codec/mod.rs"
+pattern = "            if parts.len() != 3 {"
+change = "            if parts.len() < 3 {"
+
+[[mutations]]
+name = "cx_tuple2_error_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+                    actual: parts.len(),
+                    expected: 2"""
+change = """
+                    actual: 2,
+                    expected: parts.len()"""
+
+[[mutations]]
+name = "cx_map_extra_equals"
+file = "src/codec/mod.rs"
+pattern = "                    if key_value.len() != 2 {"
+change = "                    if key_value.len() < 2 {"
+
+[[mutations]]
+name = "cx_map_not_trimmed"
+file = "src/codec/mod.rs"
+pattern = "Ok((key_value[0].trim(), key_value[1].trim()))"
+change = "Ok((key_value[0], key_value[1]))"
+
+[[mutations]]
+name = "cx_list_item_type_ignored"
+file = "src/codec/mod.rs"
+pattern = "                .map(|part| into_bytes(ty, part))"
+change = "                .map(|part| into_bytes(&NamedCLType::String, part))"
+
+[[mutations]]
+name = "cx_byte_array_size_unchecked"
+file = "src/codec/mod.rs"
+pattern = """
+                    validate_byte_array_size(n, parts.len())?;
+"""
+change = ""
+
+[[mutations]]
+name = "cx_byte_array_any_hex"
+file = "src/codec/mod.rs"
+pattern = "if parts.iter().all(|s| s.starts_with(PREFIX_HEX)) {"
+change = "if parts.iter().any(|s| s.starts_with(PREFIX_HEX)) {"
+
+[[mutations]]
+name = "cx_byte_array_decimal_error_kind"
+file = "src/codec/mod.rs"
+pattern = "                            .map_err(|_| Error::Formatting(Format::ByteArray))"
+change = "                            .map_err(|_| Error::Serialization)"
+
+[[mutations]]
+name = "cx_byte_array_other_errors_retried"
+file = "src/codec/mod.rs"
+pattern = "                Err(Error::InvalidHexString) => {"
+change = "                Err(_) => {"
+
+[[mutations]]
+name = "cx_custom_error_kind"
+file = "src/codec/mod.rs"
+pattern = 'Err(Error::Other(format!("Unsupported type: {ty}")))'
+change = "Err(Error::UnexpectedType)"
+
+[[mutations]]
+name = "cx_parse_hex_odd_not_padded"
+file = "src/codec/mod.rs"
+pattern = "            if data.len() % 2 != 0 {"
+change = "            if false {"
+
+[[mutations]]
+name = "cx_parse_hex_empty_accepted"
+file = "src/codec/mod.rs"
+pattern = """
+            if data.is_empty() {
+                return Err(Error::InvalidHexString);
+            }
+"""
+change = ""
+
+[[mutations]]
+name = "cx_parse_hex_decode_error_kind"
+file = "src/codec/mod.rs"
+pattern = "                hex::decode(data).map_err(|_| Error::HexDecode)"
+change = "                hex::decode(data).map_err(|_| Error::InvalidHexString)"
+
+[[mutations]]
+name = "cx_text_unused_keys_one_allowed"
+file = "src/codec/mod.rs"
+pattern = """
+    let unused = pending_keys.count();
+    if unused > 0 {"""
+change = """
+    let unused = pending_keys.count();
+    if unused > 1 {"""
+
+[[mutations]]
+name = "cx_parse_value_message"
+file = "src/codec/mod.rs"
+pattern = """
+            "Failed to parse value '{}' as {}: {:?}",
+            value,"""
+change = """
+            "Failed to parse value '{}' as {}: {:?}",
+            "","""
+
+[[mutations]]
+name = "er_tuple_message_swapped"
+file = "src/codec/error.rs"
+pattern = """
+                "expected tuple with {} elements, found {}",
+                expected, actual"""
+change = """
+                "expected tuple with {} elements, found {}",
+                actual, expected"""
+
+[[mutations]]
+name = "er_length_message_swapped"
+file = "src/codec/error.rs"
+pattern = 'vec![format!("expected length {}, found {}", expected, actual)]'
+change = 'vec![format!("expected length {}, found {}", actual, expected)]'
+
+[[mutations]]
+name = "er_pattern_message_swapped"
+file = "src/codec/error.rs"
+pattern = """
+                "pattern length {} does not divide expected length {}",
+                actual, expected"""
+change = """
+                "pattern length {} does not divide expected length {}",
+                expected, actual"""
+
+[[mutations]]
+name = "er_lines_joined_without_newline"
+file = "src/codec/error.rs"
+pattern = '''
+impl Display for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join("\n");'''
+change = """
+impl Display for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join(" ");"""
+
+[[mutations]]
+name = "er_debug_lines_joined_without_newline"
+file = "src/codec/error.rs"
+pattern = '''
+impl Debug for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join("\n");'''
+change = """
+impl Debug for Format {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let msg = self.as_string_vec().join(" ");"""
+
+[[mutations]]
+name = "er_u8_formats_incomplete"
+file = "src/codec/error.rs"
+pattern = """
+                String::from("'1'"),
+                String::from("'255'"),
+"""
+change = """
+                String::from("'1'"),
+"""
+
+[[mutations]]
+name = "dc_list_not_dispatched"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::List(inner) => decode_list(bytes, inner, types),
+"""
+change = ""
+
+[[mutations]]
+name = "dc_option_not_dispatched"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::Option(inner) => decode_option(bytes, inner, types),
+"""
+change = ""
+
+[[mutations]]
+name = "dc_map_not_dispatched"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::Map { key, value } => decode_map(bytes, key, value, types),
+"""
+change = ""
+
+[[mutations]]
+name = "dc_event_prefix_kept"
+file = "src/codec/decoder.rs"
+pattern = "let event_name = name.split_off(6);"
+change = "let event_name = name.split_off(0);"
+
+[[mutations]]
+name = "dc_event_enum_accepted"
+file = "src/codec/decoder.rs"
+pattern = "            CustomType::Struct { name, members, .. } if name.0 == event_name => Some(members),"
+change = "            CustomType::Struct { name, members, .. } if name.0 != event_name => Some(members),"
+
+[[mutations]]
+name = "dc_event_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+        let (data, rem) = decode(bytes, &m.ty, types)?;
+        bytes = rem;
+"""
+change = """
+        let (data, _rem) = decode(bytes, &m.ty, types)?;
+"""
+
+[[mutations]]
+name = "dc_event_header_format"
+file = "src/codec/decoder.rs"
+pattern = '''let mut output = format!("'{}':\n", event_name);'''
+change = 'let mut output = format!("{}:\n", event_name);'
+
+[[mutations]]
+name = "dc_event_member_format"
+file = "src/codec/decoder.rs"
+pattern = '''output.push_str(&format!("  '{}': {}\n", m.name, data));'''
+change = '''output.push_str(&format!("'{}': {}\n", m.name, data));'''
+
+[[mutations]]
+name = "dc_custom_enum_name_ignored"
+file = "src/codec/decoder.rs"
+pattern = """
+            CustomType::Enum { name, .. } => name.0 == ty_name
+"""
+change = """
+            CustomType::Enum { .. } => true
+"""
+
+[[mutations]]
+name = "dc_struct_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+                object.insert(field.name.clone(), json_value(&field.ty.0, value));
+                bytes = rem;
+"""
+change = """
+                object.insert(field.name.clone(), json_value(&field.ty.0, value));
+                let _ = rem;
+"""
+
+[[mutations]]
+name = "dc_struct_members_as_strings"
+file = "src/codec/decoder.rs"
+pattern = "object.insert(field.name.clone(), json_value(&field.ty.0, value));"
+change = "object.insert(field.name.clone(), Value::String(value));"
+
+[[mutations]]
+name = "dc_enum_variant_not_matched"
+file = "src/codec/decoder.rs"
+pattern = ".find(|v| v.discriminant == discriminant)"
+change = ".find(|v| v.discriminant != discriminant)"
+
+[[mutations]]
+name = "dc_enum_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+            bytes = rem;
+            Ok((variant.name.clone(), bytes))"""
+change = """
+            let _ = rem;
+            Ok((variant.name.clone(), bytes))"""
+
+[[mutations]]
+name = "dc_json_list_of_custom_as_string"
+file = "src/codec/decoder.rs"
+pattern = """
+        NamedCLType::List(item) if matches!(**item, NamedCLType::Custom(_)) => {
+            from_json_or_string(value)
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "dc_json_enum_not_string"
+file = "src/codec/decoder.rs"
+pattern = "serde_json::from_str(&value).unwrap_or(Value::String(value))"
+change = "serde_json::from_str(&value).unwrap_or(Value::Null)"
+
+[[mutations]]
+name = "dc_list_bytes_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+        let (value, rem) = decode(bytes, &ty, types)?;
+        bytes = rem;
+        items.push(value);"""
+change = """
+        let (value, _rem) = decode(bytes, &ty, types)?;
+        items.push(value);"""
+
+[[mutations]]
+name = "dc_list_of_custom_as_text"
+file = "src/codec/decoder.rs"
+pattern = """
+    match inner {
+        NamedCLType::Custom(_) => {"""
+change = """
+    match inner {
+        NamedCLType::Custom(_) if false => {"""
+
+[[mutations]]
+name = "dc_list_separator"
+file = "src/codec/decoder.rs"
+pattern = 'format!("[{}]", items.join(","))'
+change = 'format!("[{}]", items.join(", "))'
+
+[[mutations]]
+name = "dc_option_none_text"
+file = "src/codec/decoder.rs"
+pattern = 'Ok(("None".to_string(), rem))'
+change = 'Ok(("none".to_string(), rem))'
+
+[[mutations]]
+name = "dc_option_flag_inverted"
+file = "src/codec/decoder.rs"
+pattern = "    if is_some {"
+change = "    if !is_some {"
+
+[[mutations]]
+name = "dc_result_err_text"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("Err({})", value), rem))'
+change = 'Ok((format!("Ok({})", value), rem))'
+
+[[mutations]]
+name = "dc_result_ok_type"
+file = "src/codec/decoder.rs"
+pattern = "            let ty = Type(ok.clone());"
+change = "            let ty = Type(err.clone());"
+
+[[mutations]]
+name = "dc_result_bad_tag_accepted"
+file = "src/codec/decoder.rs"
+pattern = "        RESULT_OK_TAG => {"
+change = "        _ => {"
+
+[[mutations]]
+name = "dc_tuple1_unwrapped"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("({})", value), rem))'
+change = "Ok((value, rem))"
+
+[[mutations]]
+name = "dc_tuple2_second_from_start"
+file = "src/codec/decoder.rs"
+pattern = """
+    let (v1, rem) = decode(bytes, &ty1, types_set)?;
+    let (v2, rem) = decode(rem, &ty2, types_set)?;
+    Ok((format!("({}, {})", v1, v2), rem))"""
+change = """
+    let (v1, _) = decode(bytes, &ty1, types_set)?;
+    let (v2, rem) = decode(bytes, &ty2, types_set)?;
+    Ok((format!("({}, {})", v1, v2), rem))"""
+
+[[mutations]]
+name = "dc_tuple3_order"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("({}, {}, {})", v1, v2, v3), rem))'
+change = 'Ok((format!("({}, {}, {})", v1, v3, v2), rem))'
+
+[[mutations]]
+name = "dc_map_stream_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = """
+        result.push_str(&format!("{}:{}, ", k, v));
+        stream = rem;
+"""
+change = """
+        result.push_str(&format!("{}:{}, ", k, v));
+        let _ = rem;
+"""
+
+[[mutations]]
+name = "dc_map_trailing_comma_kept"
+file = "src/codec/decoder.rs"
+pattern = """
+    if num_keys > 0 {
+        result.pop();
+        result.pop();
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "dc_map_value_from_key_bytes"
+file = "src/codec/decoder.rs"
+pattern = "        let (v, rem) = decode(rem, &v_ty, types)?;"
+change = "        let (v, rem) = decode(stream, &v_ty, types)?;"
+
+[[mutations]]
+name = "dc_unit_consumes_byte"
+file = "src/codec/decoder.rs"
+pattern = '            .map(|(_, rem)| ("".to_string(), rem))'
+change = '            .map(|(_, rem)| ("".to_string(), rem.get(1..).unwrap_or(rem)))'
+
+[[mutations]]
+name = "dc_byte_array_hex_unpadded"
+file = "src/codec/decoder.rs"
+pattern = 'hex.push_str(&format!("{:02x}", val));'
+change = 'hex.push_str(&format!("{:x}", val));'
+
+[[mutations]]
+name = "dc_byte_array_trailing_comma_kept"
+file = "src/codec/decoder.rs"
+pattern = """
+    if size > 0 {
+                dec.pop();
+                dec.pop();
+            }"""
+change = """
+    if size > 0 {
+                dec.pop();
+            }"""
+
+[[mutations]]
+name = "dc_byte_array_rest_not_advanced"
+file = "src/codec/decoder.rs"
+pattern = 'Ok((format!("{} ({})", hex, dec), &input[size..]))'
+change = 'Ok((format!("{} ({})", hex, dec), input))'
+
+[[mutations]]
+name = "dc_key_as_uref"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::Key => call_from_bytes!(Key, input),"
+change = "        NamedCLType::Key => call_from_bytes!(URef, input),"
+
+[[mutations]]
+name = "dc_simple_error_kind"
+file = "src/codec/decoder.rs"
+pattern = "        _ => Err(Error::UnexpectedType)"
+change = "        _ => Err(Error::Deserialization)"
+skip = "equivalent: decode_simple_type is private and only called from decode, which dispatches Custom, List, Option, Result, Tuple1-3 and Map before it, so the catch-all arm is unreachable"
+
+[[mutations]]
+name = "dc_unknown_type_error"
+file = "src/codec/decoder.rs"
+pattern = ".ok_or(DecodeError::UnknownType(ty_name.to_owned()))?;"
+change = ".ok_or(DecodeError::Decoding(ty_name.to_owned()))?;"
+
+[[mutations]]
+name = "ty_bytes_as_byte_array"
+file = "src/ty.rs"
+pattern = "        <Vec<u8> as NamedCLTyped>::ty()"
+change = "        NamedCLType::ByteArray(32)"
+
+[[mutations]]
+name = "ty_result_swapped"
+file = "src/ty.rs"
+pattern = "        NamedCLType::Result { ok, err }"
+change = "        NamedCLType::Result { ok: err, err: ok }"
+
+[[mutations]]
+name = "ty_map_swapped"
+file = "src/ty.rs"
+pattern = "        NamedCLType::Map { key, value }"
+change = "        NamedCLType::Map { key: value, value: key }"
+
+[[mutations]]
+name = "ty_tuple2_swapped"
+file = "src/ty.rs"
+pattern = "NamedCLType::Tuple2([Box::new(T1::ty()), Box::new(T2::ty())])"
+change = "NamedCLType::Tuple2([Box::new(T2::ty()), Box::new(T1::ty())])"
+
+[[mutations]]
+name = "ty_byte_array_fixed_len"
+file = "src/ty.rs"
+pattern = "NamedCLType::ByteArray(COUNT as u32)"
+change = "NamedCLType::ByteArray(32)"
+
+[[mutations]]
+name = "build_rustc_version_unset"
+file = "build.rs"
+pattern = 'println!("cargo:rustc-env=RUSTC_VERSION={}", rust_version);'
+change = 'println!("cargo:rustc-env=RUSTC_VERSION=unknown");'
+
+[[mutations]]
+name = "sl_named_key_type_lost"
+file = "src/storage_layout.rs"
+pattern = "    StorageKind::named_key(name, T::ty())"
+change = "    StorageKind::named_key(name, NamedCLType::String)"
+
+[[mutations]]
+name = "sl_readable_sequence_as_value"
+file = "src/storage_layout.rs"
+pattern = "push(path.to_string(), keys.to_vec(), ty, FieldStorage::Sequence)"
+change = "push(path.to_string(), keys.to_vec(), ty, FieldStorage::Value)"
+
+[[mutations]]
+name = "sl_location_separator"
+file = "src/storage_layout.rs"
+pattern = '        self.visited.join(".")'
+change = '        self.visited.join("/")'
+
+[[mutations]]
+name = "lib_error_codes_collisions_ignored"
+file = "src/lib.rs"
+pattern = """
+    if collisions.is_empty() {
+        return Ok(());"""
+change = """
+    if collisions.len() < 2 {
+        return Ok(());"""
+
+[[mutations]]
+name = "lib_error_codes_panic_without_contract"
+file = "src/lib.rs"
+pattern = 'panic!("Contract `{}`: {}", contract, error);'
+change = 'panic!("{}", error);'
+
+[[mutations]]
+name = "cx_byte_array_pattern_not_repeated"
+file = "src/codec/mod.rs"
+pattern = "                    Ok(data.repeat(count))"
+change = "                    Ok(data)"
+
+[[mutations]]
+name = "cx_list_len_as_u64"
+file = "src/codec/mod.rs"
+pattern = """
+                .map(|part| into_bytes(ty, part))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut result = to_bytes_or_err(parts.len() as u32)?;"""
+change = """
+                .map(|part| into_bytes(ty, part))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut result = to_bytes_or_err(parts.len() as u64)?;"""
+
+[[mutations]]
+name = "cx_hint_u8_as_uint"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::U8 => "0-255|0x00|0b00000000".into(),'
+change = '        NamedCLType::U8 => "UINT".into(),'
+
+[[mutations]]
+name = "cx_hint_big_int_as_uint"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::U128 | NamedCLType::U256 | NamedCLType::U512 => "DECIMAL".into(),'
+change = '        NamedCLType::U128 | NamedCLType::U256 | NamedCLType::U512 => "UINT".into(),'
+
+[[mutations]]
+name = "cx_hint_uref_no_access"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::URef => "uref-...-NNN".into(),'
+change = '        NamedCLType::URef => "uref-...".into(),'
+
+[[mutations]]
+name = "cx_hint_public_key"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::PublicKey => "HEX_PUBLIC_KEY".into(),'
+change = '        NamedCLType::PublicKey => "0xHEX".into(),'
+
+[[mutations]]
+name = "cx_hint_byte_array_no_prefix"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::ByteArray(_) => "0xHEX".into(),'
+change = '        NamedCLType::ByteArray(_) => "HEX".into(),'
+
+[[mutations]]
+name = "cx_hint_unit_empty"
+file = "src/codec/mod.rs"
+pattern = '        NamedCLType::Unit => "(empty)".into(),'
+change = '        NamedCLType::Unit => "".into(),'
+
+[[mutations]]
+name = "er_result_formats_incomplete"
+file = "src/codec/error.rs"
+pattern = """vec![String::from("'ok:{value}'"), String::from("'err:{value}'")]"""
+change = """vec![String::from("'ok:{value}'")]"""
+
+[[mutations]]
+name = "er_map_format_separator"
+file = "src/codec/error.rs"
+pattern = """vec![String::from("'key1=value1,key2=value2,...'")]"""
+change = """vec![String::from("'key1:value1,key2:value2,...'")]"""
+
+[[mutations]]
+name = "er_byte_array_formats_incomplete"
+file = "src/codec/error.rs"
+pattern = """
+                String::from("'0x00,0x01,...'"),
+                String::from("'0,1,...'"),
+"""
+change = """
+                String::from("'0x00,0x01,...'"),
+"""
+
+[[mutations]]
+name = "lib_enum_custom_variant_unit"
+file = "src/lib.rs"
+pattern = "        ty: NamedCLType::Custom(custom_type.into()).into()"
+change = "        ty: NamedCLType::Unit.into()"
+
+[[mutations]]
+name = "lib_error_description_dropped"
+file = "src/lib.rs"
+pattern = """
+        description: Some(description.into()),
+        discriminant
+"""
+change = """
+        description: None,
+        discriminant
+"""
+
+[[mutations]]
+name = "lib_error_codes_names_separator"
+file = "src/lib.rs"
+pattern = 'names.join(" and ")'
+change = 'names.join(", ")'
+
+[[mutations]]
+name = "lib_schema_errors_not_listed"
+file = "src/lib.rs"
+pattern = """
+        errors,
+        storage: T::storage_kind()"""
+change = """
+        errors: { let _ = errors; vec![] },
+        storage: T::storage_kind()"""
+
+[[mutations]]
+name = "lib_schema_events_dropped"
+file = "src/lib.rs"
+pattern = """
+        events,
+        call: Some("""
+change = """
+        events: { let _ = events; vec![] },
+        call: Some("""
+
+[[mutations]]
+name = "lib_schema_authors_dropped"
+file = "src/lib.rs"
+pattern = """
+        authors,
+        repository,"""
+change = """
+        authors: { let _ = authors; vec![] },
+        repository,"""
+
+[[mutations]]
+name = "sl_readable_list_item_as_value"
+file = "src/storage_layout.rs"
+pattern = """
+                item,
+                FieldStorage::ListItem"""
+change = """
+                item,
+                FieldStorage::Value"""
+
+[[mutations]]
+name = "sl_dictionary_asks_value_type"
+file = "src/storage_layout.rs"
+pattern = """
+                let key_bytes = self.next_key(&key)?;
+                let key = encode_dictionary_key"""
+change = """
+                let key_bytes = self.next_key(&value)?;
+                let key = encode_dictionary_key"""
+
+[[mutations]]
+name = "cx_text_missing_key_invalid"
+file = "src/codec/mod.rs"
+pattern = """
+        let Some(key) = pending_keys.next() else {
+            return Ok(None);"""
+change = """
+        let Some(key) = pending_keys.next() else {
+            return Err("no key".to_string());"""
+
+[[mutations]]
+name = "dc_option_none_rest"
+file = "src/codec/decoder.rs"
+pattern = '        Ok(("None".to_string(), rem))'
+change = '        Ok(("None".to_string(), bytes))'
+
+[[mutations]]
+name = "cx_some_value_type"
+file = "src/codec/mod.rs"
+pattern = """
+                result.extend(into_bytes(ty, value)?);
+                Ok(result)
+            } else {
+                Err(Error::Formatting(Format::Option))"""
+change = """
+                result.extend(into_bytes(&NamedCLType::String, value)?);
+                Ok(result)
+            } else {
+                Err(Error::Formatting(Format::Option))"""
+
+[[mutations]]
+name = "lib_error_codes_merge_by_name"
+file = "src/lib.rs"
+pattern = "        if !same_code.contains(&error) {"
+change = "        if !same_code.iter().any(|e| e.name == error.name) {"
+
+[[mutations]]
+name = "lib_schema_init_from_upgrade"
+file = "src/lib.rs"
+pattern = 'let init_ep = entry_points.iter().find(|e| e.name == "init");'
+change = 'let init_ep = entry_points.iter().find(|e| e.name == "upgrade");'
+
+[[mutations]]
+name = "sl_descend_without_unwrap"
+file = "src/storage_layout.rs"
+pattern = """
+        let kind = self.unwrap(kind)?;
+        let StorageKind::Module { fields } = kind else {"""
+change = "        let StorageKind::Module { fields } = kind else {"
+
+[[mutations]]
+name = "sl_missing_keys_empty"
+file = "src/storage_layout.rs"
+pattern = "resolve_storage_with(layout, path, |_| Ok(keys.next().cloned()))?;"
+change = "resolve_storage_with(layout, path, |_| Ok(keys.next().cloned().or(Some(vec![]))))?;"
+
+[[mutations]]
+name = "sl_readable_value_keys_dropped"
+file = "src/storage_layout.rs"
+pattern = "StorageKind::Value { ty } => push(path.to_string(), keys.to_vec(), ty, FieldStorage::Value),"
+change = "StorageKind::Value { ty } => push(path.to_string(), vec![], ty, FieldStorage::Value),"
+
+[[mutations]]
+name = "cx_map_value_as_key_type"
+file = "src/codec/mod.rs"
+pattern = "                result.extend(into_bytes(value, v)?);"
+change = "                result.extend(into_bytes(key, v)?);"
+
+[[mutations]]
+name = "cx_tuple3_middle_type"
+file = "src/codec/mod.rs"
+pattern = """
+            result.extend(into_bytes(&ty[1], parts[1])?);
+            result.extend(into_bytes(&ty[2], parts[2])?);"""
+change = """
+            result.extend(into_bytes(&ty[2], parts[1])?);
+            result.extend(into_bytes(&ty[2], parts[2])?);"""
+
+[[mutations]]
+name = "dc_map_key_as_value_type"
+file = "src/codec/decoder.rs"
+pattern = "        let (k, rem) = decode(stream, &k_ty, types)?;"
+change = "        let (k, rem) = decode(stream, &v_ty, types)?;"
+
+[[mutations]]
+name = "dc_result_err_as_ok_type"
+file = "src/codec/decoder.rs"
+pattern = "            let ty = Type(err.clone());"
+change = "            let ty = Type(ok.clone());"
+
+[[mutations]]
+name = "dc_list_single_item"
+file = "src/codec/decoder.rs"
+pattern = "    for _ in 0..len {"
+change = "    for _ in 0..len.min(1) {"
+
+[[mutations]]
+name = "ct_event_vec_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T: SchemaCustomTypes> SchemaEvents for Vec<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T::schema_types()"""
+change = """
+impl<T: SchemaCustomTypes> SchemaEvents for Vec<T> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_map_value_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+SchemaEvents for BTreeMap<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+        types.extend(E::schema_types());
+"""
+change = """
+SchemaEvents for BTreeMap<T, E> {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T::schema_types());
+"""
+
+[[mutations]]
+name = "ct_event_tuple1_types_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes> SchemaEvents for (T1,) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        T1::schema_types()"""
+change = """
+impl<T1: SchemaCustomTypes> SchemaEvents for (T1,) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        vec![]"""
+
+[[mutations]]
+name = "ct_event_tuple2_second_dropped"
+file = "src/custom_type.rs"
+pattern = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaEvents for (T1, T2) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+        types.extend(T2::schema_types());
+"""
+change = """
+impl<T1: SchemaCustomTypes, T2: SchemaCustomTypes> SchemaEvents for (T1, T2) {
+    fn custom_types() -> Vec<Option<CustomType>> {
+        let mut types = vec![];
+        types.extend(T1::schema_types());
+"""
+
+[[mutations]]
+name = "lib_entry_point_description_dropped"
+file = "src/lib.rs"
+pattern = """
+        description: Some(description.to_string()),
+        is_mutable,"""
+change = """
+        description: None,
+        is_mutable,"""
+
+[[mutations]]
+name = "sl_child_path_no_dot"
+file = "src/storage_layout.rs"
+pattern = '        format!("{parent}.{name}")'
+change = '        format!("{parent}{name}")'
+
+[[mutations]]
+name = "sl_max_path_len_nine"
+file = "src/storage_layout.rs"
+pattern = "const MAX_PATH_LEN: usize = 8;"
+change = "const MAX_PATH_LEN: usize = 9;"
+
+[[mutations]]
+name = "cx_byte_array_count_off"
+file = "src/codec/mod.rs"
+pattern = "                    let count = n / pattern_len;"
+change = "                    let count = n - pattern_len;"
+
+[[mutations]]
+name = "cx_text_key_error_reason_dropped"
+file = "src/codec/mod.rs"
+pattern = '.map_err(|e| format!("cannot parse `{key}` as {}: {e}", format_type_hint(&ty.0)))'
+change = '.map_err(|_| format!("cannot parse `{key}` as {}", format_type_hint(&ty.0)))'
+
+[[mutations]]
+name = "dc_struct_json_not_pretty"
+file = "src/codec/decoder.rs"
+pattern = "serde_json::to_string_pretty(json).map_err(|e| DecodeError::Decoding(e.to_string()))"
+change = "serde_json::to_string(json).map_err(|e| DecodeError::Decoding(e.to_string()))"
+
+[[mutations]]
+name = "dc_byte_array_decimal_separator"
+file = "src/codec/decoder.rs"
+pattern = 'dec.push_str(&format!("{}, ", val));'
+change = 'dec.push_str(&format!("{},", val));'
+
+[[mutations]]
+name = "sl_finish_state_key_swapped"
+file = "src/storage_layout.rs"
+pattern = "                    key: state_key(&self.path, &self.mapping_data)"
+change = "                    key: state_key(&self.mapping_data, &self.path)"
+
+[[mutations]]
+name = "sl_unknown_field_name_lost"
+file = "src/storage_layout.rs"
+pattern = """
+                name: segment.to_string(),
+                available:"""
+change = """
+                name: String::new(),
+                available:"""
+
+[[mutations]]
+name = "lib_unique_codes_checked_for_module"
+file = "src/lib.rs"
+pattern = "    assert_error_codes_are_unique(contract_name, &errors);"
+change = "    assert_error_codes_are_unique(module_name, &errors);"
+
+[[mutations]]
+name = "lib_schema_contract_name_from_module"
+file = "src/lib.rs"
+pattern = "        contract_name: contract_name.to_string(),"
+change = "        contract_name: module_name.to_string(),"
+
+[[mutations]]
+name = "dc_event_name_error_kind"
+file = "src/codec/decoder.rs"
+pattern = 'FromBytes::from_bytes(bytes).map_err(|_| Error::InvalidEventType("Unknown".to_string()))?;'
+change = "FromBytes::from_bytes(bytes).map_err(|_| Error::Deserialization)?;"
+
+[[mutations]]
+name = "dc_enum_tag_u32"
+file = "src/codec/decoder.rs"
+pattern = "            let ty = Type(NamedCLType::U8);"
+change = "            let ty = Type(NamedCLType::U32);"
+
+[[mutations]]
+name = "cx_result_ok_tag_err"
+file = "src/codec/mod.rs"
+pattern = "                result.push(RESULT_OK_TAG);"
+change = "                result.push(RESULT_ERR_TAG);"
+
+[[mutations]]
+name = "cx_some_tag_none"
+file = "src/codec/mod.rs"
+pattern = "let mut result = vec![OPTION_SOME_TAG];"
+change = "let mut result = vec![OPTION_NONE_TAG];"
+
+[[mutations]]
+name = "lib_error_codes_collisions_separator"
+file = "src/lib.rs"
+pattern = """
+        collisions.join("; ")
+    ))"""
+change = """
+        collisions.join(", ")
+    ))"""
+
+[[mutations]]
+name = "er_decode_unknown_type_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Unknown type `{0}`")]'
+change = '    #[error("Unknown type")]'
+
+[[mutations]]
+name = "er_decode_decoding_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Decoding error: {0}")]'
+change = '    #[error("Decoding error")]'
+
+[[mutations]]
+name = "er_decode_value_not_transparent"
+file = "src/codec/error.rs"
+pattern = """
+    #[error(transparent)]
+    Value(#[from] Error),"""
+change = """
+    #[error("Value error")]
+    Value(#[from] Error),"""
+
+[[mutations]]
+name = "er_other_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Unexpected error: {0}")]'
+change = '    #[error("Unexpected error")]'
+
+[[mutations]]
+name = "er_event_type_text"
+file = "src/codec/error.rs"
+pattern = '    #[error("Invalid event type {0}")]'
+change = '    #[error("Invalid event type")]'
+
+[[mutations]]
+name = "ty_u512_as_u256"
+file = "src/ty.rs"
+pattern = """
+impl NamedCLTyped for U512 {
+    fn ty() -> NamedCLType {
+        NamedCLType::U512"""
+change = """
+impl NamedCLTyped for U512 {
+    fn ty() -> NamedCLType {
+        NamedCLType::U256"""
+
+[[mutations]]
+name = "sl_readable_sequence_keys_dropped"
+file = "src/storage_layout.rs"
+pattern = "push(path.to_string(), keys.to_vec(), ty, FieldStorage::Sequence)"
+change = "push(path.to_string(), vec![], ty, FieldStorage::Sequence)"
+
+[[mutations]]
+name = "sl_readable_dictionary_outer_keys_dropped"
+file = "src/storage_layout.rs"
+pattern = """
+            with_key(key),
+            value,
+            FieldStorage::Dictionary"""
+change = """
+            vec![key.clone()],
+            value,
+            FieldStorage::Dictionary"""
+
+[[mutations]]
+name = "cargo_json_order_not_preserved"
+file = "Cargo.toml"
+pattern = 'features = ["std", "preserve_order"], optional = true'
+change = 'features = ["std"], optional = true'
+
+[[mutations]]
+name = "dc_list_items_as_strings"
+file = "src/codec/decoder.rs"
+pattern = "                .map(|item| json_value(inner, item))"
+change = "                .map(Value::String)"
+
+[[mutations]]
+name = "lib_error_codes_every_code_collides"
+file = "src/lib.rs"
+pattern = ".filter(|(_, errors)| errors.len() > 1)"
+change = ".filter(|(_, errors)| errors.len() >= 1)"
+
+[[mutations]]
+name = "lib_call_package_hash_name_bool"
+file = "src/lib.rs"
+pattern = "                ty: NamedCLType::String.into(),"
+change = "                ty: NamedCLType::Bool.into(),"
+
+[[mutations]]
+name = "sl_readable_field_type_key_renamed"
+file = "src/storage_layout.rs"
+pattern = """
+    #[serde(rename = "type")]
+    pub ty: Type,"""
+change = "    pub ty: Type,"
+
+[[mutations]]
+name = "sl_location_tag_renamed"
+file = "src/storage_layout.rs"
+pattern = '#[serde(tag = "location", rename_all = "snake_case")]'
+change = '#[serde(tag = "kind", rename_all = "snake_case")]'
+
+[[mutations]]
+name = "sl_query_location_nested"
+file = "src/storage_layout.rs"
+pattern = """
+    #[serde(flatten)]
+    pub location: StorageLocation"""
+change = "    pub location: StorageLocation"
+
+[[mutations]]
+name = "dc_i32_as_u32"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::I32 => call_from_bytes!(i32, input),"
+change = "        NamedCLType::I32 => call_from_bytes!(u32, input),"
+
+[[mutations]]
+name = "dc_i64_as_u64"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::I64 => call_from_bytes!(i64, input),"
+change = "        NamedCLType::I64 => call_from_bytes!(u64, input),"
+
+[[mutations]]
+name = "dc_u64_as_u32"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U64 => call_from_bytes!(u64, input),"
+change = "        NamedCLType::U64 => call_from_bytes!(u32, input),"
+
+[[mutations]]
+name = "dc_u32_as_u8"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U32 => call_from_bytes!(u32, input),"
+change = "        NamedCLType::U32 => call_from_bytes!(u8, input),"
+
+[[mutations]]
+name = "dc_bool_as_u8"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::Bool => call_from_bytes!(bool, input),"
+change = "        NamedCLType::Bool => call_from_bytes!(u8, input),"
+
+[[mutations]]
+name = "dc_uref_as_key"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::URef => call_from_bytes!(URef, input),"
+change = "        NamedCLType::URef => call_from_bytes!(Key, input),"
+
+[[mutations]]
+name = "dc_public_key_as_key"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::PublicKey => call_from_bytes!(PublicKey, input),"
+change = "        NamedCLType::PublicKey => call_from_bytes!(Key, input),"
+
+[[mutations]]
+name = "dc_u512_as_u128"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U512 => call_from_bytes!(U512, input),"
+change = "        NamedCLType::U512 => call_from_bytes!(U128, input),"
+
+[[mutations]]
+name = "cx_cl_type_bool_as_u8"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::Bool => CLType::Bool,"
+change = "        NamedCLType::Bool => CLType::U8,"
+
+[[mutations]]
+name = "cx_cl_type_i32_as_u32"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::I32 => CLType::I32,"
+change = "        NamedCLType::I32 => CLType::U32,"
+
+[[mutations]]
+name = "cx_cl_type_u64_as_u32"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::U64 => CLType::U64,"
+change = "        NamedCLType::U64 => CLType::U32,"
+
+[[mutations]]
+name = "cx_cl_type_u256_as_u512"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::U256 => CLType::U256,"
+change = "        NamedCLType::U256 => CLType::U512,"
+
+[[mutations]]
+name = "cx_cl_type_uref_as_key"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::URef => CLType::URef,"
+change = "        NamedCLType::URef => CLType::Key,"
+
+[[mutations]]
+name = "cx_cl_type_list_as_option"
+file = "src/codec/mod.rs"
+pattern = "NamedCLType::List(ty) => CLType::List(Box::new(named_cl_type_to_cl_type(ty))),"
+change = "NamedCLType::List(ty) => CLType::Option(Box::new(named_cl_type_to_cl_type(ty))),"
+
+[[mutations]]
+name = "cx_cl_type_byte_array_as_list"
+file = "src/codec/mod.rs"
+pattern = "        NamedCLType::ByteArray(n) => CLType::ByteArray(*n),"
+change = "        NamedCLType::ByteArray(_) => CLType::List(Box::new(CLType::U8)),"
+
+[[mutations]]
+name = "cx_cl_type_tuple2_swapped"
+file = "src/codec/mod.rs"
+pattern = """
+        NamedCLType::Tuple2(ty) => CLType::Tuple2([
+            Box::new(named_cl_type_to_cl_type(&ty[0])),
+            Box::new(named_cl_type_to_cl_type(&ty[1]))"""
+change = """
+        NamedCLType::Tuple2(ty) => CLType::Tuple2([
+            Box::new(named_cl_type_to_cl_type(&ty[1])),
+            Box::new(named_cl_type_to_cl_type(&ty[0]))"""
+
+[[mutations]]
+name = "cx_cl_type_unit_as_any"
+file = "src/codec/mod.rs"
+pattern = """
+        NamedCLType::Unit => CLType::Unit
+"""
+change = """
+        NamedCLType::Unit => CLType::Any
+"""
+
+[[mutations]]
+name = "dc_u256_as_u128"
+file = "src/codec/decoder.rs"
+pattern = "        NamedCLType::U256 => call_from_bytes!(U256, input),"
+change = "        NamedCLType::U256 => call_from_bytes!(U128, input),"
+
+[[mutations]]
+name = "cx_u8_binary_radix_octal"
+file = "src/codec/mod.rs"
+pattern = "u8::from_str_radix(bits, 2)"
+change = "u8::from_str_radix(bits, 8)"
+
+[[mutations]]
+name = "sl_path_split_on_colon"
+file = "src/storage_layout.rs"
+pattern = "path.split('.').filter(|s| !s.is_empty())"
+change = "path.split(':').filter(|s| !s.is_empty())"
+
+[[mutations]]
+name = "sl_not_a_module_no_path"
+file = "src/storage_layout.rs"
+pattern = """
+            return Err(StorageLayoutError::NotAModule {
+                path: self.location()"""
+change = """
+            return Err(StorageLayoutError::NotAModule {
+                path: String::new()"""
+
+[[mutations]]
+name = "cx_parse_hex_comma_accepted"
+file = "src/codec/mod.rs"
+pattern = "    if input.is_empty() || input.contains(',') {"
+change = "    if input.is_empty() {"
+
+[[mutations]]
+name = "sl_utf8_key_raw_bytes"
+file = "src/storage_layout.rs"
+pattern = """
+        KeyEncoding::Utf8 => String::from_bytes(key)
+            .map(|(s, _)| s)"""
+change = "        KeyEncoding::Utf8 => String::from_utf8(key.to_vec())"
+
+[[mutations]]
+name = "lib_find_schemas_file_root_read"
+file = "src/lib.rs"
+pattern = "    if path.exists() && path.is_dir() {"
+change = "    if path.exists() {"
+
+[[mutations]]
+name = "lib_delegated_description_empty_fallback"
+file = "src/lib.rs"
+pattern = "        .unwrap_or_else(|| fallback.to_string())"
+change = "        .unwrap_or_default()"
+
+[[mutations]]
+name = "dc_byte_array_no_hex_prefix"
+file = "src/codec/decoder.rs"
+pattern = "            let mut hex = PREFIX_HEX.to_string();"
+change = "            let mut hex = String::new();"
+
+[[mutations]]
+name = "lib_schema_wasm_from_contract_name"
+file = "src/lib.rs"
+pattern = 'format!("{}.wasm", module_name)'
+change = 'format!("{}.wasm", contract_name)'
+
+[[mutations]]
+name = "sl_with_key_prepends"
+file = "src/storage_layout.rs"
+pattern = "let with_key = |key: &Type| [keys, std::slice::from_ref(key)].concat();"
+change = "let with_key = |key: &Type| [std::slice::from_ref(key), keys].concat();"
+
+[[mutations]]
+name = "cx_byte_array_divisibility_reversed"
+file = "src/codec/mod.rs"
+pattern = "if !n.is_multiple_of(pattern_len) {"
+change = "if !pattern_len.is_multiple_of(n) {"
+
+[[mutations]]
+name = "sl_var_stored_as_list"
+file = "src/storage_layout.rs"
+pattern = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::value(T::ty())"""
+change = """
+SchemaStorageLayout for Var<T> {
+    fn storage_kind() -> StorageKind {
+        StorageKind::List { item: Type(T::ty()) }"""
+
+[[mutations]]
+name = "lib_camel_to_kebab"
+file = "src/lib.rs"
+pattern = "        .to_case(Case::Snake)"
+change = "        .to_case(Case::Kebab)"
+
+[[mutations]]
+name = "cx_result_any_text_is_ok"
+file = "src/codec/mod.rs"
+pattern = "            } else if input.starts_with(PREFIX_OK) {"
+change = "            } else if true {"

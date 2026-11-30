@@ -101,6 +101,31 @@ mod tests {
     use odra::prelude::*;
 
     #[test]
+    fn raw_native_event_out_of_range() {
+        let test_env = odra_test::env();
+        let party_contract = PartyContract::deploy(&test_env, NoArgs);
+        assert!(test_env.get_native_event_bytes(&party_contract, 0).is_ok());
+        assert_eq!(
+            test_env.get_native_event_bytes(&party_contract, 1),
+            Err(odra::EventError::IndexOutOfBounds)
+        );
+    }
+
+    #[test]
+    fn the_install_sees_the_block_time() {
+        let test_env = odra_test::env();
+        test_env.advance_block_time(Duration::from_millis(1234));
+        let party_contract = PartyContract::deploy(&test_env, NoArgs);
+        assert_eq!(
+            test_env.get_event(&party_contract, 0),
+            Ok(PartyStarted {
+                caller: test_env.get_account(0),
+                block_time: 1234
+            })
+        );
+    }
+
+    #[test]
     fn test_party() {
         let test_env = odra_test::env();
         let mut party_contract = PartyContract::deploy(&test_env, NoArgs);
@@ -209,6 +234,31 @@ mod tests {
                 block_time: 0
             })
         );
+    }
+
+    #[test]
+    fn native_events_keep_their_order_across_an_upgrade() {
+        let test_env = odra_test::env();
+        let mut party = PartyContract::deploy_with_cfg(
+            &test_env,
+            NoArgs,
+            InstallConfig::upgradable::<PartyContract>()
+        );
+        test_env.advance_block_time(Duration::from_millis(10));
+        party.emit();
+        let mut party = PartyContract::try_upgrade(&test_env, party.address(), NoArgs).unwrap();
+        test_env.advance_block_time(Duration::from_millis(10));
+        party.emit();
+
+        let times: Vec<u64> = (0..3)
+            .map(|i| {
+                test_env
+                    .get_native_event::<NativePartyStarted, _>(&party, i)
+                    .unwrap()
+                    .block_time
+            })
+            .collect();
+        assert_eq!(times, vec![0, 10, 20]);
     }
 
     #[test]

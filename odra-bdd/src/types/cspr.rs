@@ -96,3 +96,68 @@ impl FromStr for CSPRAmount {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cspr(s: &str) -> CSPRAmount {
+        CSPRAmount::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn roughly_compares_to_the_last_given_digit() {
+        let rough = cspr("roughly 2.5");
+        assert_eq!(rough.precision(), 1);
+        assert_eq!(rough.amount(), U512::from(2_500_000_000u64));
+        assert_eq!(rough, cspr("2.55"));
+        assert_eq!(cspr("2.55"), rough);
+        // A difference of exactly one unit of the last digit is not equal.
+        assert_ne!(rough, cspr("2.6"));
+        assert_ne!(cspr("2.5"), cspr("2.55"));
+    }
+
+    #[test]
+    fn equal_amounts_are_equal_at_any_precision() {
+        let amount = U512::from(7u64);
+        assert_eq!(CSPRAmount::new(amount, 12), CSPRAmount::new(amount, 12));
+    }
+
+    #[test]
+    fn new_keeps_the_precision() {
+        let amount = CSPRAmount::new(U512::from(2_500_000_000u64), 1);
+        assert_eq!(amount.precision(), 1);
+        assert_eq!(amount, cspr("2.55"));
+    }
+
+    #[test]
+    fn amounts_are_ordered_by_value() {
+        assert!(cspr("1") < cspr("2"));
+        assert!(cspr("2") > cspr("1.5"));
+    }
+
+    #[test]
+    fn motes_are_read_as_motes_at_full_precision() {
+        let motes = cspr("5 Motes");
+        assert_eq!(motes.amount(), U512::from(5u64));
+        assert_eq!(motes.precision(), CSPR_DECIMALS);
+        assert_eq!(*motes, U512::from(5u64));
+        assert!(CSPRAmount::from_str("5x Motes").is_err());
+        assert!(CSPRAmount::from_str("five").is_err());
+    }
+
+    #[test]
+    fn amounts_above_u64_motes_are_kept() {
+        // 20 billion CSPR is 2 * 10^19 motes, more than u64::MAX.
+        let amount = cspr("20000000000");
+        assert_eq!(
+            amount.amount(),
+            U512::from(20_000_000_000u64) * U512::from(1_000_000_000u64)
+        );
+    }
+
+    #[test]
+    fn displays_the_amount_in_motes() {
+        assert_eq!(cspr("1.5").to_string(), "1500000000");
+    }
+}

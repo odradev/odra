@@ -1,0 +1,1813 @@
+# Mutation testing of odra-casper-test-vm with mewtwo (cargo mewtwo skill).
+# Tier 1 is the crate's own tests (no wasm needed); tier 2 runs the examples suite on
+# CasperVM and tier 3 the modules suite on CasperVM, each only on a mutant the earlier tiers
+# let through. Tiers 2 and 3 need the wasm files: run `cargo odra build` once in `examples`
+# and in `modules` first. test-vm is host-side only, so a mutant never rebuilds the wasm.
+[mewtwo]
+build-command = "cargo build -p odra-casper-test-vm"
+test-all-command = [
+    "cargo test -p odra-casper-test-vm --lib",
+    "cd ../../examples && ODRA_BACKEND=casper cargo test --lib",
+    "cd ../../modules && ODRA_BACKEND=casper cargo test --lib",
+]
+test-one-command = "cargo test -p odra-casper-test-vm --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "vm_set_caller_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.active_account = caller;"
+change = "        let _ = caller;"
+
+[[mutations]]
+name = "vm_advance_block_time_overwrites"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.block_time += time_diff_millis"
+change = "        self.block_time = time_diff_millis"
+
+[[mutations]]
+name = "vm_auctions_count_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        for _ in 0..num_auctions {"
+change = "        for _ in 0..num_auctions.saturating_sub(1) {"
+
+[[mutations]]
+name = "vm_auctions_reward_removed_validators"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                if self.removed_validators.contains(&validator.public_key()) {
+                    continue;
+                }"""
+change = """
+                if false {
+                    continue;
+                }"""
+
+[[mutations]]
+name = "vm_auctions_no_reward_item"
+file = "src/vm/casper_vm.rs"
+pattern = "                step_request_builder = step_request_builder.with_reward_item(reward_item);"
+change = "                let _ = reward_item;"
+skip = "equivalent: StepRequestBuilder::build in casper-engine-test-support 8.1.1 never passes reward_items to the StepRequest, the rewards come from distribute"
+
+[[mutations]]
+name = "vm_auctions_no_distribute"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            self.context
+                .distribute(None, DEFAULT_PROTOCOL_VERSION, rewards, self.block_time);"""
+change = "            let _ = rewards;"
+
+[[mutations]]
+name = "vm_auctions_time_not_advanced"
+file = "src/vm/casper_vm.rs"
+pattern = "            self.advance_block_time(time_between_auctions);"
+change = "            self.advance_block_time(0);"
+
+[[mutations]]
+name = "vm_auctions_remaining_time_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.advance_block_time(remaining_time);"
+change = "        self.advance_block_time(0);"
+
+[[mutations]]
+name = "vm_auction_delay_not_in_millis"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get_auction_delay()
+            .saturating_mul(self.context.chainspec().core_config.era_duration.millis())"""
+change = """
+            .get_auction_delay()
+            .saturating_add(self.context.chainspec().core_config.era_duration.millis())"""
+
+[[mutations]]
+name = "vm_unbonding_delay_is_auction_delay"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get_unbonding_delay()
+            .saturating_mul"""
+change = """
+            .get_auction_delay()
+            .saturating_mul"""
+
+[[mutations]]
+name = "vm_delegated_amount_any_bid"
+file = "src/vm/casper_vm.rs"
+pattern = ".find(|bid| bid.validator_public_key() == validator && bid.is_delegator());"
+change = ".find(|bid| bid.validator_public_key() == validator);"
+
+[[mutations]]
+name = "vm_delegated_amount_other_validator"
+file = "src/vm/casper_vm.rs"
+pattern = ".find(|bid| bid.validator_public_key() == validator && bid.is_delegator());"
+change = ".find(|bid| bid.validator_public_key() != validator && bid.is_delegator());"
+
+[[mutations]]
+name = "vm_total_delegated_all_validators"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .filter(|bid| bid.validator_public_key() == validator)
+            .collect::<Vec<_>>();"""
+change = """
+            .filter(|bid| true)
+            .collect::<Vec<_>>();"""
+
+[[mutations]]
+name = "vm_remove_validator_not_recorded"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.removed_validators.push(validator.clone());"
+change = "        let _ = &self.removed_validators;"
+
+[[mutations]]
+name = "vm_remove_validator_withdraws_nothing"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                ARG_PUBLIC_KEY => validator.clone(),
+                ARG_AMOUNT => amount,"""
+change = """
+                ARG_PUBLIC_KEY => validator.clone(),
+                ARG_AMOUNT => amount / 2,"""
+
+[[mutations]]
+name = "vm_snapshot_keeps_new_time"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.block_time = snapshot.block_time;"
+change = "        let _ = snapshot.block_time;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_new_messages"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.messages = snapshot.messages.clone();"
+change = "        let _ = &snapshot.messages;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_new_gas"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.gas_used = snapshot.gas_used.clone();"
+change = "        let _ = &snapshot.gas_used;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_removed_validators"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.removed_validators = snapshot.removed_validators.clone();"
+change = "        let _ = &snapshot.removed_validators;"
+
+[[mutations]]
+name = "vm_snapshot_keeps_error"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.removed_validators = snapshot.removed_validators.clone();
+        self.error = None;"""
+change = "        self.removed_validators = snapshot.removed_validators.clone();"
+
+[[mutations]]
+name = "vm_snapshot_state_not_restored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.context
+            .commit_transforms(snapshot.post_state_hash, Effects::new());
+        assert_eq!(
+            self.context.get_post_state_hash(),
+            snapshot.post_state_hash,
+            "restoring a snapshot must not change the state root"
+        );"""
+change = ""
+
+[[mutations]]
+name = "vm_snapshot_taken_is_consumed"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let snapshot = self
+            .snapshot
+            .as_ref()
+            .expect("No snapshot to restore: call `take_snapshot` first");"""
+change = """
+        let snapshot = &self
+            .snapshot
+            .take()
+            .expect("No snapshot to restore: call `take_snapshot` first");"""
+
+[[mutations]]
+name = "vm_transfer_counter_not_bumped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_transfer_id(self.calls_counter as u64)
+            .build();
+        self.calls_counter += 1;"""
+change = """
+            .with_transfer_id(self.calls_counter as u64)
+            .build();"""
+
+[[mutations]]
+name = "vm_transfer_error_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.context.transfer_and_commit(transfer_request);
+
+        if let Some(error) = self.context.get_error() {"""
+change = """
+        self.context.transfer_and_commit(transfer_request);
+
+        if let Some(error) = None::<engine_state::Error> {"""
+
+[[mutations]]
+name = "vm_collect_gas_overwrites"
+file = "src/vm/casper_vm.rs"
+pattern = ".or_insert_with(U512::zero) += *DEFAULT_PAYMENT;"
+change = ".or_insert_with(U512::zero) = *DEFAULT_PAYMENT;"
+
+[[mutations]]
+name = "vm_next_hash_counter_not_bumped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let seed = self.calls_counter;
+        self.calls_counter += 1;"""
+change = "        let seed = self.calls_counter;"
+
+[[mutations]]
+name = "vm_next_hash_high_byte_shift"
+file = "src/vm/casper_vm.rs"
+pattern = "        hash[1] = (seed >> 8) as u8;"
+change = "        hash[1] = (seed >> 16) as u8;"
+
+[[mutations]]
+name = "vm_genesis_validators_count"
+file = "src/vm/casper_vm.rs"
+pattern = "        let validators_count = 5; // Fixed the number of validators"
+change = "        let validators_count = 4; // Fixed the number of validators"
+
+[[mutations]]
+name = "vm_genesis_validator_bid_amount"
+file = "src/vm/casper_vm.rs"
+pattern = "                Some(GenesisValidator::new(Motes::new(DEFAULT_BID_AMOUNT), 0))"
+change = "                Some(GenesisValidator::new(Motes::new(DEFAULT_BALANCE / 4), 0))"
+
+[[mutations]]
+name = "vm_initial_caller_second_account"
+file = "src/vm/casper_vm.rs"
+pattern = "            active_account: accounts[0],"
+change = "            active_account: accounts[1],"
+
+[[mutations]]
+name = "vm_no_added_bids"
+file = "src/vm/casper_vm.rs"
+pattern = "            builder.exec(bid_request).commit().expect_success();"
+change = "            let _ = bid_request;"
+
+[[mutations]]
+name = "vm_get_validator_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get(index)
+            .unwrap_or_else(|| panic!("Not enough validators: {}", index))"""
+change = """
+            .get(index + 1)
+            .unwrap_or_else(|| panic!("Not enough validators: {}", index))"""
+
+[[mutations]]
+name = "call_error_not_cleared"
+file = "src/vm/casper_vm.rs"
+pattern = """
+    ) -> Bytes {
+        self.error = None;"""
+change = "    ) -> Bytes {"
+
+[[mutations]]
+name = "call_proxy_no_attached_value"
+file = "src/vm/casper_vm.rs"
+pattern = "                ATTACHED_VALUE_ARG => call_def.amount(),"
+change = "                ATTACHED_VALUE_ARG => U512::zero(),"
+
+[[mutations]]
+name = "call_proxy_no_amount"
+file = "src/vm/casper_vm.rs"
+pattern = "                AMOUNT_ARG => call_def.amount(),"
+change = "                AMOUNT_ARG => U512::zero(),"
+
+[[mutations]]
+name = "call_proxy_flag_inverted"
+file = "src/vm/casper_vm.rs"
+pattern = "        let deploy_item = if use_proxy {"
+change = "        let deploy_item = if !use_proxy {"
+
+[[mutations]]
+name = "call_no_block_time"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let execute_request = ExecuteRequestBuilder::from_deploy_item(&deploy_item)
+            .with_block_time(self.block_time)
+            .build();
+        self.context.exec(execute_request).commit();"""
+change = """
+        let execute_request = ExecuteRequestBuilder::from_deploy_item(&deploy_item)
+            .build();
+        self.context.exec(execute_request).commit();"""
+
+[[mutations]]
+name = "call_no_gas_collected"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.context.exec(execute_request).commit();
+        self.collect_gas();
+        self.gas_report.push(DeployReport::ContractCall {"""
+change = """
+        self.context.exec(execute_request).commit();
+        self.gas_report.push(DeployReport::ContractCall {"""
+
+[[mutations]]
+name = "call_no_gas_report"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        self.gas_report.push(DeployReport::ContractCall {
+            gas: self.last_call_contract_gas_cost(),
+            contract_address: *address,
+            call_def: call_def.clone()
+        });"""
+change = """
+        let _ = DeployReport::ContractCall {
+            gas: self.last_call_contract_gas_cost(),
+            contract_address: *address,
+            call_def: call_def.clone()
+        };"""
+
+[[mutations]]
+name = "call_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        });
+
+        self.collect_messages();
+
+        self.attached_value = U512::zero();"""
+change = """
+        });
+
+        self.attached_value = U512::zero();"""
+
+[[mutations]]
+name = "call_error_not_stored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            let odra_error = parse_error(error);
+            self.error = Some(odra_error.clone());
+            self.panic_with_error(odra_error, call_def.entry_point(), hash);"""
+change = """
+            let odra_error = parse_error(error);
+            self.panic_with_error(odra_error, call_def.entry_point(), hash);"""
+
+[[mutations]]
+name = "messages_one_entity"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            self.messages
+                .entry(*message.entity_addr())
+                .or_default()
+                .push(payload);"""
+change = "            self.messages.insert(*message.entity_addr(), vec![payload]);"
+
+[[mutations]]
+name = "native_events_last_version_only"
+file = "src/vm/casper_vm.rs"
+pattern = "                package.versions().contract_hashes().copied().collect()"
+change = "                package.versions().contract_hashes().copied().last().into_iter().collect()"
+
+[[mutations]]
+name = "native_event_index_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "            .nth(index as usize)"
+change = "            .nth(index as usize + 1)"
+
+[[mutations]]
+name = "native_event_string_payload_accepted"
+file = "src/vm/casper_vm.rs"
+pattern = "            MessagePayload::String(_) => Err(EventError::CouldntExtractEventData),"
+change = "            MessagePayload::String(s) => Ok(Bytes::from(s.as_bytes().to_vec())),"
+skip = "not reachable: the test VM deploys Odra wasm only, and odra-casper-wasm-env emits every native event as MessagePayload::Bytes (host_functions.rs emit_native_event)"
+
+[[mutations]]
+name = "event_index_shifted"
+file = "src/vm/casper_vm.rs"
+pattern = "            Some(uref) => Ok(self.get_dict_value(*uref.as_uref().unwrap(), &index.to_string()))"
+change = "            Some(uref) => Ok(self.get_dict_value(*uref.as_uref().unwrap(), &(index + 1).to_string()))"
+
+[[mutations]]
+name = "events_length_zero"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            None => 0,
+            Some(key) => self.get_value(key)"""
+change = """
+            None => 0,
+            Some(key) => self.get_value::<u32>(key).saturating_sub(1)"""
+
+[[mutations]]
+name = "deploy_error_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result {"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result.filter(|_| false) {"""
+
+[[mutations]]
+name = "deploy_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            let package_hash = self.package_hash_from_name(&package_hash_key_name);
+            self.collect_messages();"""
+change = "            let package_hash = self.package_hash_from_name(&package_hash_key_name);"
+
+[[mutations]]
+name = "deploy_error_not_stored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);
+            self.error = Some(odra_error.clone());"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &init_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);"""
+
+[[mutations]]
+name = "upgrade_error_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result {"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result.filter(|_| false) {"""
+
+[[mutations]]
+name = "upgrade_error_not_stored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);
+            self.error = Some(odra_error.clone());"""
+change = """
+        let result = self.deploy_wasm(&wasm_path, &upgrade_args);
+        if let Some(error) = result {
+            let odra_error = parse_error(error);"""
+
+[[mutations]]
+name = "upgrade_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        } else {
+            self.collect_messages();
+            contract_to_upgrade"""
+change = """
+        } else {
+            contract_to_upgrade"""
+skip = "not observable in this repo: no contract in examples or modules emits a native event from its upgrade or init during an upgrade, and the messages of an install are collected the same way (deploy_no_messages is killed)"
+
+[[mutations]]
+name = "deploy_wasm_error_not_cleared"
+file = "src/vm/casper_vm.rs"
+pattern = """
+    fn deploy_wasm(&mut self, wasm_path: &str, args: &RuntimeArgs) -> Option<engine_state::Error> {
+        self.error = None;"""
+change = "    fn deploy_wasm(&mut self, wasm_path: &str, args: &RuntimeArgs) -> Option<engine_state::Error> {"
+
+[[mutations]]
+name = "deploy_wasm_no_gas"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let result = self.context.exec(execute_request).commit();
+        self.collect_gas();"""
+change = "        let result = self.context.exec(execute_request).commit();"
+
+[[mutations]]
+name = "deploy_wasm_no_report"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.gas_report.push(DeployReport::WasmDeploy {"
+change = "        let _ = (DeployReport::WasmDeploy {"
+
+[[mutations]]
+name = "deploy_wasm_no_block_time"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_block_time(self.block_time)
+            .build();
+        let result = self.context.exec(execute_request).commit();"""
+change = """
+            .build();
+        let result = self.context.exec(execute_request).commit();"""
+
+[[mutations]]
+name = "balance_contract_zero"
+file = "src/vm/casper_vm.rs"
+pattern = "            Some(uref) => self.context.get_purse_balance(uref)"
+change = "            Some(uref) => U512::zero()"
+
+[[mutations]]
+name = "result_default_ignored"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .get_account_value(active_account, RESULT_KEY)
+            .unwrap_or_default();"""
+change = """
+            .get_account_value(active_account, RESULT_KEY)
+            .map(|_: Bytes| Bytes::new())
+            .unwrap_or_default();"""
+
+[[mutations]]
+name = "storage_value_wrong_dictionary"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.get_dictionary_value(address, STATE_KEY, key)"
+change = "        self.get_dictionary_value(address, EVENTS, key)"
+
+[[mutations]]
+name = "stored_bytes_never_unwrapped"
+file = "src/vm/casper_vm.rs"
+pattern = "        if cl_value.cl_type() == &<Bytes as CLTyped>::cl_type() {"
+change = "        if false {"
+
+[[mutations]]
+name = "stored_bytes_always_unwrapped"
+file = "src/vm/casper_vm.rs"
+pattern = "        if cl_value.cl_type() == &<Bytes as CLTyped>::cl_type() {"
+change = "        if true {"
+
+[[mutations]]
+name = "has_contract_always"
+file = "src/vm/casper_vm.rs"
+pattern = ".is_some_and(|package_hash| self.context.get_package(package_hash).is_some())"
+change = ".is_some_and(|package_hash| true)"
+skip = "the only input that tells the two apart, a contract address with no package, panics in get_package today (bug reported in post 1576459301961072741), so no test can pass on the current code and fail here"
+
+[[mutations]]
+name = "events_count_account_ok"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        if package_hash.is_none() {
+            return Err(EventError::TriedToQueryEventForNonContract);
+        }"""
+change = """
+        if package_hash.is_none() {
+            return Ok(0);
+        }"""
+
+[[mutations]]
+name = "parse_mint_any"
+file = "src/vm/casper_vm.rs"
+pattern = "            execution::ExecError::Revert(ApiError::Mint(0)) => {"
+change = "            execution::ExecError::Revert(ApiError::Mint(_)) => {"
+
+[[mutations]]
+name = "parse_user_swapped_overflows"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::AdditionOverflow.code() => {
+                    OdraError::ExecutionError(ExecutionError::AdditionOverflow)"""
+change = """
+                x if x == ExecutionError::AdditionOverflow.code() => {
+                    OdraError::ExecutionError(ExecutionError::SubtractionOverflow)"""
+
+[[mutations]]
+name = "parse_user_reentrant_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::ReentrantCall.code() => {
+                    OdraError::ExecutionError(ExecutionError::ReentrantCall)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_generic_code_lost"
+file = "src/vm/casper_vm.rs"
+pattern = "                _ => OdraError::user(code, CASPER_ERROR_GENERIC_NAME)"
+change = "                _ => OdraError::user(0, CASPER_ERROR_GENERIC_NAME)"
+
+[[mutations]]
+name = "parse_missing_argument_other"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            execution::ExecError::MissingArgument { name } => {
+                OdraError::ExecutionError(ExecutionError::MissingArg)
+            }"""
+change = ""
+
+[[mutations]]
+name = "parse_no_such_method_other"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            execution::ExecError::NoSuchMethod(name) => {
+                OdraError::VmError(VmError::NoSuchMethod(name))
+            }"""
+change = ""
+
+[[mutations]]
+name = "host_remove_validator_wrong_index"
+file = "src/casper_host.rs"
+pattern = """
+    fn remove_validator(&self, index: usize) {
+        let validator = self.get_validator(index);"""
+change = """
+    fn remove_validator(&self, index: usize) {
+        let validator = self.get_validator(index + 1);"""
+
+[[mutations]]
+name = "host_get_event_account_allowed"
+file = "src/casper_host.rs"
+pattern = """
+    fn get_event(&self, contract_address: &Address, index: u32) -> Result<Bytes, EventError> {
+        if !contract_address.is_contract() {"""
+change = """
+    fn get_event(&self, contract_address: &Address, index: u32) -> Result<Bytes, EventError> {
+        if false {"""
+
+[[mutations]]
+name = "host_get_native_event_account_allowed"
+file = "src/casper_host.rs"
+pattern = """
+    ) -> Result<Bytes, EventError> {
+        if !contract_address.is_contract() {
+            return Err(EventError::TriedToQueryEventForNonContract);
+        }
+        self.vm.borrow().get_native_event(contract_address, index)"""
+change = """
+    ) -> Result<Bytes, EventError> {
+        self.vm.borrow().get_native_event(contract_address, index)"""
+
+[[mutations]]
+name = "host_offchain_never"
+file = "src/casper_host.rs"
+pattern = """
+        if self.is_offchain(address, call_def.entry_point()) {
+            return self.call_offchain(address, call_def);
+        }"""
+change = ""
+
+[[mutations]]
+name = "host_call_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn new_contract("""
+change = """
+            None => Err(OdraError::VmError(VmError::Panic))
+        }
+    }
+
+    fn new_contract("""
+
+[[mutations]]
+name = "host_new_contract_not_registered"
+file = "src/casper_host.rs"
+pattern = """
+            ));
+        }));
+
+        match opt_result {
+            Some(address) => {
+                self.register(address, name, entry_points_caller);
+                Ok(address)
+            }
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn upgrade_contract("""
+change = """
+            ));
+        }));
+
+        match opt_result {
+            Some(address) => Ok(address),
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn upgrade_contract("""
+
+[[mutations]]
+name = "host_new_contract_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn upgrade_contract("""
+change = """
+            None => Err(OdraError::VmError(VmError::Panic))
+        }
+    }
+
+    fn upgrade_contract("""
+
+[[mutations]]
+name = "host_upgrade_not_registered"
+file = "src/casper_host.rs"
+pattern = """
+            Some(address) => {
+                self.register(address, name, entry_points_caller);
+                Ok(address)
+            }
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn register_contract("""
+change = """
+            Some(address) => Ok(address),
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn register_contract("""
+skip = "not observable in this repo: an upgrade keeps the address, so the entry points of the old version stay registered, and no contract in examples or modules changes its offchain functions across an upgrade"
+
+[[mutations]]
+name = "host_upgrade_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            None => {
+                let error = self.vm.borrow().error();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }
+        }
+    }
+
+    fn register_contract("""
+change = """
+            None => Err(OdraError::VmError(VmError::Panic))
+        }
+    }
+
+    fn register_contract("""
+
+[[mutations]]
+name = "host_register_contract_noop"
+file = "src/casper_host.rs"
+pattern = """
+        // The state lives in the VM; the entry points are kept for the offchain functions.
+        self.register(address, &contract_name, entry_points_caller);"""
+change = "        // The state lives in the VM; the entry points are kept for the offchain functions."
+
+[[mutations]]
+name = "host_is_offchain_any_known"
+file = "src/casper_host.rs"
+pattern = "            .is_some_and(|c| c.is_offchain(entry_point))"
+change = "            .is_some()"
+
+[[mutations]]
+name = "host_offchain_no_account_frame"
+file = "src/casper_host.rs"
+pattern = """
+            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));
+"""
+change = ""
+
+[[mutations]]
+name = "host_offchain_error_not_reset"
+file = "src/casper_host.rs"
+pattern = """
+        *self.offchain_error.borrow_mut() = None;
+        let result"""
+change = "        let result"
+skip = "redundant alone: the only writer, revert, always panics, and the Err arm takes the error out, so it is None at the start of every call; see host_offchain_error_stale"
+
+[[mutations]]
+name = "host_offchain_callstack_not_cleared"
+file = "src/casper_host.rs"
+pattern = "        *self.callstack.borrow_mut() = Callstack::default();"
+change = ""
+
+[[mutations]]
+name = "host_offchain_error_is_panic"
+file = "src/casper_host.rs"
+pattern = """
+            Err(_) => {
+                let error = self.offchain_error.borrow_mut().take();
+                Err(error.unwrap_or(OdraError::VmError(VmError::Panic)))
+            }"""
+change = "            Err(_) => Err(OdraError::VmError(VmError::Panic))"
+
+[[mutations]]
+name = "host_offchain_error_peeked"
+file = "src/casper_host.rs"
+pattern = "                let error = self.offchain_error.borrow_mut().take();"
+change = "                let error = self.offchain_error.borrow().clone();"
+skip = "redundant alone: call_offchain resets the error to None before every call; see host_offchain_error_stale"
+
+[[mutations]]
+name = "off_is_offchain_name_only"
+file = "src/offchain_contract_env.rs"
+pattern = "            .any(|ep| ep.name == entry_point && ep.is_offchain)"
+change = "            .any(|ep| ep.name == entry_point)"
+
+[[mutations]]
+name = "off_is_offchain_flag_only"
+file = "src/offchain_contract_env.rs"
+pattern = "            .any(|ep| ep.name == entry_point && ep.is_offchain)"
+change = "            .any(|ep| ep.is_offchain)"
+
+[[mutations]]
+name = "off_caller_is_self"
+file = "src/offchain_contract_env.rs"
+pattern = "        *self.callstack.borrow().previous().address()"
+change = "        *self.callstack.borrow().current().address()"
+
+[[mutations]]
+name = "off_mut_call_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+        if call_def.is_mut() {
+            Self::cannot_write("call a mutable entry point of another contract")
+        }"""
+change = ""
+
+[[mutations]]
+name = "off_local_ignores_amount"
+file = "src/offchain_contract_env.rs"
+pattern = ".filter(|c| c.is_offchain(call_def.entry_point()) || call_def.amount().is_zero())"
+change = ".filter(|c| true)"
+
+[[mutations]]
+name = "off_local_offchain_only"
+file = "src/offchain_contract_env.rs"
+pattern = ".filter(|c| c.is_offchain(call_def.entry_point()) || call_def.amount().is_zero())"
+change = ".filter(|c| c.is_offchain(call_def.entry_point()))"
+
+[[mutations]]
+name = "off_nested_frame_not_pushed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+            self.callstack
+                .borrow_mut()
+                .push(CallstackElement::new_contract_call(
+                    contract_name,
+                    address,
+                    call_def.clone()
+                ));"""
+change = "            let _ = contract_name;"
+
+[[mutations]]
+name = "off_nested_frame_not_popped"
+file = "src/offchain_contract_env.rs"
+pattern = "            self.callstack.borrow_mut().pop();"
+change = ""
+
+[[mutations]]
+name = "off_nested_error_swallowed"
+file = "src/offchain_contract_env.rs"
+pattern = "            return result.unwrap_or_else(|e| self.revert(e));"
+change = "            return result.unwrap_or_default();"
+
+[[mutations]]
+name = "off_vm_call_without_proxy"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.vm.borrow_mut().call_contract(&address, call_def, true)"
+change = "        self.vm.borrow_mut().call_contract(&address, call_def, false)"
+skip = "not observable in this repo: no offchain function calls a contract unknown to the host or attaches tokens, and with no contract in the VM both forms fail the same way (tested in a_nested_call_with_tokens_goes_to_the_vm)"
+
+[[mutations]]
+name = "off_revert_error_not_stored"
+file = "src/offchain_contract_env.rs"
+pattern = "        *self.error.borrow_mut() = Some(error.clone());"
+change = ""
+
+[[mutations]]
+name = "off_named_arg_missing_is_other_error"
+file = "src/offchain_contract_env.rs"
+pattern = "            .ok_or(OdraError::ExecutionError(ExecutionError::MissingArg))"
+change = "            .ok_or(OdraError::ExecutionError(ExecutionError::KeyNotFound))"
+
+[[mutations]]
+name = "off_named_arg_full_clvalue"
+file = "src/offchain_contract_env.rs"
+pattern = "                .map(|cl_value| cl_value.inner_bytes().to_vec())"
+change = "                .map(|cl_value| cl_value.inner_bytes().iter().skip(1).copied().collect::<Vec<u8>>())"
+
+[[mutations]]
+name = "off_hash_other"
+file = "src/offchain_contract_env.rs"
+pattern = "        Digest::hash(bytes).value()"
+change = "        Digest::hash([bytes, &[0u8]].concat()).value()"
+
+[[mutations]]
+name = "off_verify_always"
+file = "src/offchain_contract_env.rs"
+pattern = "        crypto::verify(message, signature, public_key).is_ok()"
+change = "        crypto::verify(message, signature, public_key).is_ok() || true"
+
+[[mutations]]
+name = "off_self_balance_of_caller"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn self_balance(&self) -> U512 {
+        let address = self.current_address();"""
+change = """
+    fn self_balance(&self) -> U512 {
+        let address = *self.callstack.borrow().previous().address();"""
+
+[[mutations]]
+name = "off_attached_value_nonzero"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.callstack.borrow().attached_value()"
+change = "        self.callstack.borrow().attached_value() + U512::one()"
+
+[[mutations]]
+name = "off_block_time_zero"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.vm.borrow().block_time()"
+change = "        0"
+
+[[mutations]]
+name = "off_get_value_wrong_key"
+file = "src/offchain_contract_env.rs"
+pattern = """
+        let address = self.current_address();
+        self.vm.borrow().get_storage_value(&address, key)"""
+change = """
+        let address = self.current_address();
+        self.vm.borrow().get_storage_value(&address, &key[1..])"""
+
+[[mutations]]
+name = "off_delegated_amount_of_caller"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn delegated_amount(&self, validator: PublicKey) -> U512 {
+        let address = self.current_address();"""
+change = """
+    fn delegated_amount(&self, validator: PublicKey) -> U512 {
+        let address = *self.callstack.borrow().previous().address();"""
+skip = "not observable while CasperVm::delegated_amount ignores the delegator (bug reported in post 1576459301961072741): every address gets the first delegation of the validator"
+
+[[mutations]]
+name = "lookup_no_walk_up"
+file = "src/vm/wasm_lookup.rs"
+pattern = """
+    start
+        .ancestors()
+        .map(|dir| dir.join(WASM_DIR).join(file_name))"""
+change = """
+    std::iter::once(start)
+        .map(|dir| dir.join(WASM_DIR).join(file_name))"""
+
+[[mutations]]
+name = "lookup_farthest_wins"
+file = "src/vm/wasm_lookup.rs"
+pattern = """
+        .map(|dir| dir.join(WASM_DIR).join(file_name))
+        .find(|path| path.is_file())"""
+change = """
+        .map(|dir| dir.join(WASM_DIR).join(file_name))
+        .filter(|path| path.is_file())
+        .last()"""
+
+[[mutations]]
+name = "lookup_dir_counts"
+file = "src/vm/wasm_lookup.rs"
+pattern = "        .find(|path| path.is_file())"
+change = "        .find(|path| path.exists())"
+
+[[mutations]]
+name = "named_value_wrong_key"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let key = self.package_named_key(package_hash, name)?;
+        let stored_value = self.context.query(None, key, &[]).ok()?;"""
+change = """
+        let key = self.package_named_key(package_hash, &name[1..])?;
+        let stored_value = self.context.query(None, key, &[]).ok()?;"""
+
+[[mutations]]
+name = "dictionary_wrong_seed"
+file = "src/vm/casper_vm.rs"
+pattern = "        let seed_key = self.package_named_key(package_hash, dictionary_name)?;"
+change = "        let seed_key = self.package_named_key(package_hash, STATE_KEY)?;"
+
+[[mutations]]
+name = "named_keys_of_first_version"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .current_entity_hash()
+            .unwrap();"""
+change = """
+            .versions()
+            .contract_hashes()
+            .next()
+            .copied()
+            .unwrap();"""
+skip = "equivalent: an upgrade installs the new version with the named keys of the old one, so every version names the same URefs; events_count after an upgrade (examples native_events_carry_on_across_an_upgrade) passes on the first version's keys"
+
+[[mutations]]
+name = "events_count_named_key"
+file = "src/vm/casper_vm.rs"
+pattern = "        let key = self.package_named_key(package_hash, EVENTS_LENGTH);"
+change = "        let key = self.package_named_key(package_hash, EVENTS);"
+
+[[mutations]]
+name = "native_events_count_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        Ok(self.native_events(contract_address).count() as u32)"
+change = "        Ok(self.native_events(contract_address).count().saturating_sub(1) as u32)"
+
+[[mutations]]
+name = "native_event_out_of_range_error"
+file = "src/vm/casper_vm.rs"
+pattern = "            .ok_or(EventError::IndexOutOfBounds)?;"
+change = "            .ok_or(EventError::CouldntExtractEventData)?;"
+
+[[mutations]]
+name = "event_no_events_dictionary_error"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            None => Err(EventError::CouldntExtractEventData),
+            Some(uref) =>"""
+change = """
+            None => Err(EventError::IndexOutOfBounds),
+            Some(uref) =>"""
+skip = "not reachable: every Odra contract is installed with the events dictionary (wasm-env host_functions.rs initial_named_keys)"
+
+[[mutations]]
+name = "gas_cost_is_payment"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.context.last_exec_gas_consumed().value()"
+change = "        *DEFAULT_PAYMENT"
+
+[[mutations]]
+name = "public_key_of_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let (_, public_key) = self.key_pairs.get(address).unwrap();
+        public_key.clone()"""
+change = """
+        let (_, public_key) = self.key_pairs.values().next().unwrap();
+        public_key.clone()"""
+
+[[mutations]]
+name = "sign_with_first_key"
+file = "src/vm/casper_vm.rs"
+pattern = "        let (secret_key, public_key) = self.key_pairs.get(address).unwrap();"
+change = "        let (secret_key, public_key) = self.key_pairs.values().next().unwrap();"
+
+[[mutations]]
+name = "account_balance_of_active"
+file = "src/vm/casper_vm.rs"
+pattern = "            Address::Account(account_hash) => self.get_account_cspr_balance(account_hash),"
+change = "            Address::Account(account_hash) => self.get_account_cspr_balance(&self.active_account_hash()),"
+
+[[mutations]]
+name = "transfer_initiator_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = "        let initiator = self.active_account_hash();"
+change = "        let initiator = *self.accounts[0].as_account_hash().unwrap();"
+
+[[mutations]]
+name = "transfer_no_block_time"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_authorization_keys([initiator])
+            .with_block_time(self.block_time)"""
+change = "            .with_authorization_keys([initiator])"
+skip = "not observable: nothing the VM reads back (balances, named keys, events) depends on the block time of a native transfer"
+
+[[mutations]]
+name = "contract_purse_wrong_key"
+file = "src/vm/casper_vm.rs"
+pattern = "        let purse_key = self.package_named_key(package_hash, CONTRACT_MAIN_PURSE);"
+change = "        let purse_key = self.package_named_key(package_hash, STATE_KEY);"
+
+[[mutations]]
+name = "delegated_amount_staked_zero"
+file = "src/vm/casper_vm.rs"
+pattern = "            Some(bid_kind) => bid_kind.staked_amount().unwrap_or_default()"
+change = "            Some(bid_kind) => U512::zero()"
+
+[[mutations]]
+name = "genesis_no_era_advance"
+file = "src/vm/casper_vm.rs"
+pattern = "        builder.advance_eras_by(unbonding_delay + auction_delay);"
+change = "        builder.advance_eras_by(auction_delay);"
+
+[[mutations]]
+name = "bid_minimum_delegation_other"
+file = "src/vm/casper_vm.rs"
+pattern = "                    ARG_MINIMUM_DELEGATION_AMOUNT => DEFAULT_MINIMUM_DELEGATION_AMOUNT,"
+change = "                    ARG_MINIMUM_DELEGATION_AMOUNT => DEFAULT_MINIMUM_DELEGATION_AMOUNT * 2,"
+
+[[mutations]]
+name = "bid_delegation_rate"
+file = "src/vm/casper_vm.rs"
+pattern = "                    ARG_DELEGATION_RATE=> 0u8,"
+change = "                    ARG_DELEGATION_RATE=> 10u8,"
+
+[[mutations]]
+name = "gas_used_contract_zero"
+file = "src/vm/casper_vm.rs"
+pattern = """            Address::Contract(address) => panic!("Contract {} can't burn gas.", address)"""
+change = "            Address::Contract(address) => U512::zero()"
+
+[[mutations]]
+name = "parse_user_index_out_of_bounds_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::IndexOutOfBounds.code() => {
+                    OdraError::ExecutionError(ExecutionError::IndexOutOfBounds)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_missing_arg_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::MissingArg.code() => {
+                    OdraError::ExecutionError(ExecutionError::MissingArg)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_invalid_context_other"
+file = "src/vm/casper_vm.rs"
+pattern = "            execution::ExecError::InvalidContext => OdraError::VmError(VmError::InvalidContext),"
+change = ""
+
+[[mutations]]
+name = "host_remove_validator_noop"
+file = "src/casper_host.rs"
+pattern = "        backend.remove_validator(validator);"
+change = "        let _ = validator;"
+
+[[mutations]]
+name = "host_storage_value_passthrough"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_storage_value(address, key)"
+change = "        self.vm.borrow().get_storage_value(address, &key[..key.len() / 2])"
+
+[[mutations]]
+name = "host_last_call_gas_zero"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().last_call_gas_cost()"
+change = "        0"
+
+[[mutations]]
+name = "off_dictionary_wrong_name"
+file = "src/offchain_contract_env.rs"
+pattern = "            .get_dictionary_value(&address, dictionary_name, key)"
+change = "            .get_dictionary_value(&address, odra_core::consts::STATE_KEY, key)"
+skip = "not observable in this repo: no offchain function reads a named dictionary (the named-keys storage of cep18, cep96 and the dapp registry has no offchain functions); the VM read itself is killed by tier 3 (dictionary_wrong_seed)"
+
+[[mutations]]
+name = "off_named_value_wrong_address"
+file = "src/offchain_contract_env.rs"
+pattern = """
+        let address = self.current_address();
+        self.vm.borrow().get_named_value(&address, name)"""
+change = """
+        let address = *self.callstack.borrow().previous().address();
+        self.vm.borrow().get_named_value(&address, name)"""
+skip = "not observable in this repo: no offchain function reads a named key (Var and Mapping go through the state dictionary); the VM read itself is killed by tier 3 (named_value_wrong_key)"
+
+[[mutations]]
+name = "off_call_stack_reversed"
+file = "src/offchain_contract_env.rs"
+pattern = "        self.callstack.borrow().addresses()"
+change = "        self.callstack.borrow().addresses().into_iter().rev().collect()"
+
+[[mutations]]
+name = "off_self_address_caller"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn self_address(&self) -> Address {
+        self.current_address()"""
+change = """
+    fn self_address(&self) -> Address {
+        self.caller()"""
+
+[[mutations]]
+name = "call_direct_no_args"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                    call_def.entry_point(),
+                    call_def.args().clone()
+                )"""
+change = """
+                    call_def.entry_point(),
+                    RuntimeArgs::new()
+                )"""
+
+[[mutations]]
+name = "call_proxy_args_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = "                ARGS_ARG => Bytes::from(args_bytes),"
+change = "                ARGS_ARG => Bytes::from(RuntimeArgs::new().to_bytes().unwrap()),"
+
+[[mutations]]
+name = "call_proxy_as_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                .with_authorization_keys(&[self.active_account_hash()])
+                .with_address(self.active_account_hash())
+                .with_session_bytes(session_code, args)"""
+change = """
+                .with_authorization_keys(&[*self.accounts[0].as_account_hash().unwrap()])
+                .with_address(*self.accounts[0].as_account_hash().unwrap())
+                .with_session_bytes(session_code, args)"""
+
+[[mutations]]
+name = "call_direct_as_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                .with_authorization_keys(&[self.active_account_hash()])
+                .with_address(self.active_account_hash())
+                .with_stored_versioned_contract_by_hash("""
+change = """
+                .with_authorization_keys(&[*self.accounts[0].as_account_hash().unwrap()])
+                .with_address(*self.accounts[0].as_account_hash().unwrap())
+                .with_stored_versioned_contract_by_hash("""
+
+[[mutations]]
+name = "deploy_wasm_no_args"
+file = "src/vm/casper_vm.rs"
+pattern = "            .with_session_bytes(module_bytes, args.clone())"
+change = "            .with_session_bytes(module_bytes, RuntimeArgs::new())"
+
+[[mutations]]
+name = "deploy_as_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            .with_address(self.active_account_hash())
+            .with_session_bytes(module_bytes, args.clone())"""
+change = """
+            .with_address(*self.accounts[0].as_account_hash().unwrap())
+            .with_session_bytes(module_bytes, args.clone())"""
+
+[[mutations]]
+name = "package_hash_from_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = "            .get_named_keys_by_account_hash(self.active_account_hash());"
+change = "            .get_named_keys_by_account_hash(*self.accounts[0].as_account_hash().unwrap());"
+
+[[mutations]]
+name = "get_account_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        self.accounts[index]"
+change = "        self.accounts[(index + 1) % self.accounts.len()]"
+
+[[mutations]]
+name = "result_of_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let active_account = self.active_account_hash();
+        let bytes: Bytes = self"""
+change = """
+        let active_account = *self.accounts[0].as_account_hash().unwrap();
+        let bytes: Bytes = self"""
+
+[[mutations]]
+name = "messages_from_first_exec"
+file = "src/vm/casper_vm.rs"
+pattern = "        let messages = self.context.get_last_exec_result().unwrap();"
+change = "        let messages = self.context.get_exec_result_owned(0).unwrap();"
+
+[[mutations]]
+name = "contract_balance_no_purse_panics"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        match purse_uref {
+            None => U512::zero(),"""
+change = """
+        match purse_uref {
+            None => panic!("no purse"),"""
+
+[[mutations]]
+name = "genesis_validator_balance"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            let validator_account = GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BALANCE),"""
+change = """
+            let validator_account = GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BID_AMOUNT),"""
+
+[[mutations]]
+name = "genesis_regular_balance"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            accounts.push(GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BALANCE),"""
+change = """
+            accounts.push(GenesisAccount::account(
+                public_key.clone(),
+                Motes::new(DEFAULT_BID_AMOUNT),"""
+
+[[mutations]]
+name = "bid_amount_doubled"
+file = "src/vm/casper_vm.rs"
+pattern = "                    ARG_AMOUNT => U512::from(DEFAULT_BID_AMOUNT),"
+change = "                    ARG_AMOUNT => U512::from(DEFAULT_BID_AMOUNT) * 2,"
+
+[[mutations]]
+name = "parse_user_unwrap_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::UnwrapError.code() => {
+                    OdraError::ExecutionError(ExecutionError::UnwrapError)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_non_payable_as_transfer"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::NonPayable.code() => {
+                    OdraError::ExecutionError(ExecutionError::NonPayable)"""
+change = """
+                x if x == ExecutionError::NonPayable.code() => {
+                    OdraError::ExecutionError(ExecutionError::TransferToContract)"""
+
+[[mutations]]
+name = "parse_user_type_mismatch_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::TypeMismatch.code() => {
+                    OdraError::ExecutionError(ExecutionError::TypeMismatch)
+                }"""
+change = ""
+
+[[mutations]]
+name = "host_transfer_to_caller"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow_mut().transfer(to, amount)"
+change = "        self.vm.borrow_mut().transfer(self.caller(), amount)"
+
+[[mutations]]
+name = "host_balance_of_caller"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().balance_of(address)"
+change = "        self.vm.borrow().balance_of(&self.caller())"
+
+[[mutations]]
+name = "host_events_count_native"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_events_count(address)"
+change = "        self.vm.borrow().get_native_events_count(address)"
+
+[[mutations]]
+name = "host_proxy_flag_dropped"
+file = "src/casper_host.rs"
+pattern = "                    .call_contract(address, call_def, use_proxy)"
+change = "                    .call_contract(address, call_def, true)"
+
+[[mutations]]
+name = "off_args_of_account_frame"
+file = "src/offchain_contract_env.rs"
+pattern = "            CallstackElement::Account(_) => None,"
+change = "            CallstackElement::Account(_) => Some(Bytes::new()),"
+skip = "not reachable: call_offchain pushes the contract frame on top of the account frame before the function runs, and a nested call pushes its own, so the current frame is never an account while arguments are read"
+
+[[mutations]]
+name = "off_set_named_value_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn set_named_value(&self, _name: &str, _value: CLValue) {
+        Self::cannot_write("write a named key")"""
+change = "    fn set_named_value(&self, _name: &str, _value: CLValue) {"
+
+[[mutations]]
+name = "off_set_dictionary_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn set_dictionary_value(&self, _dictionary_name: &str, _key: &[u8], _value: CLValue) {
+        Self::cannot_write("write a dictionary")"""
+change = "    fn set_dictionary_value(&self, _dictionary_name: &str, _key: &[u8], _value: CLValue) {"
+
+[[mutations]]
+name = "off_remove_dictionary_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn remove_dictionary(&self, _dictionary_name: &str) {
+        Self::cannot_write("remove a dictionary")"""
+change = "    fn remove_dictionary(&self, _dictionary_name: &str) {"
+
+[[mutations]]
+name = "off_init_dictionary_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn init_dictionary(&self, _dictionary_name: &str) {
+        Self::cannot_write("create a dictionary")"""
+change = "    fn init_dictionary(&self, _dictionary_name: &str) {"
+
+[[mutations]]
+name = "off_emit_event_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn emit_event(&self, _event: &Bytes) {
+        Self::cannot_write("emit an event")"""
+change = "    fn emit_event(&self, _event: &Bytes) {"
+
+[[mutations]]
+name = "off_emit_native_event_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn emit_native_event(&self, _event: &Bytes) {
+        Self::cannot_write("emit a native event")"""
+change = "    fn emit_native_event(&self, _event: &Bytes) {"
+
+[[mutations]]
+name = "off_transfer_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn transfer_tokens(&self, _to: &Address, _amount: &U512) {
+        Self::cannot_write("transfer tokens")"""
+change = "    fn transfer_tokens(&self, _to: &Address, _amount: &U512) {"
+
+[[mutations]]
+name = "off_delegate_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn delegate(&self, _validator: PublicKey, _amount: U512) {
+        Self::cannot_write("delegate")"""
+change = "    fn delegate(&self, _validator: PublicKey, _amount: U512) {"
+
+[[mutations]]
+name = "off_undelegate_allowed"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn undelegate(&self, _validator: PublicKey, _amount: U512) {
+        Self::cannot_write("undelegate")"""
+change = "    fn undelegate(&self, _validator: PublicKey, _amount: U512) {"
+
+[[mutations]]
+name = "off_validator_info_some"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn get_validator_info(&self, _validator: PublicKey) -> Option<ValidatorInfo> {
+        None"""
+change = """
+    fn get_validator_info(&self, _validator: PublicKey) -> Option<ValidatorInfo> {
+        Some(ValidatorInfo::new(U512::zero(), 0))"""
+
+[[mutations]]
+name = "off_pseudorandom_zero"
+file = "src/offchain_contract_env.rs"
+pattern = '        panic!("pseudorandom_bytes is not available to an offchain function: there is no transaction to seed it")'
+change = "        [0u8; 32]"
+
+[[mutations]]
+name = "off_revert_message_dropped_error"
+file = "src/offchain_contract_env.rs"
+pattern = '        panic!("Revert: {:?} - {}", error, revert_msg);'
+change = '        panic!("Revert: {}", revert_msg);'
+
+[[mutations]]
+name = "snapshot_takes_no_gas"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            gas_used: self.gas_used.clone(),
+            removed_validators: self.removed_validators.clone()
+        });"""
+change = """
+            gas_used: BTreeMap::new(),
+            removed_validators: self.removed_validators.clone()
+        });"""
+
+[[mutations]]
+name = "snapshot_takes_no_messages"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            messages: self.messages.clone(),
+            gas_used: self.gas_used.clone(),"""
+change = """
+            messages: BTreeMap::new(),
+            gas_used: self.gas_used.clone(),"""
+
+[[mutations]]
+name = "snapshot_takes_no_removed_validators"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            removed_validators: self.removed_validators.clone()
+        });"""
+change = """
+            removed_validators: Vec::new()
+        });"""
+
+[[mutations]]
+name = "snapshot_takes_time_zero"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            block_time: self.block_time,
+            messages: self.messages.clone(),"""
+change = """
+            block_time: 0,
+            messages: self.messages.clone(),"""
+
+[[mutations]]
+name = "parse_user_cannot_override_keys_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::CannotOverrideKeys.code() => {
+                    OdraError::ExecutionError(ExecutionError::CannotOverrideKeys)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_unknown_constructor_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::UnknownConstructor.code() => {
+                    OdraError::ExecutionError(ExecutionError::UnknownConstructor)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_zero_address_as_creation_failed"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::ZeroAddress.code() => {
+                    OdraError::ExecutionError(ExecutionError::ZeroAddress)"""
+change = """
+                x if x == ExecutionError::ZeroAddress.code() => {
+                    OdraError::ExecutionError(ExecutionError::AddressCreationFailed)"""
+
+[[mutations]]
+name = "parse_user_key_not_found_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::KeyNotFound.code() => {
+                    OdraError::ExecutionError(ExecutionError::KeyNotFound)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_signature_dropped"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::CouldNotDeserializeSignature.code() => {
+                    OdraError::ExecutionError(ExecutionError::CouldNotDeserializeSignature)
+                }"""
+change = ""
+
+[[mutations]]
+name = "parse_user_left_over_as_early_end"
+file = "src/vm/casper_vm.rs"
+pattern = """
+                x if x == ExecutionError::LeftOverBytes.code() => {
+                    OdraError::ExecutionError(ExecutionError::LeftOverBytes)"""
+change = """
+                x if x == ExecutionError::LeftOverBytes.code() => {
+                    OdraError::ExecutionError(ExecutionError::EarlyEndOfStream)"""
+
+[[mutations]]
+name = "remove_validator_signed_by_first_account"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let withdraw_request = ExecuteRequestBuilder::contract_call_by_hash(
+            validator.to_account_hash(),"""
+change = """
+        let withdraw_request = ExecuteRequestBuilder::contract_call_by_hash(
+            *self.accounts[0].as_account_hash().unwrap(),"""
+
+[[mutations]]
+name = "account_value_wrong_name"
+file = "src/vm/casper_vm.rs"
+pattern = "                .query(None, Key::Account(hash), &[name.to_string()]);"
+change = "                .query(None, Key::Account(hash), &[name.to_uppercase()]);"
+
+[[mutations]]
+name = "host_take_snapshot_restores"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow_mut().take_snapshot()"
+change = "        self.vm.borrow_mut().block_time();"
+
+[[mutations]]
+name = "host_native_events_count_plain"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_native_events_count(contract_address)"
+change = "        self.vm.borrow().get_events_count(contract_address)"
+
+[[mutations]]
+name = "host_dictionary_passthrough_wrong_name"
+file = "src/casper_host.rs"
+pattern = "            .get_dictionary_value(address, dictionary_name, key)"
+change = "            .get_dictionary_value(address, odra_core::consts::STATE_KEY, key)"
+
+[[mutations]]
+name = "host_named_value_passthrough"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_named_value(address, name)"
+change = "        self.vm.borrow().get_named_value(address, &name.to_uppercase())"
+
+[[mutations]]
+name = "auctions_count_rounded_up"
+file = "src/vm/casper_vm.rs"
+pattern = "        let num_auctions = time_diff_millis / time_between_auctions;"
+change = "        let num_auctions = time_diff_millis.div_ceil(time_between_auctions);"
+
+[[mutations]]
+name = "auctions_no_rewards"
+file = "src/vm/casper_vm.rs"
+pattern = "                rewards.insert(validator.public_key(), vec![U512::from(BLOCK_REWARD)]);"
+change = "                rewards.insert(validator.public_key(), vec![]);"
+
+[[mutations]]
+name = "events_count_plus_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        Ok(self.events_length(package_hash.unwrap()))"
+change = "        Ok(self.events_length(package_hash.unwrap()) + 1)"
+
+[[mutations]]
+name = "deploy_package_key_from_name"
+file = "src/vm/casper_vm.rs"
+pattern = "            let package_hash = self.package_hash_from_name(&package_hash_key_name);"
+change = "            let package_hash = self.package_hash_from_name(name);"
+
+[[mutations]]
+name = "transfer_amount_off_by_one"
+file = "src/vm/casper_vm.rs"
+pattern = "        let transfer_request = TransferRequestBuilder::new(amount, target)"
+change = "        let transfer_request = TransferRequestBuilder::new(amount + 1, target)"
+
+[[mutations]]
+name = "delegated_amount_validators_bid"
+file = "src/vm/casper_vm.rs"
+pattern = ".find(|bid| bid.validator_public_key() == validator && bid.is_delegator());"
+change = ".find(|bid| bid.validator_public_key() == validator && !bid.is_delegator());"
+
+[[mutations]]
+name = "stored_bytes_not_unwrapped_as_bytes"
+file = "src/vm/casper_vm.rs"
+pattern = "            cl_value.into_t::<Bytes>().ok()"
+change = "            Some(Bytes::from(cl_value.inner_bytes().as_slice()))"
+
+[[mutations]]
+name = "native_events_dedup_versions"
+file = "src/vm/casper_vm.rs"
+pattern = "            .flat_map(|entity_addr| self.messages.get(&entity_addr).into_iter().flatten())"
+change = "            .flat_map(|entity_addr| self.messages.get(&entity_addr).into_iter().flatten().take(1))"
+
+[[mutations]]
+name = "result_unwrapped_as_error"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        } else {
+            self.get_active_account_result()
+        }"""
+change = """
+        } else {
+            Bytes::new()
+        }"""
+
+[[mutations]]
+name = "off_current_is_previous"
+file = "src/offchain_contract_env.rs"
+pattern = "        *self.callstack.borrow().current().address()"
+change = "        *self.callstack.borrow().previous().address()"
+
+[[mutations]]
+name = "off_named_arg_bytes_ignores_name"
+file = "src/offchain_contract_env.rs"
+pattern = "                .get(name)"
+change = '                .get("x")'
+
+[[mutations]]
+name = "host_offchain_with_wrong_entry_point_list"
+file = "src/casper_host.rs"
+pattern = "            .is_some_and(|c| c.is_offchain(entry_point))"
+change = '            .is_some_and(|c| c.is_offchain("whoami"))'
+
+[[mutations]]
+name = "host_offchain_stack_order"
+file = "src/casper_host.rs"
+pattern = """
+            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));
+            callstack.push(CallstackElement::new_contract_call(
+                contract_name,
+                *address,
+                call_def.clone()
+            ));"""
+change = """
+            callstack.push(CallstackElement::new_contract_call(
+                contract_name,
+                *address,
+                call_def.clone()
+            ));
+            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));"""
+
+[[mutations]]
+name = "host_new_contract_registered_under_name"
+file = "src/casper_host.rs"
+pattern = """
+    fn register(&self, address: Address, name: &str, entry_points_caller: EntryPointsCaller) {
+        self.contract_register
+            .borrow_mut()
+            .insert(address, OffchainContract::new(name, &entry_points_caller));"""
+change = """
+    fn register(&self, address: Address, name: &str, entry_points_caller: EntryPointsCaller) {
+        self.contract_register
+            .borrow_mut()
+            .entry(address)
+            .or_insert(OffchainContract::new(name, &entry_points_caller));"""
+
+[[mutations]]
+name = "host_auctions_only_time"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow_mut().advance_with_auctions(time_diff)"
+change = "        self.vm.borrow_mut().advance_block_time(time_diff)"
+
+[[mutations]]
+name = "host_caller_first_account"
+file = "src/casper_host.rs"
+pattern = """
+    fn caller(&self) -> Address {
+        self.vm.borrow().get_caller()"""
+change = """
+    fn caller(&self) -> Address {
+        self.vm.borrow().get_account(0)"""
+
+[[mutations]]
+name = "native_events_newest_version_first"
+file = "src/vm/casper_vm.rs"
+pattern = "                package.versions().contract_hashes().copied().collect()"
+change = "                package.versions().contract_hashes().copied().collect::<Vec<_>>().into_iter().rev().collect()"
+
+[[mutations]]
+name = "gas_used_of_active_account"
+file = "src/vm/casper_vm.rs"
+pattern = "            Address::Account(address) => self.gas_used.get(address).cloned().unwrap_or_default(),"
+change = "            Address::Account(address) => self.gas_used.get(&self.active_account_hash()).cloned().unwrap_or_default(),"
+
+[[mutations]]
+name = "contract_balance_of_package_entity"
+file = "src/vm/casper_vm.rs"
+pattern = """
+            Address::Contract(package_hash) => {
+                self.get_contract_cspr_balance(&address.as_package_hash().unwrap())
+            }"""
+change = "            Address::Contract(package_hash) => U512::zero(),"
+
+[[mutations]]
+name = "events_count_of_account_panics"
+file = "src/vm/casper_vm.rs"
+pattern = """
+        let package_hash = contract_address.as_package_hash();
+        if package_hash.is_none() {"""
+change = """
+        let package_hash = Some(contract_address.as_package_hash().unwrap());
+        if package_hash.is_none() {"""
+
+[[mutations]]
+name = "sign_message_other_bytes"
+file = "src/vm/casper_vm.rs"
+pattern = "        let signature = odra_core::casper_types::crypto::sign(message, secret_key, public_key)"
+change = "        let signature = odra_core::casper_types::crypto::sign(message.to_bytes().unwrap(), secret_key, public_key)"
+
+[[mutations]]
+name = "off_self_address_is_account"
+file = "src/offchain_contract_env.rs"
+pattern = """
+    fn self_address(&self) -> Address {
+        self.current_address()
+    }"""
+change = """
+    fn self_address(&self) -> Address {
+        *self.callstack.borrow().first().address()
+    }"""
+
+[[mutations]]
+name = "host_get_validator_next"
+file = "src/casper_host.rs"
+pattern = "        self.vm.borrow().get_validator(index)"
+change = "        self.vm.borrow().get_validator((index + 1) % 5)"
+
+[[mutations]]
+name = "host_offchain_caller_is_first_account"
+file = "src/casper_host.rs"
+pattern = "            callstack.push(CallstackElement::new_account(self.vm.borrow().get_caller()));"
+change = "            callstack.push(CallstackElement::new_account(self.vm.borrow().get_account(0)));"
+
+[[multi-mutations]]
+name = "host_offchain_error_stale"
+mutations = ["host_offchain_error_not_reset", "host_offchain_error_peeked"]

@@ -22,3 +22,20 @@ pub fn imports() -> proc_macro2::TokenStream {
         use wasm_bindgen::prelude::*;
     }
 }
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn imports_bring_wasm_bindgen_and_serde_ext() {
+        let expected = quote::quote! {
+            #![allow(unused_imports)]
+            use odra_wasm_client::wasm_bindgen as wasm_bindgen;
+            use odra_wasm_client::wasm_bindgen_futures as wasm_bindgen_futures;
+            use odra_wasm_client::JsValueSerdeExt;
+            use wasm_bindgen::prelude::*;
+        };
+        assert_eq!(imports().to_string(), expected.to_string());
+    }
+}

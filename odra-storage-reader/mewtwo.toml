@@ -1,0 +1,559 @@
+[mewtwo]
+build-command = "cargo build -p odra-storage-reader --lib"
+test-all-command = "cargo test -p odra-storage-reader --lib --test reader"
+test-one-command = "cargo test -p odra-storage-reader --test reader -- --exact TEST_NAME"
+
+[[mutations]]
+name = "from_json_missing_version_accepted"
+file = "src/reader.rs"
+pattern = """
+            None => return Err(Error::MissingVersion),
+"""
+change = """
+            None => {}
+"""
+
+[[mutations]]
+name = "from_json_any_version_accepted"
+file = "src/reader.rs"
+pattern = """
+            Some(Some(version)) => return Err(Error::UnsupportedVersion(version)),
+"""
+change = """
+            Some(Some(_)) => {}
+"""
+
+[[mutations]]
+name = "from_json_version_not_number_accepted"
+file = "src/reader.rs"
+pattern = """
+            Some(None) => {
+                return Err(Error::InvalidSchema(
+                    "`casper_contract_schema_version` is not a number".into()
+                ))
+            }"""
+change = "            Some(None) => {}"
+
+[[mutations]]
+name = "from_json_version_error_wrong_variant"
+file = "src/reader.rs"
+pattern = """
+            Some(None) => {
+                return Err(Error::InvalidSchema("""
+change = """
+            Some(None) => {
+                return Err(Error::InvalidLocation("""
+
+[[mutations]]
+name = "from_json_contract_name_default"
+file = "src/reader.rs"
+pattern = '            .ok_or_else(|| Error::InvalidSchema("missing `contract_name`".into()))?'
+change = "            .unwrap_or_default()"
+
+[[mutations]]
+name = "from_json_storage_error_message"
+file = "src/reader.rs"
+pattern = '.ok_or_else(|| Error::InvalidSchema("missing `storage`".into()))'
+change = '.ok_or_else(|| Error::InvalidSchema("missing `types`".into()))'
+
+[[mutations]]
+name = "from_json_storage_deser_error_variant"
+file = "src/reader.rs"
+pattern = "StorageKind::deserialize(storage).map_err(|e| Error::InvalidSchema(e.to_string()))"
+change = "StorageKind::deserialize(storage).map_err(|e| Error::InvalidClValue(e.to_string()))"
+
+[[mutations]]
+name = "from_json_types_missing_as_empty"
+file = "src/reader.rs"
+pattern = """
+            .get("types")
+            .ok_or_else(|| Error::InvalidSchema("missing `types`".into()))"""
+change = """
+            .get("types")
+            .or(Some(&Value::Array(vec![])))
+            .ok_or_else(|| Error::InvalidSchema("missing `types`".into()))"""
+
+[[mutations]]
+name = "from_json_types_deser_error_variant"
+file = "src/reader.rs"
+pattern = "CustomTypeSet::deserialize(types).map_err(|e| Error::InvalidSchema(e.to_string()))"
+change = "CustomTypeSet::deserialize(types).map_err(|e| Error::InvalidClValue(e.to_string()))"
+
+[[mutations]]
+name = "locate_error_path_lost"
+file = "src/reader.rs"
+pattern = """
+                path: path.to_string(),
+                reason: e.to_string()"""
+change = """
+                path: String::new(),
+                reason: e.to_string()"""
+
+[[mutations]]
+name = "locate_state_dictionary_name"
+file = "src/reader.rs"
+pattern = "                dictionary_name: STATE_KEY.to_string(),"
+change = '                dictionary_name: "__state".to_string(),'
+
+[[mutations]]
+name = "locate_named_key_as_dictionary"
+file = "src/reader.rs"
+pattern = "            StorageLocation::NamedKey { name } => Location::NamedKey { name, ty: query.ty },"
+change = "            StorageLocation::NamedKey { name } => Location::Dictionary { dictionary_name: STATE_KEY.to_string(), dictionary_item_key: name, ty: query.ty },"
+
+[[mutations]]
+name = "locate_dictionary_swapped"
+file = "src/reader.rs"
+pattern = """
+            StorageLocation::Dictionary { name, key } => Location::Dictionary {
+                dictionary_name: name,
+                dictionary_item_key: key,"""
+change = """
+            StorageLocation::Dictionary { name, key } => Location::Dictionary {
+                dictionary_name: key,
+                dictionary_item_key: name,"""
+
+[[mutations]]
+name = "decode_unknown_type_generic_message"
+file = "src/reader.rs"
+pattern = """
+                    DecodeError::UnknownType(name) => {
+                        format!("type `{name}` is not defined in the schema file")
+                    }
+"""
+change = ""
+
+[[mutations]]
+name = "decode_raw_empty"
+file = "src/reader.rs"
+pattern = "                raw: hex::encode(&bytes)"
+change = "                raw: String::new()"
+
+[[mutations]]
+name = "decode_keeps_rest"
+file = "src/reader.rs"
+pattern = "            .map(|(value, _)| value)"
+change = '            .map(|(value, rest)| if rest.is_empty() { value } else { format!("{value}+") })'
+
+[[mutations]]
+name = "decode_raw_not_unwrapped"
+file = "src/reader.rs"
+pattern = "        stored_bytes(cl_value, location).map(hex::encode)"
+change = "        Ok(hex::encode(serde_json::to_vec(cl_value).unwrap_or_default()))"
+
+[[mutations]]
+name = "stored_bytes_no_clvalue_unwrap"
+file = "src/reader.rs"
+pattern = """
+    let cl_value = cl_value.get("CLValue").unwrap_or(cl_value);
+"""
+change = ""
+
+[[mutations]]
+name = "stored_bytes_invalid_hex_variant"
+file = "src/reader.rs"
+pattern = "let bytes = hex::decode(&json.bytes).map_err(|e| invalid(e.to_string()))?;"
+change = "let bytes = hex::decode(&json.bytes).map_err(|e| Error::InvalidLocation(e.to_string()))?;"
+
+[[mutations]]
+name = "stored_bytes_named_key_unwrapped_too"
+file = "src/reader.rs"
+pattern = "        Location::Dictionary { .. } if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {"
+change = "        _ if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {"
+
+[[mutations]]
+name = "stored_bytes_dictionary_never_unwrapped"
+file = "src/reader.rs"
+pattern = "        Location::Dictionary { .. } if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {"
+change = "        Location::Dictionary { .. } if false => {"
+
+[[mutations]]
+name = "stored_bytes_dictionary_always_unwrapped"
+file = "src/reader.rs"
+pattern = "        Location::Dictionary { .. } if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {"
+change = "        Location::Dictionary { .. } => {"
+
+[[mutations]]
+name = "stored_bytes_unwrap_error_variant"
+file = "src/reader.rs"
+pattern = """
+                .map_err(|e| Error::InvalidClValue(e.to_string()))
+        }"""
+change = """
+                .map_err(|e| Error::InvalidPackage(e.to_string()))
+        }"""
+
+[[mutations]]
+name = "package_no_stored_value_unwrap"
+file = "src/reader.rs"
+pattern = """
+    let stored_value = stored_value.get("stored_value").unwrap_or(stored_value);
+"""
+change = ""
+
+[[mutations]]
+name = "package_variant_check_dropped"
+file = "src/reader.rs"
+pattern = """
+        Some(variant) => {
+            return Err(Error::InvalidPackage(format!(
+                "expected a contract package, found {variant}"
+            )))
+        }"""
+change = "        Some(_) => {}"
+
+[[mutations]]
+name = "package_legacy_variant_rejected"
+file = "src/reader.rs"
+pattern = 'Some(variant) if variant == "SmartContract" || variant == "ContractPackage" => {}'
+change = 'Some(variant) if variant == "SmartContract" => {}'
+
+[[mutations]]
+name = "package_smart_variant_rejected"
+file = "src/reader.rs"
+pattern = 'Some(variant) if variant == "SmartContract" || variant == "ContractPackage" => {}'
+change = 'Some(variant) if variant == "ContractPackage" => {}'
+
+[[mutations]]
+name = "package_not_object_message"
+file = "src/reader.rs"
+pattern = '        None => return Err(Error::InvalidPackage("expected a stored value".into()))'
+change = "        None => {}"
+
+[[mutations]]
+name = "package_no_current_entity_message"
+file = "src/reader.rs"
+pattern = '.ok_or_else(|| Error::InvalidPackage("the package has no current entity".into()))?,'
+change = ".unwrap_or_default(),"
+
+[[mutations]]
+name = "package_no_current_contract_message"
+file = "src/reader.rs"
+pattern = '.ok_or_else(|| Error::InvalidPackage("the package has no current contract".into()))?,'
+change = ".unwrap_or_default(),"
+
+[[mutations]]
+name = "package_hash_formatted_as_entity"
+file = "src/reader.rs"
+pattern = "    Ok(Key::Hash(hash).to_formatted_string())"
+change = '    Ok(format!("entity-contract-{}", hex::encode(hash)))'
+
+[[mutations]]
+name = "location_ty_wrong"
+file = "src/reader.rs"
+pattern = "            Location::Dictionary { ty, .. } | Location::NamedKey { ty, .. } => ty"
+change = "            Location::Dictionary { .. } | Location::NamedKey { .. } => &Type(odra_schema::casper_contract_schema::NamedCLType::Unit)"
+
+[[mutations]]
+name = "error_resolve_message"
+file = "src/error.rs"
+pattern = '    #[error("Cannot resolve `{path}`: {reason}")]'
+change = '    #[error("Cannot resolve: {reason}")]'
+
+[[mutations]]
+name = "error_decode_raw_dropped"
+file = "src/error.rs"
+pattern = '    #[error("Cannot decode the stored value: {reason} (raw: 0x{raw})")]'
+change = '    #[error("Cannot decode the stored value: {reason}")]'
+
+[[mutations]]
+name = "error_unsupported_expected_dropped"
+file = "src/error.rs"
+pattern = '    #[error("Unsupported schema file version {0}, expected {CONTRACT_SCHEMA_VERSION}")]'
+change = '    #[error("Unsupported schema file version {0}")]'
+
+[[mutations]]
+name = "error_invalid_cl_value_message"
+file = "src/error.rs"
+pattern = '    #[error("Invalid CLValue: {0}")]'
+change = '    #[error("{0}")]'
+
+[[mutations]]
+name = "error_invalid_package_message"
+file = "src/error.rs"
+pattern = '    #[error("Invalid contract package: {0}")]'
+change = '    #[error("{0}")]'
+
+[[mutations]]
+name = "error_invalid_schema_message"
+file = "src/error.rs"
+pattern = '    #[error("Invalid schema file: {0}")]'
+change = '    #[error("{0}")]'
+
+[[mutations]]
+name = "error_invalid_location_message"
+file = "src/error.rs"
+pattern = '    #[error("Invalid location: {0}")]'
+change = '    #[error("{0}")]'
+
+[[mutations]]
+name = "location_serde_fields_snake"
+file = "src/reader.rs"
+pattern = """
+    rename_all_fields = "camelCase"
+"""
+change = """
+    rename_all_fields = "snake_case"
+"""
+
+[[mutations]]
+name = "location_serde_dictionary_type_name"
+file = "src/reader.rs"
+pattern = """
+        /// The type of the stored value.
+        #[serde(rename = "type")]
+        ty: Type
+    },"""
+change = """
+        /// The type of the stored value.
+        ty: Type
+    },"""
+
+[[mutations]]
+name = "location_serde_named_key_type_name"
+file = "src/reader.rs"
+pattern = """
+        /// The type of the stored value.
+        #[serde(rename = "type")]
+        ty: Type
+    }
+}"""
+change = """
+        /// The type of the stored value.
+        ty: Type
+    }
+}"""
+
+[[mutations]]
+name = "b2_version_compare_wrong_const"
+file = "src/reader.rs"
+pattern = "Some(Some(version)) if version == CONTRACT_SCHEMA_VERSION as u64 => {}"
+change = "Some(Some(version)) if version <= CONTRACT_SCHEMA_VERSION as u64 => {}"
+
+[[mutations]]
+name = "b2_contract_name_from_other_field"
+file = "src/reader.rs"
+pattern = '            .get("contract_name")'
+change = '            .get("name")'
+
+[[mutations]]
+name = "b2_locate_keys_dropped"
+file = "src/reader.rs"
+pattern = "codec::resolve_storage_from_text(&self.layout, path, keys)"
+change = "codec::resolve_storage_from_text(&self.layout, path, &keys[..keys.len().min(1)])"
+
+[[mutations]]
+name = "b2_locate_state_type_lost"
+file = "src/reader.rs"
+pattern = """
+                dictionary_item_key: key,
+                ty: query.ty
+            },
+            StorageLocation::NamedKey"""
+change = """
+                dictionary_item_key: key,
+                ty: Type(odra_schema::casper_contract_schema::NamedCLType::Unit)
+            },
+            StorageLocation::NamedKey"""
+
+[[mutations]]
+name = "b2_decode_raw_is_unwrapped_value_only"
+file = "src/reader.rs"
+pattern = "                raw: hex::encode(&bytes)"
+change = "                raw: hex::encode(&bytes[bytes.len().min(1)..])"
+
+[[mutations]]
+name = "b2_decode_with_empty_types"
+file = "src/reader.rs"
+pattern = "        codec::decode(&bytes, location.ty(), &self.types)"
+change = "        codec::decode(&bytes, location.ty(), &CustomTypeSet::default())"
+
+[[mutations]]
+name = "b2_package_variant_any_key"
+file = "src/reader.rs"
+pattern = "match stored_value.as_object().and_then(|o| o.keys().next()) {"
+change = "match stored_value.as_object().and_then(|o| o.keys().last()) {"
+
+[[mutations]]
+name = "b2_package_wrong_type_name"
+file = "src/reader.rs"
+pattern = """
+                "expected a contract package, found {}",
+                other.type_name()"""
+change = """
+                "expected a contract package, found {}",
+                "value""""
+skip = "unreachable: the variant check above lets only SmartContract and ContractPackage objects through, and those deserialize to the two arms before it"
+
+[[mutations]]
+name = "b2_package_hash_from_legacy_as_entity"
+file = "src/reader.rs"
+pattern = """
+        StoredValue::ContractPackage(package) => package
+            .current_contract_hash()"""
+change = """
+        StoredValue::ContractPackage(package) => package
+            .versions()
+            .iter()
+            .next()
+            .map(|(_, h)| *h)"""
+
+[[mutations]]
+name = "b2_error_missing_version_message"
+file = "src/error.rs"
+pattern = '    #[error("The schema file has no `casper_contract_schema_version`, rebuild the contract to get an up to date schema file")]'
+change = '    #[error("The schema file has no version")]'
+
+[[mutations]]
+name = "b3_decode_error_debug"
+file = "src/reader.rs"
+pattern = "                    e => e.to_string()"
+change = '                    e => format!("{e:?}")'
+
+[[mutations]]
+name = "b3_contract_name_not_a_string"
+file = "src/reader.rs"
+pattern = """
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::InvalidSchema("missing `contract_name`".into()))?"""
+change = """
+            .map(|v| v.as_str().unwrap_or("?"))
+            .ok_or_else(|| Error::InvalidSchema("missing `contract_name`".into()))?"""
+
+[[mutations]]
+name = "b3_cl_value_json_error_variant"
+file = "src/reader.rs"
+pattern = "let json = ClValueJson::deserialize(cl_value).map_err(|e| invalid(e.to_string()))?;"
+change = "let json = ClValueJson::deserialize(cl_value).map_err(|e| Error::InvalidSchema(e.to_string()))?;"
+
+[[mutations]]
+name = "b3_locate_dictionary_type_lost"
+file = "src/reader.rs"
+pattern = """
+                dictionary_name: name,
+                dictionary_item_key: key,
+                ty: query.ty"""
+change = """
+                dictionary_name: name,
+                dictionary_item_key: key,
+                ty: Type(odra_schema::casper_contract_schema::NamedCLType::Unit)"""
+
+[[mutations]]
+name = "b3_resolve_reason_debug"
+file = "src/reader.rs"
+pattern = """
+                path: path.to_string(),
+                reason: e.to_string()"""
+change = """
+                path: path.to_string(),
+                reason: format!("{e:?}")"""
+
+[[mutations]]
+name = "b4_version_float_accepted"
+file = "src/reader.rs"
+pattern = "            .map(|v| v.as_u64())"
+change = "            .map(|v| v.as_f64().map(|f| f as u64))"
+
+[[mutations]]
+name = "b4_decode_raw_upper"
+file = "src/reader.rs"
+pattern = "        stored_bytes(cl_value, location).map(hex::encode)"
+change = "        stored_bytes(cl_value, location).map(hex::encode_upper)"
+
+[[mutations]]
+name = "b4_decode_error_raw_upper"
+file = "src/reader.rs"
+pattern = "                raw: hex::encode(&bytes)"
+change = "                raw: hex::encode_upper(&bytes)"
+
+[[mutations]]
+name = "b4_types_from_storage"
+file = "src/reader.rs"
+pattern = '            .get("types")'
+change = '            .get("storage")'
+
+[[mutations]]
+name = "b4_named_key_name_from_type"
+file = "src/reader.rs"
+pattern = "StorageLocation::NamedKey { name } => Location::NamedKey { name, ty: query.ty },"
+change = "StorageLocation::NamedKey { name } => Location::NamedKey { name: name.to_lowercase(), ty: query.ty },"
+
+[[mutations]]
+name = "b5_serde_variant_camel"
+file = "src/reader.rs"
+pattern = """
+    rename_all = "snake_case",
+"""
+change = """
+    rename_all = "camelCase",
+"""
+
+[[mutations]]
+name = "b5_serde_tag_renamed"
+file = "src/reader.rs"
+pattern = """
+    tag = "kind",
+"""
+change = """
+    tag = "variant",
+"""
+
+[[mutations]]
+name = "b5_unknown_type_wording"
+file = "src/reader.rs"
+pattern = 'format!("type `{name}` is not defined in the schema file")'
+change = 'format!("unknown type `{name}`")'
+
+[[mutations]]
+name = "b5_cl_type_ignored"
+file = "src/reader.rs"
+pattern = "    let cl_value = CLValue::from_components(json.cl_type, bytes);"
+change = "    let cl_value = CLValue::from_components(CLType::Any, bytes);"
+
+[[mutations]]
+name = "b5_unsupported_version_off_by_one"
+file = "src/reader.rs"
+pattern = "Some(Some(version)) => return Err(Error::UnsupportedVersion(version)),"
+change = "Some(Some(version)) => return Err(Error::UnsupportedVersion(version + 1)),"
+
+[[mutations]]
+name = "b5_smart_contract_entity_hash_zero"
+file = "src/reader.rs"
+pattern = """
+            .current_entity_hash()
+            .map(|hash| hash.value())"""
+change = """
+            .current_entity_hash()
+            .map(|_| [0u8; 32])"""
+
+[[mutations]]
+name = "b6_hex_0x_accepted"
+file = "src/reader.rs"
+pattern = "let bytes = hex::decode(&json.bytes).map_err(|e| invalid(e.to_string()))?;"
+change = 'let bytes = hex::decode(json.bytes.trim_start_matches("0x")).map_err(|e| invalid(e.to_string()))?;'
+
+[[mutations]]
+name = "b6_unwrap_type_string"
+file = "src/reader.rs"
+pattern = "if cl_value.cl_type() == &<Vec<u8> as CLTyped>::cl_type() => {"
+change = "if cl_value.cl_type() == &<String as CLTyped>::cl_type() => {"
+
+[[mutations]]
+name = "b6_state_item_key_is_dictionary"
+file = "src/reader.rs"
+pattern = """
+                dictionary_name: STATE_KEY.to_string(),
+                dictionary_item_key: key,"""
+change = """
+                dictionary_name: key.clone(),
+                dictionary_item_key: key,"""
+
+[[mutations]]
+name = "b6_contract_getter_layout_name"
+file = "src/reader.rs"
+pattern = """
+    pub fn contract(&self) -> &str {
+        &self.contract"""
+change = """
+    pub fn contract(&self) -> &str {
+        STATE_KEY"""

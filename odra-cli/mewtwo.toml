@@ -1,0 +1,2332 @@
+[mewtwo]
+build-command = "cargo build -p odra-cli --lib"
+test-all-command = "cargo test -p odra-cli --lib --test offline_commands"
+test-one-command = "cargo test -p odra-cli --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "parser_cl_other_error_generic"
+file = "src/parser.rs"
+pattern = "Error::raw(ErrorKind::InvalidValue, msg).with_cmd(cmd)"
+change = "make_parse_error(cmd, arg, value, &self.ty)"
+
+[[mutations]]
+name = "parser_cl_type_any"
+file = "src/parser.rs"
+pattern = "let cl_type = odra_schema::codec::named_cl_type_to_cl_type(&self.ty);"
+change = "let cl_type = CLType::Any;"
+
+[[mutations]]
+name = "parser_gas_min_inclusive"
+file = "src/parser.rs"
+pattern = "if parsed_value < U512::from(2_500_000_000u64) {"
+change = "if parsed_value <= U512::from(2_500_000_000u64) {"
+
+[[mutations]]
+name = "parser_gas_min_lowered"
+file = "src/parser.rs"
+pattern = "if parsed_value < U512::from(2_500_000_000u64) {"
+change = "if parsed_value < U512::from(2_000_000_000u64) {"
+
+[[mutations]]
+name = "parser_gas_error_kind"
+file = "src/parser.rs"
+pattern = """
+            Err(Error::raw(
+                ErrorKind::ValueValidation,"""
+change = """
+            Err(Error::raw(
+                ErrorKind::InvalidValue,"""
+
+[[mutations]]
+name = "parser_cspr_motes_shortcut_dropped"
+file = "src/parser.rs"
+pattern = """
+    if let Ok(motes) = value.parse::<u64>() {
+        return Ok(U512::from(motes));
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "parser_cspr_no_trim"
+file = "src/parser.rs"
+pattern = "let value = value.trim().to_lowercase();"
+change = "let value = value.to_lowercase();"
+
+[[mutations]]
+name = "parser_cspr_no_lowercase"
+file = "src/parser.rs"
+pattern = "let value = value.trim().to_lowercase();"
+change = "let value = value.trim().to_string();"
+
+[[mutations]]
+name = "parser_cspr_suffix_inner_trim"
+file = "src/parser.rs"
+pattern = 'let value = value.strip_suffix("cspr").unwrap_or(&value).trim();'
+change = 'let value = value.strip_suffix("cspr").unwrap_or(&value);'
+
+[[mutations]]
+name = "parser_cspr_parts_limit"
+file = "src/parser.rs"
+pattern = "if parts.len() > 2 {"
+change = "if parts.len() > 3 {"
+
+[[mutations]]
+name = "parser_cspr_integer_scale"
+file = "src/parser.rs"
+pattern = ".map(|v| v * 1_000_000_000)"
+change = ".map(|v| v * 100_000_000)"
+
+[[mutations]]
+name = "parser_cspr_frac_len_inclusive"
+file = "src/parser.rs"
+pattern = "if fractional_part_str.len() > 9 {"
+change = "if fractional_part_str.len() >= 9 {"
+
+[[mutations]]
+name = "parser_cspr_frac_scale"
+file = "src/parser.rs"
+pattern = "U512::from(10).pow(U512::from(9 - fractional_part_str.len()))"
+change = "U512::from(10).pow(U512::from(fractional_part_str.len()))"
+
+[[mutations]]
+name = "parser_cspr_frac_dropped"
+file = "src/parser.rs"
+pattern = "Ok(integer_part + fractional_part)"
+change = "Ok(integer_part)"
+
+[[mutations]]
+name = "parser_enum_discriminant_zero"
+file = "src/parser.rs"
+pattern = ".map(|(_, d)| *d)"
+change = ".map(|(_, _d)| 0u16)"
+
+[[mutations]]
+name = "parser_enum_cltype"
+file = "src/parser.rs"
+pattern = """
+            CLType::U8,
+            vec![discriminant as u8]"""
+change = """
+            CLType::U32,
+            vec![discriminant as u8]"""
+
+[[mutations]]
+name = "parser_enum_err_no_variants"
+file = "src/parser.rs"
+pattern = "types::format_variant_list(&self.variants)"
+change = "String::new()"
+
+[[mutations]]
+name = "parser_enum_err_kind"
+file = "src/parser.rs"
+pattern = """
+                Error::raw(
+                    ErrorKind::InvalidValue,
+                    format!(
+                        "Unknown variant"""
+change = """
+                Error::raw(
+                    ErrorKind::ValueValidation,
+                    format!(
+                        "Unknown variant"""
+
+[[mutations]]
+name = "parser_arg_long_fallback"
+file = "src/parser.rs"
+pattern = 'unwrap_or("unknown")'
+change = 'unwrap_or("")'
+
+[[mutations]]
+name = "parser_parse_error_no_hint"
+file = "src/parser.rs"
+pattern = """
+        odra_schema::codec::format_type_hint(ty),
+"""
+change = """
+        "",
+"""
+
+[[mutations]]
+name = "parser_parse_error_no_value"
+file = "src/parser.rs"
+pattern = """
+        get_arg_long(arg),
+        value,
+        odra_schema"""
+change = """
+        get_arg_long(arg),
+        "",
+        odra_schema"""
+
+[[mutations]]
+name = "motes_fraction_unpadded"
+file = "src/parser.rs"
+pattern = 'format!("{fractional_part:09}")'
+change = 'format!("{fractional_part}")'
+
+[[mutations]]
+name = "motes_zero_fraction_check"
+file = "src/parser.rs"
+pattern = "if fractional_part == 0 {"
+change = "if false {"
+
+[[mutations]]
+name = "args_required_ignored"
+file = "src/cmd/args.rs"
+pattern = ".required(required)"
+change = ".required(false)"
+
+[[mutations]]
+name = "args_enum_parser_dropped"
+file = "src/cmd/args.rs"
+pattern = "base.value_parser(EnumCLParser::new(variants))"
+change = "base.value_parser(CLTypedParser::new(NamedCLType::U8))"
+
+[[mutations]]
+name = "args_enum_hint_dropped"
+file = "src/cmd/args.rs"
+pattern = """
+        let value_hint = if let Some(ref variants) = enum_variants {
+            types::format_variant_list(variants)"""
+change = """
+        let value_hint = if let Some(ref _variants) = enum_variants {
+            odra_schema::codec::format_type_hint(&ty)"""
+
+[[mutations]]
+name = "args_help_dropped"
+file = "src/cmd/args.rs"
+pattern = """
+            .required(required)
+            .help(description);"""
+change = """
+            .required(required)
+            .help("");"""
+
+[[mutations]]
+name = "args_list_not_append"
+file = "src/cmd/args.rs"
+pattern = "true => base.action(ArgAction::Append)"
+change = "true => base.action(ArgAction::Set)"
+
+[[mutations]]
+name = "args_split_name_separator"
+file = "src/cmd/args.rs"
+pattern = ".split('.')"
+change = ".split(',')"
+
+[[mutations]]
+name = "args_gas_name"
+file = "src/cmd/args.rs"
+pattern = "Arg::Gas => ARG_GAS,"
+change = "Arg::Gas => ARG_ATTACHED_VALUE,"
+
+[[mutations]]
+name = "args_gas_not_required"
+file = "src/cmd/args.rs"
+pattern = """
+        .long(ARG_GAS)
+        .required(true)"""
+change = """
+        .long(ARG_GAS)
+        .required(false)"""
+
+[[mutations]]
+name = "args_state_root_not_global"
+file = "src/cmd/args.rs"
+pattern = """
+        .global(true)
+        .value_name("HEX")"""
+change = """
+        .global(false)
+        .value_name("HEX")"""
+
+[[mutations]]
+name = "args_contracts_short"
+file = "src/cmd/args.rs"
+pattern = ".short('c')"
+change = ".short('C')"
+
+[[mutations]]
+name = "args_number_default"
+file = "src/cmd/args.rs"
+pattern = '.default_value("10")'
+change = '.default_value("5")'
+
+[[mutations]]
+name = "args_number_lower_bound"
+file = "src/cmd/args.rs"
+pattern = "range(1..50)"
+change = "range(0..50)"
+
+[[mutations]]
+name = "args_print_events_short"
+file = "src/cmd/args.rs"
+pattern = ".short('p')"
+change = ".short('P')"
+
+[[mutations]]
+name = "args_print_events_flag"
+file = "src/cmd/args.rs"
+pattern = """
+        .help("Print events emitted by the contract")
+        .action(ArgAction::SetTrue)"""
+change = """
+        .help("Print events emitted by the contract")
+        .action(ArgAction::SetFalse)"""
+
+[[mutations]]
+name = "args_deploy_mode_default"
+file = "src/cmd/args.rs"
+pattern = '.default_value("default")'
+change = '.default_value("override")'
+
+[[mutations]]
+name = "args_deploy_mode_long"
+file = "src/cmd/args.rs"
+pattern = ".long(ARG_DEPLOY_MODE_LONG)"
+change = ".long(ARG_DEPLOY_MODE)"
+
+[[mutations]]
+name = "args_json_not_global"
+file = "src/cmd/args.rs"
+pattern = """
+        .global(true)
+        .action(ArgAction::SetTrue)"""
+change = """
+        .global(false)
+        .action(ArgAction::SetTrue)"""
+
+[[mutations]]
+name = "output_json_default_true"
+file = "src/output.rs"
+pattern = ".unwrap_or(false);"
+change = ".unwrap_or(true);"
+
+[[mutations]]
+name = "output_json_compact"
+file = "src/output.rs"
+pattern = "serde_json::to_string_pretty(value)?"
+change = "serde_json::to_string(value)?"
+
+[[mutations]]
+name = "output_json_prints_human"
+file = "src/cmd/mod.rs"
+pattern = "OutputFormat::Json => print_json(self),"
+change = "OutputFormat::Json => { self.pretty_print(); Ok(()) }"
+
+[[mutations]]
+name = "output_human_prints_json"
+file = "src/cmd/mod.rs"
+pattern = """
+            OutputFormat::Human => {
+                self.pretty_print();"""
+change = """
+            OutputFormat::Human => {
+                print_json(self)?;"""
+
+[[mutations]]
+name = "output_run_does_not_print"
+file = "src/cmd/mod.rs"
+pattern = """
+        result.print(OutputFormat::from_args(args))?;
+"""
+change = ""
+
+[[mutations]]
+name = "custom_types_schema_types_dropped"
+file = "src/custom_types.rs"
+pattern = """
+        self.set.extend(T::schema_types().into_iter().flatten());
+"""
+change = ""
+
+[[mutations]]
+name = "custom_types_event_types_dropped"
+file = "src/custom_types.rs"
+pattern = """
+        self.set
+            .extend(<T as SchemaEvents>::custom_types().into_iter().flatten());
+"""
+change = ""
+skip = "equivalent for every macro-generated module: odra-macros ast/schema/custom_types.rs chains SchemaEvents::custom_types() into schema_types(), so the second extend adds nothing. It differs only for a hand-written SchemaCustomTypes impl that leaves the event types out"
+
+[[mutations]]
+name = "types_variant_list_separator"
+file = "src/types/mod.rs"
+pattern = '.join("|")'
+change = '.join(",")'
+
+[[mutations]]
+name = "container_source_memory_name"
+file = "src/container.rs"
+pattern = 'Self::Memory => f.write_str("Memory")'
+change = 'Self::Memory => f.write_str("memory")'
+
+[[mutations]]
+name = "container_source_file_path"
+file = "src/container.rs"
+pattern = "Self::File { path } => f.write_str(&path.to_string_lossy())"
+change = "Self::File { path } => f.write_str(&path.file_name().unwrap_or_default().to_string_lossy())"
+
+[[mutations]]
+name = "container_file_empty_path_used"
+file = "src/container.rs"
+pattern = "Some(path_str) if !path_str.to_str().unwrap_or_default().is_empty() => {"
+change = "Some(path_str) => {"
+
+[[mutations]]
+name = "container_file_default_not_pushed"
+file = "src/container.rs"
+pattern = """
+                path.push(&default_file);
+"""
+change = """
+                let _ = default_file;
+"""
+
+[[mutations]]
+name = "container_file_exists_check_flipped"
+file = "src/container.rs"
+pattern = """
+        if !path.exists() {
+"""
+change = """
+        if path.exists() {
+"""
+
+[[mutations]]
+name = "container_file_parent_not_created"
+file = "src/container.rs"
+pattern = """
+            std::fs::create_dir_all(parent_path)?;
+"""
+change = """
+            let _ = parent_path;
+"""
+
+[[mutations]]
+name = "container_file_write_skipped"
+file = "src/container.rs"
+pattern = """
+        file.write_all(content.as_bytes())
+            .map_err(ContractError::Io)?;
+"""
+change = """
+        let _ = (&mut file, content);
+"""
+
+[[mutations]]
+name = "container_backup_overwrites"
+file = "src/container.rs"
+pattern = """
+        while new_path.exists() {
+"""
+change = """
+        if new_path.exists() {
+"""
+
+[[mutations]]
+name = "container_backup_extension"
+file = "src/container.rs"
+pattern = 'let mut new_path = self.file_path.with_extension("old");'
+change = 'let mut new_path = self.file_path.with_extension("bak");'
+
+[[mutations]]
+name = "container_backup_not_copied"
+file = "src/container.rs"
+pattern = """
+        std::fs::copy(&self.file_path, new_path).map_err(ContractError::Io)?;
+"""
+change = """
+        let _ = new_path;
+"""
+
+[[mutations]]
+name = "container_instance_ignores_data"
+file = "src/container.rs"
+pattern = """
+            Ok(data) => Self {
+                data: std::cell::RefCell::new(data),"""
+change = """
+            Ok(_data) => Self {
+                data: std::cell::RefCell::new(Default::default()),"""
+
+[[mutations]]
+name = "container_override_not_cleared"
+file = "src/container.rs"
+pattern = """
+            DEPLOY_MODE_OVERRIDE => {
+                self.data.borrow_mut().contracts.clear();"""
+change = "            DEPLOY_MODE_OVERRIDE => {"
+
+[[mutations]]
+name = "container_override_not_written"
+file = "src/container.rs"
+pattern = """
+                storage.write(&data)?;
+                log("Contracts configuration has been overridden");"""
+change = """
+                let _ = (&mut storage, &data);
+                log("Contracts configuration has been overridden");"""
+
+[[mutations]]
+name = "container_archive_no_backup"
+file = "src/container.rs"
+pattern = """
+                self.storage.borrow().backup()?;
+"""
+change = ""
+
+[[mutations]]
+name = "container_archive_not_cleared"
+file = "src/container.rs"
+pattern = """
+                self.storage.borrow().backup()?;
+                self.data.borrow_mut().contracts.clear();"""
+change = "                self.storage.borrow().backup()?;"
+
+[[mutations]]
+name = "container_archive_not_written"
+file = "src/container.rs"
+pattern = """
+                storage.write(&data)?;
+                log("Starting fresh"""
+change = """
+                let _ = (&mut storage, &data);
+                log("Starting fresh"""
+
+[[mutations]]
+name = "container_default_mode_clears"
+file = "src/container.rs"
+pattern = "_ => {} // default mode does nothing"
+change = "_ => self.data.borrow_mut().contracts.clear()"
+
+[[mutations]]
+name = "container_add_not_written"
+file = "src/container.rs"
+pattern = """
+        storage.write(&data)
+    }
+"""
+change = """
+        drop((data, storage));
+        Ok(())
+    }
+"""
+
+[[mutations]]
+name = "container_last_updated_empty"
+file = "src/container.rs"
+pattern = "self.data.borrow().last_updated.clone()"
+change = "String::new()"
+
+[[mutations]]
+name = "container_ref_named_ignores_name"
+file = "src/container.rs"
+pattern = "let name = package_name.unwrap_or(T::HostRef::ident());"
+change = "let name = T::HostRef::ident();"
+
+[[mutations]]
+name = "container_ref_named_by_type_name"
+file = "src/container.rs"
+pattern = ".find(|c| c.key_name() == name)"
+change = ".find(|c| c.name() == name)"
+
+[[mutations]]
+name = "container_address_by_type_name"
+file = "src/container.rs"
+pattern = ".find(|c| c.key_name() == package_name)"
+change = ".find(|c| c.name() == package_name)"
+
+[[mutations]]
+name = "container_deployed_name_is_package"
+file = "src/container.rs"
+pattern = """
+            name: T::ident(),
+            package_name: contract_name,"""
+change = """
+            name: contract_name.clone(),
+            package_name: contract_name,"""
+
+[[mutations]]
+name = "container_key_name_flipped"
+file = "src/container.rs"
+pattern = "if self.package_name.is_empty() {"
+change = "if !self.package_name.is_empty() {"
+
+[[mutations]]
+name = "container_package_name_no_serde_default"
+file = "src/container.rs"
+pattern = """
+    #[serde(default)]
+    package_name: String,"""
+change = "    package_name: String,"
+
+[[mutations]]
+name = "container_timestamp_format"
+file = "src/container.rs"
+pattern = '.strftime("%Y-%m-%dT%H:%M:%SZ")'
+change = '.strftime("%Y-%m-%d %H:%M:%S")'
+
+[[mutations]]
+name = "container_duplicate_by_type"
+file = "src/container.rs"
+pattern = ".any(|c| c.package_name == contract.package_name)"
+change = ".any(|c| c.name == contract.name)"
+
+[[mutations]]
+name = "container_duplicate_unchecked"
+file = "src/container.rs"
+pattern = """
+        if self
+            .contracts"""
+change = """
+        if false && self
+            .contracts"""
+
+[[mutations]]
+name = "container_add_keeps_timestamp"
+file = "src/container.rs"
+pattern = """
+        self.last_updated = now_rfc3339();
+"""
+change = ""
+
+[[mutations]]
+name = "utils_chain_file_name"
+file = "src/utils.rs"
+pattern = 'format!("resources/{}-contracts.toml", network_name)'
+change = 'format!("resources/{}.toml", network_name)'
+
+[[mutations]]
+name = "utils_default_file_name"
+file = "src/utils.rs"
+pattern = 'const DEFAULT_CONTRACTS_FILE: &str = "resources/contracts.toml";'
+change = 'const DEFAULT_CONTRACTS_FILE: &str = "contracts.toml";'
+
+[[mutations]]
+name = "utils_load_or_deploy_always_deploys"
+file = "src/utils.rs"
+pattern = "        if let Ok(contract) = container.contract_ref::<Self::Contract>(env) {"
+change = "        if let Some(contract) = container.contract_ref::<Self::Contract>(env).ok().filter(|_| false) {"
+
+[[mutations]]
+name = "utils_load_or_deploy_not_recorded"
+file = "src/utils.rs"
+pattern = """
+            container.add_contract(&contract)?;
+"""
+change = ""
+
+[[mutations]]
+name = "utils_load_or_deploy_cfg_unnamed_lookup"
+file = "src/utils.rs"
+pattern = "container.contract_ref_named::<Self::Contract>(env, package_name.clone())"
+change = "container.contract_ref_named::<Self::Contract>(env, None)"
+
+[[mutations]]
+name = "utils_load_or_deploy_cfg_unnamed_record"
+file = "src/utils.rs"
+pattern = "container.add_contract_named(&contract, package_name)?;"
+change = "container.add_contract_named(&contract, None)?;"
+
+[[mutations]]
+name = "utils_load_from_file_named_unnamed"
+file = "src/utils.rs"
+pattern = "Ok(container.contract_ref_named::<Self::Contract>(env, package_name)?)"
+change = "Ok(container.contract_ref_named::<Self::Contract>(env, None)?)"
+
+[[mutations]]
+name = "utils_container_from_file_hides_errors"
+file = "src/utils.rs"
+pattern = """
+    let data = storage.read()?;
+"""
+change = """
+    let data = storage.read().unwrap_or_default();
+"""
+
+[[mutations]]
+name = "ep_attached_value_ignored"
+file = "src/entry_point.rs"
+pattern = "let amount = read_arg::<U512>(args, Arg::AttachedValue).unwrap_or_default();"
+change = "let amount = U512::zero();"
+
+[[mutations]]
+name = "ep_factory_cfg_skipped"
+file = "src/entry_point.rs"
+pattern = """
+    if is_factory {
+"""
+change = """
+    if false {
+"""
+
+[[mutations]]
+name = "ep_use_proxy_ignores_return"
+file = "src/entry_point.rs"
+pattern = "let use_proxy = ty.0 != NamedCLType::Unit || !call_def.amount().is_zero();"
+change = "let use_proxy = !call_def.amount().is_zero();"
+
+[[mutations]]
+name = "ep_use_proxy_ignores_amount"
+file = "src/entry_point.rs"
+pattern = "let use_proxy = ty.0 != NamedCLType::Unit || !call_def.amount().is_zero();"
+change = "let use_proxy = ty.0 != NamedCLType::Unit;"
+
+[[mutations]]
+name = "ep_gas_not_set"
+file = "src/entry_point.rs"
+pattern = """
+        env.set_gas(gas);
+"""
+change = """
+        let _: u64 = gas;
+"""
+
+[[mutations]]
+name = "ep_gas_not_required"
+file = "src/entry_point.rs"
+pattern = """
+    if is_mut {
+"""
+change = """
+    if false {
+"""
+
+[[mutations]]
+name = "ep_print_events_flag_ignored"
+file = "src/entry_point.rs"
+pattern = "let print_events = is_mut && args.get_flag(ARG_PRINT_EVENTS);"
+change = "let print_events = is_mut;"
+
+[[mutations]]
+name = "ep_captures_events_off"
+file = "src/entry_point.rs"
+pattern = "env.set_captures_events(print_events);"
+change = "env.set_captures_events(false);"
+
+[[mutations]]
+name = "ep_error_message_dropped"
+file = "src/entry_point.rs"
+pattern = '                _ => format!("{:?}", e)'
+change = "                _ => String::new()"
+
+[[mutations]]
+name = "ep_error_method_name"
+file = "src/entry_point.rs"
+pattern = "            method: method.to_string(),"
+change = "            method: contract_name.to_string(),"
+
+[[mutations]]
+name = "ep_events_not_collected"
+file = "src/entry_point.rs"
+pattern = "    let events = if print_events {"
+change = "    let events = if false {"
+
+[[mutations]]
+name = "ep_result_dropped"
+file = "src/entry_point.rs"
+pattern = "        result: result.0,"
+change = "        result: String::new(),"
+
+[[mutations]]
+name = "ep_events_empty_groups_kept"
+file = "src/entry_point.rs"
+pattern = """
+        if events.is_empty() {
+            continue;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "ep_events_group_by_type_name"
+file = "src/entry_point.rs"
+pattern = "            contract: deployed_contract.key_name(),"
+change = "            contract: deployed_contract.name(),"
+
+[[mutations]]
+name = "ep_events_of_called_contract_only"
+file = "src/entry_point.rs"
+pattern = "call_result.contract_events(&deployed_contract.address())"
+change = "call_result.contract_events(&contract_address)"
+
+[[mutations]]
+name = "rtargs_purse_not_skipped"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        if arg.name == "__cargo_purse" {
+            continue;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_list_lengths_unchecked"
+file = "src/entry_point/runtime_args.rs"
+pattern = ".all(|len| len == size);"
+change = ".all(|_len| true);"
+
+[[mutations]]
+name = "rtargs_list_length_prefix_dropped"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        buffer.extend(odra_schema::codec::to_bytes_or_err(size as u32)?);
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_list_column_major"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        for i in 0..size {
+            for values in &self.values {
+                buffer.extend_from_slice(values[i].inner_bytes());
+            }
+        }"""
+change = """
+        for values in &self.values {
+            for value in values.iter() {
+                buffer.extend_from_slice(value.inner_bytes());
+            }
+        }"""
+
+[[mutations]]
+name = "rtargs_group_not_cleared"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        self.values.clear();
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_group_parent_top_level"
+file = "src/entry_point/runtime_args.rs"
+pattern = "let parent = parts[parts.len() - 2].clone();"
+change = "let parent = parts[0].clone();"
+
+[[mutations]]
+name = "rtargs_missing_optional_empty"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+            vec![0u8]
+"""
+change = """
+            vec![]
+"""
+
+[[mutations]]
+name = "rtargs_bytes_as_list"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        NamedCLType::List(box NamedCLType::U8) => input[0].to_owned(),
+"""
+change = ""
+
+[[mutations]]
+name = "rtargs_list_length_off"
+file = "src/entry_point/runtime_args.rs"
+pattern = "to_bytes_or_err(input.len() as u32)?"
+change = "to_bytes_or_err(input.len() as u32 + 1)?"
+
+[[mutations]]
+name = "rtargs_list_cltype_any"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+            let cl_type = CLType::List(Box::new(odra_schema::codec::named_cl_type_to_cl_type(
+                inner
+            )));"""
+change = "            let cl_type = CLType::Any;"
+
+[[mutations]]
+name = "cmdargs_purse_listed"
+file = "src/entry_point/cmd_args.rs"
+pattern = '.filter(|arg| arg.name != "__cargo_purse")'
+change = ".filter(|_arg| true)"
+
+[[mutations]]
+name = "flatten_field_separator"
+file = "src/entry_point/utils.rs"
+pattern = 'name: format!("{}.{}", arg.name, field.name),'
+change = 'name: format!("{}_{}", arg.name, field.name),'
+
+[[mutations]]
+name = "flatten_enum_not_required"
+file = "src/entry_point/utils.rs"
+pattern = """
+                    .with_enum_variants(variant_info);
+                    if !arg.optional {
+                        ca = ca.required();
+                    }"""
+change = "                    .with_enum_variants(variant_info);"
+
+[[mutations]]
+name = "flatten_enum_not_list"
+file = "src/entry_point/utils.rs"
+pattern = """
+                    if is_list_element {
+                        ca = ca.list();
+                    }
+                    Ok(vec![ca])
+                }
+            }"""
+change = """
+                    Ok(vec![ca])
+                }
+            }"""
+
+[[mutations]]
+name = "flatten_enum_discriminant_zero"
+file = "src/entry_point/utils.rs"
+pattern = ".map(|v| (v.name.clone(), v.discriminant))"
+change = ".map(|v| (v.name.clone(), 0))"
+
+[[mutations]]
+name = "flatten_bytes_not_list"
+file = "src/entry_point/utils.rs"
+pattern = """
+                NamedCLType::List(Box::new(NamedCLType::U8))
+            )
+            .list();"""
+change = """
+                NamedCLType::List(Box::new(NamedCLType::U8))
+            );"""
+
+[[mutations]]
+name = "flatten_list_inner_not_list"
+file = "src/entry_point/utils.rs"
+pattern = "flatten_schema_arg(&arg, types, true)"
+change = "flatten_schema_arg(&arg, types, is_list_element)"
+
+[[mutations]]
+name = "factory_is_factory_all"
+file = "src/entry_point/factory.rs"
+pattern = "        .any(|entry_point| entry_point.name == BATCH_UPGRADE_CHILD_CONTRACT)"
+change = "        .all(|entry_point| entry_point.name == BATCH_UPGRADE_CHILD_CONTRACT)"
+
+[[mutations]]
+name = "factory_new_contract_missing_name"
+file = "src/entry_point/factory.rs"
+pattern = """
+                .transpose()?
+                .unwrap_or_default();"""
+change = """
+                .transpose()?
+                .unwrap_or_else(|| "child".to_string());"""
+
+[[mutations]]
+name = "utils_deploy_gas_not_set"
+file = "src/utils.rs"
+pattern = """
+            env.set_gas(gas);
+            let contract = Self::Contract::try_deploy(env, args)?;"""
+change = "            let contract = Self::Contract::try_deploy(env, args)?;"
+
+[[mutations]]
+name = "utils_deploy_gas_not_reset"
+file = "src/utils.rs"
+pattern = """
+            let contract = Self::Contract::try_deploy(env, args)?;
+            // Set back to 0 to avoid unintedend sending huge amount of gas in consequtive calls
+            env.set_gas(0);"""
+change = "            let contract = Self::Contract::try_deploy(env, args)?;"
+
+[[mutations]]
+name = "utils_deploy_cfg_gas_not_set"
+file = "src/utils.rs"
+pattern = """
+            env.set_gas(gas);
+            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"""
+change = "            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"
+
+[[mutations]]
+name = "utils_deploy_cfg_gas_not_reset"
+file = "src/utils.rs"
+pattern = """
+            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;
+            // Set back to 0 to avoid unintedend sending huge amount of gas in consequtive calls
+            env.set_gas(0);"""
+change = "            let contract = Self::Contract::try_deploy_with_cfg(env, args, cfg)?;"
+
+[[mutations]]
+name = "scen_output_flipped"
+file = "src/cmd/scenario.rs"
+pattern = """
+        if self.success {
+"""
+change = """
+        if !self.success {
+"""
+
+[[mutations]]
+name = "scen_dispatch_first"
+file = "src/cmd/scenario.rs"
+pattern = ".find(|cmd| cmd.name == scenario_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "scen_captures_always"
+file = "src/cmd/scenario.rs"
+pattern = "env.set_captures_events(self.scenario.captures_events());"
+change = "env.set_captures_events(true);"
+
+[[mutations]]
+name = "scen_run_error_ignored"
+file = "src/cmd/scenario.rs"
+pattern = """
+        self.scenario.run(env, container, args)?;
+"""
+change = """
+        let _ = self.scenario.run(env, container, args);
+"""
+
+[[mutations]]
+name = "scen_about_is_name"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .about(&value.description)
+"""
+change = """
+            .about(&value.name)
+"""
+
+[[mutations]]
+name = "scen_subcommand_optional"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .subcommand_required(true)
+            .arg_required_else_help(true)
+            .subcommands(&value.scenarios)"""
+change = "            .subcommands(&value.scenarios)"
+
+[[mutations]]
+name = "scen_odra_error_message_dropped"
+file = "src/cmd/scenario.rs"
+pattern = """
+        ScenarioError::OdraError {
+            message: format!("{:?}", err)
+        }"""
+change = """
+        ScenarioError::OdraError {
+            message: String::new()
+        }"""
+
+[[mutations]]
+name = "scen_single_missing_name"
+file = "src/cmd/scenario.rs"
+pattern = ".ok_or(ArgError::MissingArg(name.to_string()))?;"
+change = ".ok_or(ArgError::MissingArg(String::new()))?;"
+
+[[mutations]]
+name = "scen_single_unexpected_is_missing"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .try_get_one::<CLValue>(name)
+            .map_err(|_| ScenarioError::ArgError(ArgError::UnexpectedArg(name.to_string())))?"""
+change = """
+            .try_get_one::<CLValue>(name)
+            .unwrap_or(None)"""
+
+[[mutations]]
+name = "scen_single_deserialization_name"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .into_t::<T>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(name.to_string())))"""
+change = """
+            .into_t::<T>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(String::new())))"""
+
+[[mutations]]
+name = "scen_many_unexpected_is_empty"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .try_get_many::<CLValue>(name)
+            .map_err(|_| ScenarioError::ArgError(ArgError::UnexpectedArg(name.to_string())))?"""
+change = """
+            .try_get_many::<CLValue>(name)
+            .unwrap_or(None)"""
+
+[[mutations]]
+name = "scen_many_deserialization_name"
+file = "src/cmd/scenario.rs"
+pattern = """
+            .collect::<Result<Vec<T>, _>>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(name.to_string())))"""
+change = """
+            .collect::<Result<Vec<T>, _>>()
+            .map_err(|_| ScenarioError::ArgError(ArgError::Deserialization(String::new())))"""
+
+[[mutations]]
+name = "deploy_mode_not_applied"
+file = "src/cmd/deploy.rs"
+pattern = """
+        container.apply_deploy_mode(deploy_mode)?;
+"""
+change = """
+        let _ = deploy_mode;
+"""
+
+[[mutations]]
+name = "deploy_script_not_run"
+file = "src/cmd/deploy.rs"
+pattern = """
+        self.script.deploy(env, container)?;
+"""
+change = ""
+
+[[mutations]]
+name = "deploy_odra_error_message_dropped"
+file = "src/cmd/deploy.rs"
+pattern = 'message: format!("{err:?}")'
+change = "message: String::new()"
+
+[[mutations]]
+name = "contract_dispatch_first_contract"
+file = "src/cmd/contract.rs"
+pattern = ".find(|cmd| cmd.package_name == contract_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "contract_dispatch_first_entry_point"
+file = "src/cmd/contract.rs"
+pattern = ".find(|cmd| cmd.entry_point.name == entrypoint_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "contract_init_listed"
+file = "src/cmd/contract.rs"
+pattern = '"init" | "upgrade" | entry_point::factory::BATCH_UPGRADE_CHILD_CONTRACT'
+change = '"upgrade" | entry_point::factory::BATCH_UPGRADE_CHILD_CONTRACT'
+
+[[mutations]]
+name = "contract_named_ignored"
+file = "src/cmd/contract.rs"
+pattern = """
+        let contract_name = T::HostRef::ident();
+        let package_name = package_name.unwrap_or(T::HostRef::ident());"""
+change = """
+        let contract_name = T::HostRef::ident();
+        let package_name = package_name.map(|_| T::HostRef::ident()).unwrap_or(T::HostRef::ident());"""
+
+[[mutations]]
+name = "contract_report_event_index"
+file = "src/cmd/contract.rs"
+pattern = 'log(format!("Event {}: {}", i + 1, event));'
+change = 'log(format!("Event {}: {}", i, event));'
+
+[[mutations]]
+name = "contract_report_result_hidden"
+file = "src/cmd/contract.rs"
+pattern = 'Some(result) => log(format!("Call result: {result}")),'
+change = 'Some(_result) => log("Call executed successfully, but no result was returned."),'
+
+[[mutations]]
+name = "contract_report_events_hidden"
+file = "src/cmd/contract.rs"
+pattern = """
+        for group in &self.events {
+"""
+change = """
+        for group in self.events.iter().take(0) {
+"""
+
+[[mutations]]
+name = "events_dispatch_first"
+file = "src/cmd/events.rs"
+pattern = ".find(|c| c.contract_name == subcmd)"
+change = ".find(|_c| true)"
+
+[[mutations]]
+name = "events_not_capped"
+file = "src/cmd/events.rs"
+pattern = """
+            .unwrap_or(events_count)
+            .min(events_count);"""
+change = "            .unwrap_or(events_count);"
+
+[[mutations]]
+name = "events_oldest_first"
+file = "src/cmd/events.rs"
+pattern = "let idx = events_count - i - 1;"
+change = "let idx = i;"
+
+[[mutations]]
+name = "events_count_is_total"
+file = "src/cmd/events.rs"
+pattern = "            count: max_events,"
+change = "            count: events_count,"
+
+[[mutations]]
+name = "events_print_index"
+file = "src/cmd/events.rs"
+pattern = 'log(format!("Event {}: {}", i + 1, event.data));'
+change = 'log(format!("Event {}: {}", i, event.data));'
+
+[[mutations]]
+name = "events_named_ignored"
+file = "src/cmd/events.rs"
+pattern = "let contract_name = package_name.unwrap_or_else(T::HostRef::ident);"
+change = "let contract_name = T::HostRef::ident();"
+
+[[mutations]]
+name = "status_file_never_exists"
+file = "src/cmd/status.rs"
+pattern = "ContractStorageSource::File { path } => path.exists(),"
+change = "ContractStorageSource::File { path: _ } => false,"
+
+[[mutations]]
+name = "status_match_by_type_name"
+file = "src/cmd/status.rs"
+pattern = ".find(|d| d.key_name() == reg.key_name)"
+change = ".find(|d| d.name() == reg.key_name)"
+
+[[mutations]]
+name = "status_unregistered_inverted"
+file = "src/cmd/status.rs"
+pattern = ".filter(|d| !self.registered.iter().any(|r| r.key_name == d.key_name()))"
+change = ".filter(|d| self.registered.iter().any(|r| r.key_name == d.key_name()))"
+
+[[mutations]]
+name = "status_entry_count_zero"
+file = "src/cmd/status.rs"
+pattern = "            entry_count: deployed.len(),"
+change = "            entry_count: 0,"
+
+[[mutations]]
+name = "status_last_updated_dropped"
+file = "src/cmd/status.rs"
+pattern = "            last_updated: container.last_updated(),"
+change = "            last_updated: String::new(),"
+
+[[mutations]]
+name = "status_named_ident"
+file = "src/cmd/status.rs"
+pattern = """
+            ident: T::HostRef::ident(),
+            key_name
+        });"""
+change = """
+            ident: key_name.clone(),
+            key_name
+        });"""
+
+[[mutations]]
+name = "status_print_entry_noun"
+file = "src/cmd/status.rs"
+pattern = "let noun = if self.entry_count == 1 {"
+change = "let noun = if self.entry_count <= 1 {"
+
+[[mutations]]
+name = "status_print_empty_check"
+file = "src/cmd/status.rs"
+pattern = "if self.registered.is_empty() && self.unregistered.is_empty() {"
+change = "if self.registered.is_empty() || self.unregistered.is_empty() {"
+
+[[mutations]]
+name = "status_print_unregistered_hidden"
+file = "src/cmd/status.rs"
+pattern = """
+        if !self.unregistered.is_empty() {
+"""
+change = """
+        if false {
+"""
+
+[[mutations]]
+name = "status_print_file_status"
+file = "src/cmd/status.rs"
+pattern = """
+        if self.file_exists {
+"""
+change = """
+        if !self.file_exists {
+"""
+
+[[mutations]]
+name = "inspect_dispatch_first"
+file = "src/cmd/inspect.rs"
+pattern = ".find(|c| c.key_name == name)"
+change = ".find(|_c| true)"
+
+[[mutations]]
+name = "inspect_all_only_first"
+file = "src/cmd/inspect.rs"
+pattern = "contracts: self.contracts.iter().map(|c| c.report()).collect()"
+change = "contracts: self.contracts.iter().take(1).map(|c| c.report()).collect()"
+
+[[mutations]]
+name = "inspect_mutability_swapped"
+file = "src/cmd/inspect.rs"
+pattern = 'mutability: if ep.is_mutable { "mutable" } else { "view" },'
+change = 'mutability: if ep.is_mutable { "view" } else { "mutable" },'
+
+[[mutations]]
+name = "inspect_arg_type_dropped"
+file = "src/cmd/inspect.rs"
+pattern = """
+                        ty: odra_schema::codec::format_type_hint(&a.ty.0)
+"""
+change = """
+                        ty: String::new()
+"""
+
+[[mutations]]
+name = "inspect_return_type_dropped"
+file = "src/cmd/inspect.rs"
+pattern = "return_type: odra_schema::codec::format_type_hint(&ep.return_ty.0),"
+change = "return_type: String::new(),"
+
+[[mutations]]
+name = "inspect_storage_types_dropped"
+file = "src/cmd/inspect.rs"
+pattern = """
+        custom_types.extend(
+            <T as SchemaStorageLayout>::custom_types()
+                .into_iter()
+                .flatten()
+        );"""
+change = ""
+
+[[mutations]]
+name = "inspect_named_ignored"
+file = "src/cmd/inspect.rs"
+pattern = "let key_name = key_name.unwrap_or_else(|| ident.clone());"
+change = "let key_name = ident.clone();"
+
+[[mutations]]
+name = "inspect_print_empty"
+file = "src/cmd/inspect.rs"
+pattern = """
+        if self.contracts.is_empty() {
+"""
+change = """
+        if !self.contracts.is_empty() {
+"""
+
+[[mutations]]
+name = "inspect_print_args_separator"
+file = "src/cmd/inspect.rs"
+pattern = """
+                    .map(|a| format!("{}: {}", a.name, a.ty))
+                    .collect::<Vec<_>>()
+                    .join(", ");"""
+change = """
+                    .map(|a| format!("{}: {}", a.name, a.ty))
+                    .collect::<Vec<_>>()
+                    .join(",");"""
+
+[[mutations]]
+name = "inspect_print_types_hidden"
+file = "src/cmd/inspect.rs"
+pattern = """
+            if !c.types.is_empty() {
+"""
+change = """
+            if false {
+"""
+
+[[mutations]]
+name = "inspect_print_storage_hidden"
+file = "src/cmd/inspect.rs"
+pattern = """
+            if !c.storage_layout.fields().is_empty() {
+"""
+change = """
+            if false {
+"""
+
+[[mutations]]
+name = "inspect_print_description_hidden"
+file = "src/cmd/inspect.rs"
+pattern = """
+                if let Some(desc) = ep.description.as_deref().filter(|d| !d.is_empty()) {
+                    log(format!("           {desc}"));"""
+change = """
+                if let Some(desc) = ep.description.as_deref().filter(|_d| false) {
+                    log(format!("           {desc}"));"""
+
+[[mutations]]
+name = "storage_dispatch_first"
+file = "src/cmd/storage.rs"
+pattern = ".find(|c| c.key_name == name)"
+change = ".find(|_c| true)"
+
+[[mutations]]
+name = "storage_keys_dropped"
+file = "src/cmd/storage.rs"
+pattern = ".map(|k| k.cloned().collect::<Vec<_>>())"
+change = ".map(|_k| Vec::new())"
+
+[[mutations]]
+name = "storage_raw_ignored"
+file = "src/cmd/storage.rs"
+pattern = "let raw = args.get_flag(RAW_ARG);"
+change = "let raw = false;"
+
+[[mutations]]
+name = "storage_state_read_as_named_key"
+file = "src/cmd/storage.rs"
+pattern = """
+                    StorageLocation::State { key } => {
+                        env.get_storage_value(address, key.as_bytes())
+                    }"""
+change = """
+                    StorageLocation::State { key } => {
+                        env.get_named_value(address, key)
+                    }"""
+
+[[mutations]]
+name = "storage_raw_branch_off"
+file = "src/cmd/storage.rs"
+pattern = "Some(bytes) if raw => (None, Some(hex::encode(&bytes))),"
+change = "Some(bytes) if false => (None, Some(hex::encode(&bytes))),"
+
+[[mutations]]
+name = "storage_deployed_always"
+file = "src/cmd/storage.rs"
+pattern = "            deployed: address.is_some(),"
+change = "            deployed: true,"
+
+[[mutations]]
+name = "storage_named_ignored"
+file = "src/cmd/storage.rs"
+pattern = "let key_name = key_name.unwrap_or_else(|| ident.clone());"
+change = "let key_name = ident.clone();"
+
+[[mutations]]
+name = "storage_print_raw_prefix"
+file = "src/cmd/storage.rs"
+pattern = 'log(format!("Raw:      0x{raw}"))'
+change = 'log(format!("Raw:      {raw}"))'
+
+[[mutations]]
+name = "storage_print_keys_hidden"
+file = "src/cmd/storage.rs"
+pattern = """
+                if !report.keys.is_empty() {
+"""
+change = """
+                if false {
+"""
+
+[[mutations]]
+name = "storage_print_not_deployed"
+file = "src/cmd/storage.rs"
+pattern = '(false, _, _) => log("Value:    <contract not deployed>"),'
+change = '(false, _, _) => log("Value:    <not set>"),'
+
+[[mutations]]
+name = "storage_location_state"
+file = "src/cmd/storage.rs"
+pattern = 'StorageLocation::State { key } => format!("state[{key}]"),'
+change = 'StorageLocation::State { key } => format!("state {key}"),'
+
+[[mutations]]
+name = "storage_location_named_key"
+file = "src/cmd/storage.rs"
+pattern = 'StorageLocation::NamedKey { name } => format!("named key `{name}`"),'
+change = 'StorageLocation::NamedKey { name } => format!("named key {name}"),'
+
+[[mutations]]
+name = "storage_location_dictionary"
+file = "src/cmd/storage.rs"
+pattern = 'StorageLocation::Dictionary { name, key } => format!("dictionary `{name}`[{key}]")'
+change = 'StorageLocation::Dictionary { name, key } => format!("dictionary `{key}`[{name}]")'
+
+[[mutations]]
+name = "storage_fields_indent"
+file = "src/cmd/storage.rs"
+pattern = 'let indent = "  ".repeat(depth);'
+change = 'let indent = " ".repeat(depth);'
+
+[[mutations]]
+name = "storage_fields_nested_depth"
+file = "src/cmd/storage.rs"
+pattern = "            print_fields(nested, depth + 1);"
+change = "            print_fields(nested, depth);"
+
+[[mutations]]
+name = "transfer_amount_dropped"
+file = "src/cmd/transfer.rs"
+pattern = "env.transfer(to, amount)"
+change = "env.transfer(to, U512::zero())"
+
+[[mutations]]
+name = "transfer_from_is_to"
+file = "src/cmd/transfer.rs"
+pattern = "            from: env.caller(),"
+change = "            from: to,"
+
+[[mutations]]
+name = "transfer_cspr_is_motes"
+file = "src/cmd/transfer.rs"
+pattern = "amount_cspr: parser::motes_to_cspr(amount),"
+change = "amount_cspr: amount.to_string(),"
+
+[[mutations]]
+name = "transfer_print_amounts_swapped"
+file = "src/cmd/transfer.rs"
+pattern = """
+            self.amount_motes,
+            self.amount_cspr,"""
+change = """
+            self.amount_cspr,
+            self.amount_motes,"""
+
+[[mutations]]
+name = "whoami_public_key_is_address"
+file = "src/cmd/whoami.rs"
+pattern = "public_key: env.public_key(&caller).to_hex_string(),"
+change = "public_key: caller.to_string(),"
+
+[[mutations]]
+name = "whoami_cspr_is_motes"
+file = "src/cmd/whoami.rs"
+pattern = "balance_cspr: motes_to_cspr(balance_motes),"
+change = "balance_cspr: balance_motes.to_string(),"
+
+[[mutations]]
+name = "whoami_print_balance_swapped"
+file = "src/cmd/whoami.rs"
+pattern = "            self.balance_cspr, self.balance_motes"
+change = "            self.balance_motes, self.balance_cspr"
+
+[[mutations]]
+name = "config_empty_var_is_set"
+file = "src/cmd/config.rs"
+pattern = "std::env::var(var).ok().filter(|v| !v.is_empty())"
+change = "std::env::var(var).ok()"
+
+[[mutations]]
+name = "config_events_url_var"
+file = "src/cmd/config.rs"
+pattern = "            events_url: env_var(ENV_EVENTS_URL),"
+change = "            events_url: env_var(ENV_CHAIN_NAME),"
+
+[[mutations]]
+name = "config_print_caller_hidden"
+file = "src/cmd/config.rs"
+pattern = 'Some(caller) => log(format!("Caller address:  {caller}")),'
+change = 'Some(_caller) => prettycli::warn("Caller address:  <unavailable>"),'
+
+[[mutations]]
+name = "config_print_problem_hidden"
+file = "src/cmd/config.rs"
+pattern = """
+        if let Some(problem) = &self.problem {
+            prettycli::warn(problem);"""
+change = """
+        if let Some(problem) = self.problem.as_ref().filter(|_| false) {
+            prettycli::warn(problem);"""
+
+[[mutations]]
+name = "completions_shell_ignored"
+file = "src/cmd/completions.rs"
+pattern = "clap_complete::generate(shell, &mut command, bin_name, &mut std::io::stdout());"
+change = "clap_complete::generate(Shell::Zsh, &mut command, bin_name, &mut std::io::stdout());"
+
+[[mutations]]
+name = "completions_bin_full_path"
+file = "src/cmd/completions.rs"
+pattern = """
+            Path::new(&arg0)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())"""
+change = "            Some(arg0)"
+
+[[mutations]]
+name = "main_exclude_ignored"
+file = "src/cmd/main.rs"
+pattern = ".filter(|c| !exclude.contains(&c.get_name()))"
+change = ".filter(|_c| true)"
+
+[[mutations]]
+name = "main_contracts_path_dropped"
+file = "src/cmd/main.rs"
+pattern = """
+        // Check if the user provided a custom contracts path.
+        let contracts_path = read_arg(&matches, Arg::Contracts);"""
+change = """
+        // Check if the user provided a custom contracts path.
+        let contracts_path = None;"""
+
+[[mutations]]
+name = "main_about_dropped"
+file = "src/cmd/main.rs"
+pattern = """
+        if let Some(about) = self.about {
+            cmd = cmd.about(about);
+        }"""
+change = ""
+
+[[mutations]]
+name = "upgrade_dispatch_first"
+file = "src/cmd/upgrade.rs"
+pattern = ".find(|cmd| cmd.package_name == package_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "upgrade_gas_not_set"
+file = "src/cmd/upgrade.rs"
+pattern = """
+        env.set_gas(request.gas);
+"""
+change = ""
+
+[[mutations]]
+name = "upgrade_gas_not_reset"
+file = "src/cmd/upgrade.rs"
+pattern = """
+        let result = (self.upgrader)(env, request.address, request.upgrade_args, request.cfg);
+        // Set back to 0 to avoid sending a huge amount of gas in consecutive calls.
+        env.set_gas(0);"""
+change = "        let result = (self.upgrader)(env, request.address, request.upgrade_args, request.cfg);"
+
+[[mutations]]
+name = "upgrade_error_message_debug"
+file = "src/cmd/upgrade.rs"
+pattern = "                    OdraError::VmError(VmError::Other(msg)) => msg,"
+change = '                    OdraError::VmError(VmError::Other(msg)) => format!("{msg:?}"),'
+
+[[mutations]]
+name = "upgrade_error_name_dropped"
+file = "src/cmd/upgrade.rs"
+pattern = """
+                "Upgrading {} failed with: {}",
+                self.package_name,"""
+change = """
+                "Upgrading {} failed with: {}",
+                "","""
+
+[[mutations]]
+name = "upgrade_report_address_dropped"
+file = "src/cmd/upgrade.rs"
+pattern = "            package_hash: address.to_string()"
+change = "            package_hash: String::new()"
+
+[[mutations]]
+name = "upgrade_print_hash_dropped"
+file = "src/cmd/upgrade.rs"
+pattern = """
+            "Contract {} upgraded, package hash: {}",
+            self.contract, self.package_hash"""
+change = """
+            "Contract {} upgraded, package hash: {}",
+            self.contract, self.contract"""
+
+[[mutations]]
+name = "upgrade_about_default"
+file = "src/cmd/upgrade.rs"
+pattern = '.unwrap_or_else(|| format!("Upgrades the {} contract", value.package_name));'
+change = ".unwrap_or_default();"
+
+[[mutations]]
+name = "children_dispatch_first"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".find(|cmd| cmd.package_name == package_name)"
+change = ".find(|_cmd| true)"
+
+[[mutations]]
+name = "children_one_per_batch"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".chunks(batch_size.unwrap_or(children.len()))"
+change = ".chunks(1)"
+
+[[mutations]]
+name = "children_batch_size_ignored"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".chunks(batch_size.unwrap_or(children.len()))"
+change = ".chunks(children.len())"
+
+[[mutations]]
+name = "children_none_not_an_error"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+        if children.is_empty() {
+            anyhow::bail!("Factory {} has no child contracts", self.package_name);
+        }"""
+change = """
+        if children.is_empty() {
+            return Ok(UpgradeChildrenReport {
+                factory: self.package_name.clone(),
+                transactions: 0,
+                children
+            });
+        }"""
+
+[[mutations]]
+name = "children_gas_not_set"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            env.set_gas(gas);
+            let result = env.raw_call_contract(address, call_def, false);"""
+change = "            let result = env.raw_call_contract(address, call_def, false);"
+
+[[mutations]]
+name = "children_gas_not_reset"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            let result = env.raw_call_contract(address, call_def, false);
+            // Set back to 0 to avoid sending a huge amount of gas in consecutive calls.
+            env.set_gas(0);"""
+change = "            let result = env.raw_call_contract(address, call_def, false);"
+
+[[mutations]]
+name = "children_upgraded_includes_failed"
+file = "src/cmd/upgrade_children.rs"
+pattern = "let upgraded = batches[..index].concat();"
+change = "let upgraded = batches[..=index].concat();"
+
+[[mutations]]
+name = "children_not_upgraded_skips_failed"
+file = "src/cmd/upgrade_children.rs"
+pattern = "list_or_none(&batches[index..].concat())"
+change = "list_or_none(&batches[index + 1..].concat())"
+
+[[mutations]]
+name = "children_batch_log_always"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            if batches.len() > 1 {
+"""
+change = """
+            if batches.len() >= 1 {
+"""
+
+[[mutations]]
+name = "children_report_one_transaction"
+file = "src/cmd/upgrade_children.rs"
+pattern = "            transactions: batches.len(),"
+change = "            transactions: 1,"
+
+[[mutations]]
+name = "children_names_any_event"
+file = "src/cmd/upgrade_children.rs"
+pattern = 'if !(event_name.starts_with("event_") && event_name.ends_with("ContractDeployed")) {'
+change = 'if !(event_name.starts_with("event_") || event_name.ends_with("ContractDeployed")) {'
+
+[[mutations]]
+name = "children_names_trailing_bytes"
+file = "src/cmd/upgrade_children.rs"
+pattern = "if rest.is_empty() && !names.contains(&name) {"
+change = "if !names.contains(&name) {"
+
+[[mutations]]
+name = "children_list_none_empty"
+file = "src/cmd/upgrade_children.rs"
+pattern = 'true => "none".to_string(),'
+change = "true => String::new(),"
+
+[[mutations]]
+name = "children_print_one_transaction"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            1 => String::new(),
+"""
+change = """
+            0 => String::new(),
+"""
+
+[[mutations]]
+name = "cli_register_by_type_name"
+file = "src/cli.rs"
+pattern = ".get(&(deployed_contract.name(), deployed_contract.key_name()))"
+change = ".get(&(deployed_contract.name(), deployed_contract.name()))"
+
+[[mutations]]
+name = "cli_register_skipped"
+file = "src/cli.rs"
+pattern = """
+            self.host_env().register_contract(
+                deployed_contract.address(),
+                deployed_contract.key_name(),
+                caller
+            );"""
+change = "            let _ = caller;"
+
+[[mutations]]
+name = "cli_register_error_path"
+file = "src/cli.rs"
+pattern = "Some(path) => path.to_str().map(|s| s.to_string()).unwrap_or_default(),"
+change = "Some(_path) => get_default_contracts_file(),"
+
+[[mutations]]
+name = "cli_named_caller_key"
+file = "src/cli.rs"
+pattern = "            (T::HostRef::ident(), name.clone()),"
+change = "            (T::HostRef::ident(), T::HostRef::ident()),"
+
+[[mutations]]
+name = "cli_upgrade_children_always"
+file = "src/cli.rs"
+pattern = "if !self.upgrade_children_cmd.is_empty() {"
+change = "if true {"
+
+[[mutations]]
+name = "cli_config_needs_env"
+file = "src/cli.rs"
+pattern = "if matches!(cmd.as_str(), COMPLETIONS_SUBCOMMAND | CONFIG_SUBCOMMAND) {"
+change = "if matches!(cmd.as_str(), COMPLETIONS_SUBCOMMAND) {"
+
+[[mutations]]
+name = "cli_dispatch_status_is_inspect"
+file = "src/cli.rs"
+pattern = "STATUS_SUBCOMMAND => self.run_command(&self.status_cmd, args, container),"
+change = "STATUS_SUBCOMMAND => self.run_command(&self.inspect_cmd, args, container),"
+
+[[mutations]]
+name = "cli_dispatch_unknown_ok"
+file = "src/cli.rs"
+pattern = '_ => Err(anyhow::anyhow!("Unknown command: {cmd}"))'
+change = "_ => Ok(())"
+
+[[mutations]]
+name = "cli_dispatch_deploy_missing_ok"
+file = "src/cli.rs"
+pattern = """
+                .ok_or_else(|| {
+                    anyhow::anyhow!("Deploy command not found. Did you forget to add it?")
+                })?"""
+change = '                .ok_or_else(|| anyhow::anyhow!(""))?'
+
+[[mutations]]
+name = "env_write_appends_duplicate"
+file = "src/cli/env_setup.rs"
+pattern = "            Some(slot) => *slot = new_line,"
+change = "            Some(_slot) => lines.push(new_line),"
+
+[[mutations]]
+name = "env_write_indented_line_missed"
+file = "src/cli/env_setup.rs"
+pattern = ".find(|l| l.trim_start().starts_with(&prefix))"
+change = ".find(|l| l.starts_with(&prefix))"
+
+[[mutations]]
+name = "env_write_no_final_newline"
+file = "src/cli/env_setup.rs"
+pattern = '''
+    content.push('\n');
+'''
+change = ""
+
+[[mutations]]
+name = "env_write_prefix_without_equals"
+file = "src/cli/env_setup.rs"
+pattern = 'let prefix = format!("{var}=");'
+change = "let prefix = var.to_string();"
+
+[[mutations]]
+name = "env_describe_chain"
+file = "src/cli/env_setup.rs"
+pattern = 'ENV_CHAIN_NAME => ("Chain name", "e.g. casper-net-1"),'
+change = 'ENV_CHAIN_NAME => ("Configuration value", ""),'
+
+[[mutations]]
+name = "env_problem_key_message"
+file = "src/cli/env_setup.rs"
+pattern = 'format!("Could not load the livenet secret key: {e}")'
+change = 'format!("Livenet misconfigured: {e}")'
+
+[[mutations]]
+name = "env_state_root_flag_value"
+file = "src/cli/env_setup.rs"
+pattern = "            return args.next();"
+change = "            return None;"
+
+[[mutations]]
+name = "repl_short_address_boundary"
+file = "src/cli/repl.rs"
+pattern = "    if chars.len() <= 24 {"
+change = "    if chars.len() < 24 {"
+
+[[mutations]]
+name = "repl_file_name_full_path"
+file = "src/cli/repl.rs"
+pattern = """
+        ContractStorageSource::File { path } => path
+            .file_name()"""
+change = """
+        ContractStorageSource::File { path } => path
+            .parent()"""
+
+[[mutations]]
+name = "completer_no_prefix_filter"
+file = "src/cli/completer.rs"
+pattern = """
+        .filter(|c| c.starts_with(current))
+"""
+change = ""
+
+[[mutations]]
+name = "completer_flags_not_skipped"
+file = "src/cli/completer.rs"
+pattern = """
+        if token.starts_with('-') {
+            continue; // a flag, not a subcommand
+        }"""
+change = ""
+
+[[mutations]]
+name = "completer_not_sorted"
+file = "src/cli/completer.rs"
+pattern = """
+    pairs.sort_by(|a, b| a.display.cmp(&b.display));
+"""
+change = ""
+
+[[mutations]]
+name = "completer_not_deduped"
+file = "src/cli/completer.rs"
+pattern = """
+    pairs.dedup_by(|a, b| a.display == b.display);
+"""
+change = ""
+
+[[mutations]]
+name = "completer_cursor_ignored"
+file = "src/cli/completer.rs"
+pattern = "let head = &line[..pos.min(line.len())];"
+change = "let head = line;"
+
+[[mutations]]
+name = "cli_contracts_file_ignored"
+file = "src/cli.rs"
+pattern = "self.default_contract_path = Some(path.as_ref().to_path_buf());"
+change = "let _ = path;"
+
+[[mutations]]
+name = "cli_contract_types_not_registered"
+file = "src/cli.rs"
+pattern = """
+        self.custom_types.register::<T>();
+        self.contracts_cmd.add_contract::<T>();"""
+change = "        self.contracts_cmd.add_contract::<T>();"
+
+[[mutations]]
+name = "cli_contract_no_contract_cmd"
+file = "src/cli.rs"
+pattern = """
+        self.contracts_cmd.add_contract::<T>();
+"""
+change = ""
+
+[[mutations]]
+name = "cli_contract_no_print_events"
+file = "src/cli.rs"
+pattern = """
+        self.print_events_cmd.add_contract::<T>();
+"""
+change = ""
+
+[[mutations]]
+name = "cli_contract_no_storage"
+file = "src/cli.rs"
+pattern = """
+        self.storage_cmd.add_contract::<T>();
+"""
+change = ""
+
+[[mutations]]
+name = "cli_named_no_inspect"
+file = "src/cli.rs"
+pattern = """
+        self.inspect_cmd.add_contract_named::<T>(name.clone());
+"""
+change = ""
+
+[[mutations]]
+name = "cli_named_no_upgrade"
+file = "src/cli.rs"
+pattern = """
+        self.upgrade_cmd.add_contract_named::<T>(name.clone());
+"""
+change = ""
+
+[[mutations]]
+name = "cli_deploy_not_listed"
+file = "src/cli.rs"
+pattern = """
+        let cmd = DeployCmd::new(script);
+        self.main_cmd = self.main_cmd.subcommand(&cmd);"""
+change = "        let cmd = DeployCmd::new(script);"
+
+[[mutations]]
+name = "cli_deploy_not_kept"
+file = "src/cli.rs"
+pattern = """
+        self.deploy_cmd = Some(cmd);
+"""
+change = """
+        drop(cmd);
+"""
+
+[[mutations]]
+name = "cli_build_no_status"
+file = "src/cli.rs"
+pattern = """
+        self.main_cmd = self.main_cmd.subcommand(&self.status_cmd);
+"""
+change = ""
+
+[[mutations]]
+name = "cli_build_no_repl"
+file = "src/cli.rs"
+pattern = """
+        self.main_cmd = self.main_cmd.subcommand(
+            clap::Command::new(REPL_SUBCOMMAND)"""
+change = """
+        self.main_cmd = self.main_cmd.subcommand(
+            clap::Command::new("shell")"""
+
+[[mutations]]
+name = "cli_dispatch_contract_noop"
+file = "src/cli.rs"
+pattern = "CONTRACTS_SUBCOMMAND => self.run_command(&self.contracts_cmd, args, container),"
+change = "CONTRACTS_SUBCOMMAND => Ok(()),"
+
+[[mutations]]
+name = "cli_dispatch_print_events_noop"
+file = "src/cli.rs"
+pattern = "PRINT_EVENTS_SUBCOMMAND => self.run_command(&self.print_events_cmd, args, container),"
+change = "PRINT_EVENTS_SUBCOMMAND => Ok(()),"
+
+[[mutations]]
+name = "cli_dispatch_config_noop"
+file = "src/cli.rs"
+pattern = """
+            CONFIG_SUBCOMMAND => self.run_config(args),
+"""
+change = """
+            CONFIG_SUBCOMMAND => Ok(()),
+"""
+
+[[mutations]]
+name = "cli_try_env_ignores_existing"
+file = "src/cli.rs"
+pattern = """
+        if let Some(env) = self.host_env.get() {
+            return Ok(env);
+        }"""
+change = ""
+
+[[mutations]]
+name = "env_state_root_not_exported"
+file = "src/cli/env_setup.rs"
+pattern = """
+        std::env::set_var(ENV_STATE_ROOT_HASH, hash);
+"""
+change = """
+        let _ = hash;
+"""
+
+[[mutations]]
+name = "env_state_root_inline_form"
+file = "src/cli/env_setup.rs"
+pattern = 'if let Some(value) = arg.strip_prefix(&format!("{flag}=")) {'
+change = 'if let Some(value) = arg.strip_prefix(&format!("{flag}:")) {'
+
+[[mutations]]
+name = "env_try_create_message"
+file = "src/cli/env_setup.rs"
+pattern = "odra_casper_livenet_env::env_safe().map_err(|err| problem_message(&err))"
+change = 'odra_casper_livenet_env::env_safe().map_err(|err| format!("{err:?}"))'
+
+[[mutations]]
+name = "cspr_literal_scale"
+file = "src/lib.rs"
+pattern = """
+    ($val:literal) => {{
+        const MOTES_PER_CSPR: u64 = 1_000_000_000;"""
+change = """
+    ($val:literal) => {{
+        const MOTES_PER_CSPR: u64 = 100_000_000;"""
+
+[[mutations]]
+name = "rtargs_scalar_after_list_not_flushed"
+file = "src/entry_point/runtime_args.rs"
+pattern = """
+        } else {
+            current_group.flush(&mut buffer)?;
+            buffer.extend_from_slice(cl_values[0].inner_bytes());"""
+change = """
+        } else {
+            buffer.extend_from_slice(cl_values[0].inner_bytes());"""
+
+[[mutations]]
+name = "rtargs_scalar_starts_group"
+file = "src/entry_point/runtime_args.rs"
+pattern = "if current_group.name != parent && is_list_element {"
+change = "if current_group.name != parent {"
+
+[[mutations]]
+name = "ep_everything_mutable"
+file = "src/entry_point.rs"
+pattern = "    let is_mut = entry_point.is_mutable;"
+change = "    let is_mut = true;"
+
+[[mutations]]
+name = "ep_amount_not_attached"
+file = "src/entry_point.rs"
+pattern = "CallDef::new(method, is_mut, runtime_args).with_amount(amount);"
+change = "CallDef::new(method, is_mut, runtime_args);"
+
+[[mutations]]
+name = "factory_new_contract_is_upgrade"
+file = "src/entry_point/factory.rs"
+pattern = "args.insert(consts::IS_UPGRADE_ARG, false)?;"
+change = "args.insert(consts::IS_UPGRADE_ARG, true)?;"
+
+[[mutations]]
+name = "upgrade_force_group_ignored"
+file = "src/cmd/upgrade.rs"
+pattern = "force_create_upgrade_group: args.get_flag(ARG_FORCE_CREATE_UPGRADE_GROUP),"
+change = "force_create_upgrade_group: false,"
+
+[[mutations]]
+name = "upgrade_key_override_flag_alone_false"
+file = "src/cmd/upgrade.rs"
+pattern = '.default_missing_value("true")'
+change = '.default_missing_value("false")'
+
+[[mutations]]
+name = "upgrade_no_gas_arg"
+file = "src/cmd/upgrade.rs"
+pattern = """
+            .arg(Arg::Gas)
+"""
+change = ""
+
+[[mutations]]
+name = "children_no_gas_arg"
+file = "src/cmd/upgrade_children.rs"
+pattern = """
+            .arg(Arg::Gas)
+"""
+change = ""
+
+[[mutations]]
+name = "children_batch_size_zero_allowed"
+file = "src/cmd/upgrade_children.rs"
+pattern = ".value_parser(clap::value_parser!(u32).range(1..))"
+change = ".value_parser(clap::value_parser!(u32).range(0..))"
+
+[[mutations]]
+name = "contract_no_attached_value_arg"
+file = "src/cmd/contract.rs"
+pattern = "            .arg(Arg::AttachedValue);"
+change = ";"
+
+[[mutations]]
+name = "config_chain_name_var"
+file = "src/cmd/config.rs"
+pattern = "            chain_name: env_var(ENV_CHAIN_NAME),"
+change = "            chain_name: env_var(ENV_NODE_ADDRESS),"
+
+[[mutations]]
+name = "config_contracts_file_dropped"
+file = "src/cmd/config.rs"
+pattern = "            contracts_file: get_default_contracts_file()"
+change = "            contracts_file: String::new()"
+
+[[mutations]]
+name = "config_not_set_hint_dropped"
+file = "src/cmd/config.rs"
+pattern = 'None => prettycli::warn(&format!("  {label}: <not set> (${var})"))'
+change = 'None => prettycli::warn(&format!("  {label}: <not set>"))'
+
+[[mutations]]
+name = "completer_word_start_off"
+file = "src/cli/completer.rs"
+pattern = ".map(|i| i + 1).unwrap_or(0);"
+change = ".unwrap_or(0);"
+
+[[mutations]]
+name = "completer_flag_prefix"
+file = "src/cli/completer.rs"
+pattern = 'candidates.push(format!("--{long}"));'
+change = 'candidates.push(format!("-{long}"));'
+
+[[mutations]]
+name = "repl_short_address_tail"
+file = "src/cli/repl.rs"
+pattern = "chars[chars.len() - 4..]"
+change = "chars[chars.len() - 5..]"
+
+[[mutations]]
+name = "cli_register_under_type_name"
+file = "src/cli.rs"
+pattern = """
+                deployed_contract.address(),
+                deployed_contract.key_name(),"""
+change = """
+                deployed_contract.address(),
+                deployed_contract.name(),"""
+
+[[mutations]]
+name = "main_no_json_flag"
+file = "src/cmd/main.rs"
+pattern = """
+            .arg(Arg::Json)
+"""
+change = ""
+
+[[mutations]]
+name = "args_new_required_by_default"
+file = "src/cmd/args.rs"
+pattern = """
+            required: false,
+"""
+change = """
+            required: true,
+"""
+
+[[mutations]]
+name = "args_new_list_by_default"
+file = "src/cmd/args.rs"
+pattern = """
+            is_list_element: false,
+"""
+change = """
+            is_list_element: true,
+"""
+
+[[mutations]]
+name = "utils_chain_var_name"
+file = "src/utils.rs"
+pattern = 'std::env::var("ODRA_CASPER_LIVENET_CHAIN_NAME")'
+change = 'std::env::var("ODRA_CASPER_CHAIN_NAME")'
+
+[[mutations]]
+name = "events_entry_index_is_position"
+file = "src/cmd/events.rs"
+pattern = "                index: idx,"
+change = "                index: i,"
+
+[[mutations]]
+name = "parser_parse_error_kind"
+file = "src/parser.rs"
+pattern = "Error::raw(ErrorKind::InvalidValue, message).with_cmd(cmd)"
+change = "Error::raw(ErrorKind::ValueValidation, message).with_cmd(cmd)"
+
+[[mutations]]
+name = "motes_divisor"
+file = "src/parser.rs"
+pattern = "    let divisor = U512::from(1_000_000_000u64);"
+change = "    let divisor = U512::from(100_000_000u64);"
+
+[[mutations]]
+name = "container_add_named_drops_name"
+file = "src/container.rs"
+pattern = ".add_contract::<T>(contract.address(), package_name)?;"
+change = ".add_contract::<T>(contract.address(), None)?;"
+
+[[mutations]]
+name = "scen_name_is_description"
+file = "src/cmd/scenario.rs"
+pattern = "            name: S::NAME.to_string(),"
+change = "            name: S::DESCRIPTION.to_string(),"
+
+[[mutations]]
+name = "status_add_key_name"
+file = "src/cmd/status.rs"
+pattern = "            key_name: ident.clone(),"
+change = '            key_name: format!("{ident}_"),'
+
+[[mutations]]
+name = "inspect_report_ident_is_key"
+file = "src/cmd/inspect.rs"
+pattern = "            ident: self.ident.clone(),"
+change = "            ident: self.key_name.clone(),"
+
+[[mutations]]
+name = "storage_schema_key_is_ident"
+file = "src/cmd/storage.rs"
+pattern = "                key_name: contract.key_name.clone(),"
+change = "                key_name: contract.ident.clone(),"
+
+[[mutations]]
+name = "storage_value_contract_is_ident"
+file = "src/cmd/storage.rs"
+pattern = "            contract: self.key_name.clone(),"
+change = "            contract: self.ident.clone(),"
+
+[[mutations]]
+name = "storage_value_type_dropped"
+file = "src/cmd/storage.rs"
+pattern = "            ty: odra_schema::codec::format_type_hint(&query.ty.0),"
+change = "            ty: String::new(),"
+
+[[mutations]]
+name = "storage_describe_list"
+file = "src/cmd/storage.rs"
+pattern = 'StorageKind::List { item } => (format!(": List<{}>", ty(item)), None),'
+change = 'StorageKind::List { item } => (format!(": Vec<{}>", ty(item)), None),'
+
+[[mutations]]
+name = "upgrade_named_key_default_empty"
+file = "src/cmd/upgrade.rs"
+pattern = ".unwrap_or_else(|| self.package_named_key.clone()),"
+change = ".unwrap_or_default(),"
+
+[[mutations]]
+name = "transfer_to_parsed_as_string"
+file = "src/cmd/transfer.rs"
+pattern = ".value_parser(CLTypedParser::new(NamedCLType::Key))"
+change = ".value_parser(CLTypedParser::new(NamedCLType::String))"
+
+[[mutations]]
+name = "whoami_address_is_public_key"
+file = "src/cmd/whoami.rs"
+pattern = "            address: caller.to_string(),"
+change = "            address: env.public_key(&caller).to_hex_string(),"
+
+[[mutations]]
+name = "env_state_root_flag_prefix"
+file = "src/cli/env_setup.rs"
+pattern = "        if arg == flag {"
+change = "        if arg.starts_with(&flag) {"
+
+[[mutations]]
+name = "rtargs_arg_name"
+file = "src/entry_point/runtime_args.rs"
+pattern = "runtime_args.insert_cl_value(arg.name.clone(), cl_value);"
+change = 'runtime_args.insert_cl_value(format!("{}_", arg.name), cl_value);'
+
+[[mutations]]
+name = "rtargs_group_size_is_columns"
+file = "src/entry_point/runtime_args.rs"
+pattern = "        let size = self.values[0].len();"
+change = "        let size = self.values.len();"
+
+[[mutations]]
+name = "deploy_no_mode_arg"
+file = "src/cmd/deploy.rs"
+pattern = """
+            .arg(Arg::DeployMode)
+"""
+change = ""
+
+[[mutations]]
+name = "events_no_number_arg"
+file = "src/cmd/events.rs"
+pattern = """
+            .arg(Arg::EventsNumber)
+"""
+change = ""
+
+[[mutations]]
+name = "main_no_state_root_flag"
+file = "src/cmd/main.rs"
+pattern = """
+            .arg(Arg::StateRootHash)
+"""
+change = ""
+
+[[mutations]]
+name = "status_contracts_file_dropped"
+file = "src/cmd/status.rs"
+pattern = "            contracts_file: source.to_string(),"
+change = "            contracts_file: String::new(),"

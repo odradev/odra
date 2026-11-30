@@ -244,4 +244,89 @@ mod tests {
             clap::error::ErrorKind::ValueValidation
         );
     }
+
+    fn print_events(argv: &[&str]) -> EventsReport {
+        use crate::container::ContractsData;
+        use crate::test_utils::{TestEmitter, TestEmitterHostRef};
+        use odra::host::{Deployer, NoArgs};
+        use odra::prelude::Addressable;
+        use odra::schema::SchemaCustomTypes;
+
+        let env = HostEnv::new(odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()));
+        let mut emitter: TestEmitterHostRef = TestEmitter::deploy(&env, NoArgs);
+        for value in [1, 2, 3] {
+            emitter.note(value);
+        }
+        let mut data = ContractsData::default();
+        data.add_contract::<TestEmitter>(emitter.address(), Some("Emitter".to_string()))
+            .unwrap();
+        let container = crate::test_utils::container_with_data(data);
+
+        let mut cmd = PrintEventsCmd::default();
+        cmd.add_contract::<TestContract>();
+        cmd.add_contract_named::<TestEmitter>("Emitter".to_string());
+        let args = Command::from(&cmd).try_get_matches_from(argv).unwrap();
+        let types = TestEmitter::schema_types().into_iter().flatten().collect();
+        cmd.exec(&env, &args, &types, &container).unwrap()
+    }
+
+    #[test]
+    fn prints_the_most_recent_events_first() {
+        let report = print_events(&[PRINT_EVENTS_SUBCOMMAND, "Emitter", "-n", "2"]);
+        assert_eq!(report.contract, "Emitter");
+        assert_eq!(report.count, 2);
+        let indexes = report.events.iter().map(|e| e.index).collect::<Vec<_>>();
+        assert_eq!(indexes, vec![2, 1]);
+        assert!(
+            report.events[0].data.contains("'value': 3"),
+            "{}",
+            report.events[0].data
+        );
+        assert!(
+            report.events[1].data.contains("'value': 2"),
+            "{}",
+            report.events[1].data
+        );
+    }
+
+    #[test]
+    fn number_of_events_is_capped_at_the_total() {
+        let report = print_events(&[PRINT_EVENTS_SUBCOMMAND, "Emitter"]);
+        assert_eq!(report.count, 3);
+        let indexes = report.events.iter().map(|e| e.index).collect::<Vec<_>>();
+        assert_eq!(indexes, vec![2, 1, 0]);
+    }
+
+    #[test]
+    fn events_report_numbers_the_events_from_one() {
+        let Some(out) = crate::test_utils::stdout_of(
+            module_path!(),
+            "events_report_numbers_the_events_from_one",
+            || {
+                EventsReport {
+                    contract: "Emitter".to_string(),
+                    count: 2,
+                    events: vec![
+                        EventEntry {
+                            index: 5,
+                            data: "newest".to_string()
+                        },
+                        EventEntry {
+                            index: 4,
+                            data: "older".to_string()
+                        },
+                    ]
+                }
+                .pretty_print()
+            }
+        ) else {
+            return;
+        };
+        assert!(
+            out.contains("Printing 2 most recent events for contract 'Emitter'"),
+            "{out}"
+        );
+        assert!(out.contains("Event 1: newest"), "{out}");
+        assert!(out.contains("Event 2: older"), "{out}");
+    }
 }

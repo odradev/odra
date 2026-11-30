@@ -168,4 +168,62 @@ mod test {
     fn call(error_msg: &str) -> Result<OdraError> {
         super::find(error_msg, None)
     }
+
+    #[test]
+    fn the_first_odra_error_code_is_an_odra_error() {
+        assert_eq!(
+            call("User error: 64536").ok(),
+            Some(ExecutionError::UserErrorTooHigh.into())
+        );
+    }
+
+    #[test]
+    fn user_error_is_matched_by_its_exact_discriminant() {
+        assert_eq!(
+            call("User error: 60001").ok(),
+            Some(OdraError::user(60001, "InsufficientBalance"))
+        );
+        assert!(call("User error: 3").is_err());
+    }
+
+    #[test]
+    fn an_unreadable_schema_is_skipped() {
+        // resources/test/broken_schema.json is not valid JSON.
+        assert_eq!(
+            find("User error: 1", Some("Second")).ok(),
+            Some(OdraError::user(1, "SecondError"))
+        );
+    }
+
+    const CHILD_ENV: &str = "ODRA_LIVENET_SCHEMA_CHILD";
+
+    /// Run from a subdirectory by [schemas_of_the_parent_directories_are_read], does nothing in
+    /// a regular test run.
+    #[test]
+    fn child_in_a_subdirectory() {
+        if std::env::var(CHILD_ENV).is_err() {
+            return;
+        }
+        assert_eq!(
+            find("User error: 1", Some("Second")).ok(),
+            Some(OdraError::user(1, "SecondError"))
+        );
+    }
+
+    #[test]
+    fn schemas_of_the_parent_directories_are_read() {
+        let subdirectory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "error::test::child_in_a_subdirectory"])
+            .env(CHILD_ENV, "1")
+            .current_dir(subdirectory)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    }
 }

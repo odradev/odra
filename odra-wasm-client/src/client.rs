@@ -666,4 +666,95 @@ mod tests {
             Err(ClientError::ResultNotFound)
         ));
     }
+
+    #[test]
+    fn values_written_after_the_result_are_ignored() {
+        let other = URef::new([4; 32], AccessRights::READ_ADD_WRITE);
+        let effects = effects(vec![
+            write(RESULT_UREF, result_value(vec![5])),
+            add_key(RESULT_KEY, RESULT_UREF),
+            write(other, result_value(vec![6])),
+        ]);
+        assert_eq!(find_result(&effects).unwrap(), Bytes::from(vec![5]));
+    }
+
+    #[test]
+    fn new_uses_the_testnet_defaults() {
+        let client = OdraWasmClient::new("node".into(), "spec".into(), None, None, None);
+        assert_eq!(client.node_address(), "node");
+        assert_eq!(client.speculative_node_address, "spec");
+        assert_eq!(client.chain_name, "casper-test");
+        assert_eq!(client.ttl, 300);
+        assert_eq!(client.verbosity(), Verbosity::Low);
+        assert_eq!(client.rpc_id(), JsonRpcId::String("1".to_string()));
+
+        let client = OdraWasmClient::new(
+            "node".into(),
+            "spec".into(),
+            Some("casper".into()),
+            Some(60),
+            Some(Verbosity::High)
+        );
+        assert_eq!(client.chain_name, "casper");
+        assert_eq!(client.ttl, 60);
+        assert_eq!(client.verbosity(), Verbosity::High);
+    }
+
+    /// The only test that changes the global gas limit, so tests running in parallel do not
+    /// see a changed value.
+    #[test]
+    fn gas_limit_and_pricing_mode() {
+        let client = OdraWasmClient::new("node".into(), "spec".into(), None, None, None);
+        assert_eq!(gas(), 2_500_000_000);
+        assert_eq!(default_payment(), 2_500_000_000);
+        assert_eq!(
+            client.pricing_mode(),
+            PricingMode::PaymentLimited {
+                payment_amount: 2_500_000_000,
+                gas_price_tolerance: 1,
+                standard_payment: true
+            }
+        );
+        set_gas(1_000);
+        assert_eq!(gas(), 1_000);
+        assert_eq!(default_payment(), 2_500_000_000);
+        assert_eq!(
+            client.pricing_mode(),
+            PricingMode::PaymentLimited {
+                payment_amount: 1_000,
+                gas_price_tolerance: 1,
+                standard_payment: true
+            }
+        );
+        set_gas(DEFAULT_GAS);
+    }
+
+    #[test]
+    fn secret_key_comes_from_the_build() {
+        if SECRET_KEY_PEM.is_empty() {
+            assert!(matches!(secret_key(), Err(ClientError::MissingSecretKey)));
+        } else {
+            assert!(secret_key().is_ok());
+        }
+    }
+
+    /// Records current behaviour: if the result URef is written twice, the last write counts.
+    #[test]
+    fn the_last_write_of_the_result_counts() {
+        let effects = effects(vec![
+            write(RESULT_UREF, result_value(vec![1])),
+            add_key(RESULT_KEY, RESULT_UREF),
+            write(RESULT_UREF, result_value(vec![2])),
+        ]);
+        assert_eq!(find_result(&effects).unwrap(), Bytes::from(vec![2]));
+    }
+
+    #[test]
+    fn reports_a_result_key_without_a_value() {
+        let effects = effects(vec![add_key(RESULT_KEY, RESULT_UREF)]);
+        assert!(matches!(
+            find_result(&effects),
+            Err(ClientError::ResultNotFound)
+        ));
+    }
 }

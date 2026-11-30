@@ -193,4 +193,101 @@ package_hash = "hash-01010101010101010101010101010101010101010101010101010101010
         assert!(container.address_by_name("Token").is_some());
         assert!(container.address_by_name("Other").is_none());
     }
+
+    fn odra_vm_env() -> HostEnv {
+        HostEnv::new(odra_vm::OdraVmHost::new(odra_vm::OdraVm::new()))
+    }
+
+    #[test]
+    fn load_or_deploy_deploys_once_and_records_the_contract() {
+        use crate::test_utils::{mock_contracts_container, TestContract};
+        use odra::host::NoArgs;
+
+        let env = odra_vm_env();
+        let mut container = mock_contracts_container();
+        let first = TestContract::load_or_deploy(&env, NoArgs, &mut container, 0).unwrap();
+        assert_eq!(
+            container.address_by_name("TestContract"),
+            Some(first.address())
+        );
+        let second = TestContract::load_or_deploy(&env, NoArgs, &mut container, 0).unwrap();
+        assert_eq!(second.address(), first.address());
+        assert_eq!(container.all_contracts().len(), 1);
+    }
+
+    #[test]
+    fn load_or_deploy_with_cfg_uses_the_package_name() {
+        use crate::test_utils::{mock_contracts_container, TestContract};
+        use odra::host::NoArgs;
+
+        let env = odra_vm_env();
+        let mut container = mock_contracts_container();
+        let first = TestContract::load_or_deploy(&env, NoArgs, &mut container, 0).unwrap();
+        let deploy_second = |container: &mut DeployedContractsContainer| {
+            TestContract::load_or_deploy_with_cfg(
+                &env,
+                Some("Second".to_string()),
+                NoArgs,
+                InstallConfig::upgradable::<TestContract>(),
+                container,
+                0
+            )
+            .unwrap()
+        };
+        let second = deploy_second(&mut container);
+        assert_ne!(second.address(), first.address());
+        assert_eq!(container.address_by_name("Second"), Some(second.address()));
+        assert_eq!(deploy_second(&mut container).address(), second.address());
+        assert_eq!(container.all_contracts().len(), 2);
+    }
+
+    #[test]
+    fn contract_is_loaded_from_the_file_by_its_package_name() {
+        use crate::test_utils::TestContract;
+
+        let path = temp_file(
+            "named.toml",
+            r#"
+time = "2026-09-17"
+
+[[contracts]]
+name = "TestContract"
+package_name = "Second"
+package_hash = "hash-0101010101010101010101010101010101010101010101010101010101010101"
+"#
+        );
+        let env = odra_vm_env();
+        let contract =
+            TestContract::load_from_file_named(&env, path.clone(), Some("Second".to_string()))
+                .unwrap();
+        assert_eq!(
+            contract.address().to_string(),
+            "hash-0101010101010101010101010101010101010101010101010101010101010101"
+        );
+        assert!(TestContract::load_from_file(&env, path).is_err());
+    }
+
+    #[test]
+    fn deploy_sets_the_gas_and_then_resets_it() {
+        use crate::test_utils::{mock_contracts_container, RecordingHost, TestContract};
+        use odra::host::NoArgs;
+
+        let (host, env) = RecordingHost::env();
+        let mut container = mock_contracts_container();
+        TestContract::load_or_deploy(&env, NoArgs, &mut container, 7).unwrap();
+        assert_eq!(*host.gas.borrow(), vec![7, 0]);
+        TestContract::load_or_deploy_with_cfg(
+            &env,
+            Some("Second".to_string()),
+            NoArgs,
+            InstallConfig::upgradable::<TestContract>(),
+            &mut container,
+            9
+        )
+        .unwrap();
+        assert_eq!(*host.gas.borrow(), vec![7, 0, 9, 0]);
+        // Nothing is deployed, so the gas is not touched.
+        TestContract::load_or_deploy(&env, NoArgs, &mut container, 5).unwrap();
+        assert_eq!(host.gas.borrow().len(), 4);
+    }
 }

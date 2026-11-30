@@ -89,3 +89,39 @@ impl TryFrom<Key> for Address {
         })?))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACCOUNT: &str =
+        "account-hash-0101010101010101010101010101010101010101010101010101010101010101";
+
+    #[test]
+    fn new_from_a_formatted_string() {
+        let address = Address::new(ACCOUNT).unwrap();
+        // Records current behaviour: the formatted form of an account is the Casper 2.0 entity
+        // form, which Address::new does not accept back (reported, not pinned here).
+        let entity = ACCOUNT.replace("account-hash-", "entity-account-");
+        assert_eq!(address.value(), entity);
+        assert_eq!(address.to_formatted_string(), entity);
+    }
+
+    #[test]
+    fn from_a_public_key() {
+        let key = casper_types::PublicKey::from(
+            &casper_types::SecretKey::ed25519_from_bytes([1u8; 32]).unwrap()
+        );
+        let hex = PublicKey::from(key.clone()).to_string();
+        assert_eq!(
+            *Address::from_public_key(&hex).unwrap(),
+            _Address::from(key)
+        );
+    }
+
+    #[test]
+    fn display_is_the_debug_form() {
+        let address = Address::new(ACCOUNT).unwrap();
+        assert_eq!(address.to_string(), format!("{:?}", *address));
+    }
+}

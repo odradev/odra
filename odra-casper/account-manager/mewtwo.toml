@@ -1,0 +1,932 @@
+[mewtwo]
+build-command = "cargo build -p odra-casper-account-manager --lib"
+test-all-command = "cargo test -p odra-casper-account-manager --lib"
+test-one-command = "cargo test -p odra-casper-account-manager --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "plan_empty_check_dropped"
+file = "src/plan.rs"
+pattern = """
+    if change.is_empty() {
+        return Err(ValidationError::EmptyChange);
+    }
+"""
+change = ""
+
+[[mutations]]
+name = "plan_zero_weight_is_one"
+file = "src/plan.rs"
+pattern = "find(|(_, weight)| **weight == 0)"
+change = "find(|(_, weight)| **weight == 1)"
+
+[[mutations]]
+name = "plan_zero_deployment_check_dropped"
+file = "src/plan.rs"
+pattern = "if change.deployment_threshold == Some(0) {"
+change = "if false {"
+
+[[mutations]]
+name = "plan_zero_deployment_wrong_kind"
+file = "src/plan.rs"
+pattern = """
+    if change.deployment_threshold == Some(0) {
+        return Err(ValidationError::ZeroThreshold(ThresholdKind::Deployment));"""
+change = """
+    if change.deployment_threshold == Some(0) {
+        return Err(ValidationError::ZeroThreshold(ThresholdKind::KeyManagement));"""
+
+[[mutations]]
+name = "plan_zero_km_check_dropped"
+file = "src/plan.rs"
+pattern = "if change.key_management_threshold == Some(0) {"
+change = "if false {"
+
+[[mutations]]
+name = "plan_set_and_removed_check_dropped"
+file = "src/plan.rs"
+pattern = ".find(|key| change.set_keys.contains_key(key))"
+change = ".find(|_| false)"
+
+[[mutations]]
+name = "plan_remove_missing_check_inverted"
+file = "src/plan.rs"
+pattern = ".find(|key| !state.associated_keys.contains_key(key))"
+change = ".find(|key| state.associated_keys.contains_key(key))"
+
+[[mutations]]
+name = "plan_remove_missing_check_dropped"
+file = "src/plan.rs"
+pattern = ".find(|key| !state.associated_keys.contains_key(key))"
+change = ".find(|_| false)"
+
+[[mutations]]
+name = "plan_after_set_keys_dropped"
+file = "src/plan.rs"
+pattern = """
+        after.associated_keys.insert(*key, *weight);
+"""
+change = ""
+
+[[mutations]]
+name = "plan_after_remove_keys_dropped"
+file = "src/plan.rs"
+pattern = """
+        after.associated_keys.remove(key);
+"""
+change = ""
+
+[[mutations]]
+name = "plan_after_deployment_dropped"
+file = "src/plan.rs"
+pattern = """
+        after.deployment = threshold;
+"""
+change = ""
+
+[[mutations]]
+name = "plan_after_km_dropped"
+file = "src/plan.rs"
+pattern = """
+        after.key_management = threshold;
+"""
+change = ""
+
+[[mutations]]
+name = "plan_too_many_keys_off_by_one"
+file = "src/plan.rs"
+pattern = "if after.associated_keys.len() > MAX_ASSOCIATED_KEYS {"
+change = "if after.associated_keys.len() >= MAX_ASSOCIATED_KEYS {"
+
+[[mutations]]
+name = "plan_too_many_keys_counts_set_keys"
+file = "src/plan.rs"
+pattern = """
+            count: after.associated_keys.len()
+"""
+change = """
+            count: change.set_keys.len()
+"""
+
+[[mutations]]
+name = "plan_too_many_keys_on_state"
+file = "src/plan.rs"
+pattern = "if after.associated_keys.len() > MAX_ASSOCIATED_KEYS {"
+change = "if state.associated_keys.len() > MAX_ASSOCIATED_KEYS {"
+
+[[mutations]]
+name = "plan_total_weight_of_state"
+file = "src/plan.rs"
+pattern = "let total_weight = after.total_weight();"
+change = "let total_weight = state.total_weight();"
+
+[[mutations]]
+name = "plan_threshold_above_total_off_by_one"
+file = "src/plan.rs"
+pattern = "if threshold > total_weight {"
+change = "if threshold >= total_weight {"
+
+[[mutations]]
+name = "plan_threshold_deployment_of_state"
+file = "src/plan.rs"
+pattern = "(ThresholdKind::Deployment, after.deployment),"
+change = "(ThresholdKind::Deployment, state.deployment),"
+
+[[mutations]]
+name = "plan_threshold_km_of_state"
+file = "src/plan.rs"
+pattern = """
+(ThresholdKind::KeyManagement, after.key_management)
+"""
+change = """
+(ThresholdKind::KeyManagement, state.key_management)
+"""
+
+[[mutations]]
+name = "plan_threshold_kinds_swapped"
+file = "src/plan.rs"
+pattern = """
+        (ThresholdKind::Deployment, after.deployment),
+        (ThresholdKind::KeyManagement, after.key_management)
+"""
+change = """
+        (ThresholdKind::KeyManagement, after.deployment),
+        (ThresholdKind::Deployment, after.key_management)
+"""
+
+[[mutations]]
+name = "plan_deployment_above_km_off_by_one"
+file = "src/plan.rs"
+pattern = "if after.deployment > after.key_management {"
+change = "if after.deployment >= after.key_management {"
+
+[[mutations]]
+name = "plan_deployment_above_km_on_state"
+file = "src/plan.rs"
+pattern = "if after.deployment > after.key_management {"
+change = "if state.deployment > state.key_management {"
+
+[[mutations]]
+name = "plan_deployment_above_km_fields_swapped"
+file = "src/plan.rs"
+pattern = """
+            deployment: after.deployment,
+            key_management: after.key_management
+"""
+change = """
+            deployment: after.key_management,
+            key_management: after.deployment
+"""
+
+[[mutations]]
+name = "warn_signing_weight_after"
+file = "src/plan.rs"
+pattern = "let signing_weight = state.weight_of(own_keys);"
+change = "let signing_weight = after.weight_of(own_keys);"
+
+[[mutations]]
+name = "warn_needs_more_off_by_one"
+file = "src/plan.rs"
+pattern = "if signing_weight < state.key_management {"
+change = "if signing_weight <= state.key_management {"
+
+[[mutations]]
+name = "warn_needs_more_against_after"
+file = "src/plan.rs"
+pattern = "if signing_weight < state.key_management {"
+change = "if signing_weight < after.key_management {"
+
+[[mutations]]
+name = "warn_needs_more_against_deployment"
+file = "src/plan.rs"
+pattern = "if signing_weight < state.key_management {"
+change = "if signing_weight < state.deployment {"
+
+[[mutations]]
+name = "warn_needs_more_required_after"
+file = "src/plan.rs"
+pattern = """
+            required: state.key_management
+"""
+change = """
+            required: after.key_management
+"""
+
+[[mutations]]
+name = "warn_own_removed_inverted"
+file = "src/plan.rs"
+pattern = ".filter(|key| change.remove_keys.contains(key))"
+change = ".filter(|key| !change.remove_keys.contains(key))"
+
+[[mutations]]
+name = "warn_own_removed_dropped"
+file = "src/plan.rs"
+pattern = """
+        warnings.push(Warning::OwnKeyRemoved(*key));
+"""
+change = ""
+
+[[mutations]]
+name = "warn_own_before_of_after"
+file = "src/plan.rs"
+pattern = "let own_weight_before = state.weight_of(own_keys);"
+change = "let own_weight_before = after.weight_of(own_keys);"
+
+[[mutations]]
+name = "warn_own_after_of_state"
+file = "src/plan.rs"
+pattern = "let own_weight = after.weight_of(own_keys);"
+change = "let own_weight = state.weight_of(own_keys);"
+
+[[mutations]]
+name = "warn_own_below_off_by_one"
+file = "src/plan.rs"
+pattern = "if own_weight < threshold && own_weight_before >= before {"
+change = "if own_weight <= threshold && own_weight_before >= before {"
+
+[[mutations]]
+name = "warn_own_before_off_by_one"
+file = "src/plan.rs"
+pattern = "if own_weight < threshold && own_weight_before >= before {"
+change = "if own_weight < threshold && own_weight_before > before {"
+
+[[mutations]]
+name = "warn_own_before_condition_dropped"
+file = "src/plan.rs"
+pattern = "if own_weight < threshold && own_weight_before >= before {"
+change = "if own_weight < threshold {"
+
+[[mutations]]
+name = "warn_own_deployment_before_is_after"
+file = "src/plan.rs"
+pattern = """
+            ThresholdKind::Deployment,
+            state.deployment,
+            after.deployment
+"""
+change = """
+            ThresholdKind::Deployment,
+            after.deployment,
+            after.deployment
+"""
+
+[[mutations]]
+name = "warn_own_km_before_is_after"
+file = "src/plan.rs"
+pattern = """
+            ThresholdKind::KeyManagement,
+            state.key_management,
+            after.key_management
+"""
+change = """
+            ThresholdKind::KeyManagement,
+            after.key_management,
+            after.key_management
+"""
+
+[[mutations]]
+name = "warn_own_below_weight_before"
+file = "src/plan.rs"
+pattern = """
+                weight: own_weight,
+"""
+change = """
+                weight: own_weight_before,
+"""
+
+[[mutations]]
+name = "warn_no_spare_any_total"
+file = "src/plan.rs"
+pattern = "if total_weight == after.key_management && state.total_weight() != state.key_management {"
+change = "if total_weight >= after.key_management && state.total_weight() != state.key_management {"
+
+[[mutations]]
+name = "warn_no_spare_before_dropped"
+file = "src/plan.rs"
+pattern = "if total_weight == after.key_management && state.total_weight() != state.key_management {"
+change = "if total_weight == after.key_management {"
+
+[[mutations]]
+name = "warn_no_spare_against_deployment"
+file = "src/plan.rs"
+pattern = "if total_weight == after.key_management && state.total_weight() != state.key_management {"
+change = "if total_weight == after.deployment && state.total_weight() != state.key_management {"
+
+[[mutations]]
+name = "plan_before_is_after"
+file = "src/plan.rs"
+pattern = """
+        before: state.clone(),
+        after,
+"""
+change = """
+        before: after.clone(),
+        after,
+"""
+
+[[mutations]]
+name = "state_new_own_weight_two"
+file = "src/change.rs"
+pattern = "associated_keys.insert(account_hash, 1);"
+change = "associated_keys.insert(account_hash, 2);"
+
+[[mutations]]
+name = "state_new_deployment_zero"
+file = "src/change.rs"
+pattern = """
+            deployment: 1,
+            key_management: 1
+"""
+change = """
+            deployment: 0,
+            key_management: 1
+"""
+
+[[mutations]]
+name = "state_new_km_two"
+file = "src/change.rs"
+pattern = """
+            deployment: 1,
+            key_management: 1
+"""
+change = """
+            deployment: 1,
+            key_management: 2
+"""
+
+[[mutations]]
+name = "state_weight_of_no_dedup"
+file = "src/change.rs"
+pattern = """
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+"""
+change = ""
+
+[[mutations]]
+name = "state_weight_of_wrapping"
+file = "src/change.rs"
+pattern = "sum.saturating_add(*weight)"
+change = "sum.wrapping_add(*weight)"
+
+[[mutations]]
+name = "change_set_key_weight_one"
+file = "src/change.rs"
+pattern = "self.set_keys.insert(key, weight);"
+change = "self.set_keys.insert(key, 1);"
+
+[[mutations]]
+name = "change_remove_key_dropped"
+file = "src/change.rs"
+pattern = """
+        self.remove_keys.insert(key);
+"""
+change = """
+        let _ = key;
+"""
+
+[[mutations]]
+name = "change_deployment_sets_km"
+file = "src/change.rs"
+pattern = "self.deployment_threshold = Some(threshold);"
+change = "self.key_management_threshold = Some(threshold);"
+
+[[mutations]]
+name = "change_km_sets_deployment"
+file = "src/change.rs"
+pattern = "self.key_management_threshold = Some(threshold);"
+change = "self.deployment_threshold = Some(threshold);"
+
+[[mutations]]
+name = "change_is_empty_or"
+file = "src/change.rs"
+pattern = """
+        self.set_keys.is_empty()
+            && self.remove_keys.is_empty()
+"""
+change = """
+        self.set_keys.is_empty()
+            || self.remove_keys.is_empty()
+"""
+
+[[mutations]]
+name = "change_is_empty_ignores_remove_keys"
+file = "src/change.rs"
+pattern = """
+            && self.remove_keys.is_empty()
+"""
+change = ""
+
+[[mutations]]
+name = "change_is_empty_ignores_deployment"
+file = "src/change.rs"
+pattern = """
+            && self.deployment_threshold.is_none()
+"""
+change = ""
+
+[[mutations]]
+name = "change_is_empty_ignores_km"
+file = "src/change.rs"
+pattern = """
+            && self.key_management_threshold.is_none()
+"""
+change = ""
+
+[[mutations]]
+name = "args_set_keys_weight_lost"
+file = "src/change.rs"
+pattern = ".map(|(key, weight)| (*key, *weight))"
+change = ".map(|(key, _weight)| (*key, 1))"
+
+[[mutations]]
+name = "args_remove_keys_empty"
+file = "src/change.rs"
+pattern = "let remove_keys: Vec<AccountHash> = self.remove_keys.iter().copied().collect();"
+change = "let remove_keys: Vec<AccountHash> = Vec::new();"
+
+[[mutations]]
+name = "args_deployment_gets_km"
+file = "src/change.rs"
+pattern = "args.insert(DEPLOYMENT_THRESHOLD_ARG, self.deployment_threshold)"
+change = "args.insert(DEPLOYMENT_THRESHOLD_ARG, self.key_management_threshold)"
+
+[[mutations]]
+name = "args_km_gets_deployment"
+file = "src/change.rs"
+pattern = "args.insert(KEY_MANAGEMENT_THRESHOLD_ARG, self.key_management_threshold)"
+change = "args.insert(KEY_MANAGEMENT_THRESHOLD_ARG, self.deployment_threshold)"
+
+[[mutations]]
+name = "lib_set_keys_arg_renamed"
+file = "src/lib.rs"
+pattern = 'pub const SET_KEYS_ARG: &str = "set_keys";'
+change = 'pub const SET_KEYS_ARG: &str = "keys";'
+
+[[mutations]]
+name = "lib_remove_keys_arg_renamed"
+file = "src/lib.rs"
+pattern = 'pub const REMOVE_KEYS_ARG: &str = "remove_keys";'
+change = 'pub const REMOVE_KEYS_ARG: &str = "remove_key";'
+
+[[mutations]]
+name = "lib_deployment_arg_renamed"
+file = "src/lib.rs"
+pattern = 'pub const DEPLOYMENT_THRESHOLD_ARG: &str = "deployment_threshold";'
+change = 'pub const DEPLOYMENT_THRESHOLD_ARG: &str = "deployment";'
+
+[[mutations]]
+name = "lib_km_arg_renamed"
+file = "src/lib.rs"
+pattern = 'pub const KEY_MANAGEMENT_THRESHOLD_ARG: &str = "key_management_threshold";'
+change = 'pub const KEY_MANAGEMENT_THRESHOLD_ARG: &str = "key_management";'
+
+[[mutations]]
+name = "lib_max_keys_101"
+file = "src/lib.rs"
+pattern = "pub const MAX_ASSOCIATED_KEYS: usize = 100;"
+change = "pub const MAX_ASSOCIATED_KEYS: usize = 101;"
+
+[[mutations]]
+name = "err_code_empty_change"
+file = "src/error.rs"
+pattern = "    EmptyChange = 1,"
+change = "    EmptyChange = 5,"
+
+[[mutations]]
+name = "err_code_max_keys"
+file = "src/error.rs"
+pattern = "    MaxKeysLimit = 10,"
+change = "    MaxKeysLimit = 12,"
+
+[[mutations]]
+name = "err_code_threshold_above_total"
+file = "src/error.rs"
+pattern = "    ThresholdAboveTotalWeight = 43,"
+change = "    ThresholdAboveTotalWeight = 44,"
+
+[[mutations]]
+name = "err_code_unknown"
+file = "src/error.rs"
+pattern = "    UnknownFailure = 99"
+change = "    UnknownFailure = 98"
+
+[[mutations]]
+name = "err_add_max_keys_mapped_wrong"
+file = "src/error.rs"
+pattern = "AddKeyFailure::MaxKeysLimit => Error::MaxKeysLimit,"
+change = "AddKeyFailure::MaxKeysLimit => Error::AddKeyPermissionDenied,"
+
+[[mutations]]
+name = "err_add_duplicate_mapped_wrong"
+file = "src/error.rs"
+pattern = "AddKeyFailure::DuplicateKey => Error::ConflictingKey,"
+change = "AddKeyFailure::DuplicateKey => Error::UnknownFailure,"
+
+[[mutations]]
+name = "err_add_permission_mapped_wrong"
+file = "src/error.rs"
+pattern = "AddKeyFailure::PermissionDenied => Error::AddKeyPermissionDenied,"
+change = "AddKeyFailure::PermissionDenied => Error::UpdateKeyPermissionDenied,"
+
+[[mutations]]
+name = "err_update_missing_mapped_wrong"
+file = "src/error.rs"
+pattern = "UpdateKeyFailure::MissingKey => Error::UpdateMissingKey,"
+change = "UpdateKeyFailure::MissingKey => Error::RemoveMissingKey,"
+
+[[mutations]]
+name = "err_update_permission_mapped_wrong"
+file = "src/error.rs"
+pattern = "UpdateKeyFailure::PermissionDenied => Error::UpdateKeyPermissionDenied,"
+change = "UpdateKeyFailure::PermissionDenied => Error::AddKeyPermissionDenied,"
+
+[[mutations]]
+name = "err_update_threshold_mapped_wrong"
+file = "src/error.rs"
+pattern = "UpdateKeyFailure::ThresholdViolation => Error::UpdateKeyThresholdViolation,"
+change = "UpdateKeyFailure::ThresholdViolation => Error::RemoveKeyThresholdViolation,"
+
+[[mutations]]
+name = "err_remove_missing_mapped_wrong"
+file = "src/error.rs"
+pattern = "RemoveKeyFailure::MissingKey => Error::RemoveMissingKey,"
+change = "RemoveKeyFailure::MissingKey => Error::UpdateMissingKey,"
+
+[[mutations]]
+name = "err_remove_permission_mapped_wrong"
+file = "src/error.rs"
+pattern = "RemoveKeyFailure::PermissionDenied => Error::RemoveKeyPermissionDenied,"
+change = "RemoveKeyFailure::PermissionDenied => Error::UpdateKeyPermissionDenied,"
+
+[[mutations]]
+name = "err_remove_threshold_mapped_wrong"
+file = "src/error.rs"
+pattern = "RemoveKeyFailure::ThresholdViolation => Error::RemoveKeyThresholdViolation,"
+change = "RemoveKeyFailure::ThresholdViolation => Error::UpdateKeyThresholdViolation,"
+
+[[mutations]]
+name = "err_threshold_km_dep_swapped"
+file = "src/error.rs"
+pattern = """
+            SetThresholdFailure::KeyManagementThreshold => Error::KeyManagementBelowDeployment,
+            SetThresholdFailure::DeploymentThreshold => Error::DeploymentAboveKeyManagement,
+"""
+change = """
+            SetThresholdFailure::KeyManagementThreshold => Error::DeploymentAboveKeyManagement,
+            SetThresholdFailure::DeploymentThreshold => Error::KeyManagementBelowDeployment,
+"""
+
+[[mutations]]
+name = "err_threshold_permission_mapped_wrong"
+file = "src/error.rs"
+pattern = "SetThresholdFailure::PermissionDeniedError => Error::SetThresholdPermissionDenied,"
+change = "SetThresholdFailure::PermissionDeniedError => Error::UnknownFailure,"
+
+[[mutations]]
+name = "err_threshold_total_mapped_wrong"
+file = "src/error.rs"
+pattern = "SetThresholdFailure::InsufficientTotalWeight => Error::ThresholdAboveTotalWeight,"
+change = "SetThresholdFailure::InsufficientTotalWeight => Error::KeyManagementBelowDeployment,"
+
+[[mutations]]
+name = "err_api_error_code_shifted"
+file = "src/error.rs"
+pattern = "ApiError::User(error.code())"
+change = "ApiError::User(error.code() + 1)"
+
+[[mutations]]
+name = "err_description_duplicated"
+file = "src/error.rs"
+pattern = 'Error::ZeroWeight => "a key to set has weight 0; remove it instead",'
+change = 'Error::ZeroWeight => "a threshold of 0 was requested",'
+
+[[mutations]]
+name = "err_description_empty"
+file = "src/error.rs"
+pattern = 'Error::MaxKeysLimit => "the account would have too many associated keys",'
+change = 'Error::MaxKeysLimit => "",'
+
+[[mutations]]
+name = "err_all_last_entry_lost"
+file = "src/error.rs"
+pattern = """
+    Error::UnknownFailure
+];"""
+change = """
+    Error::ThresholdAboveTotalWeight
+];"""
+
+[[mutations]]
+name = "warn_own_removed_reports_every_removed_key"
+file = "src/plan.rs"
+pattern = """
+    for key in own_keys
+        .iter()
+        .filter(|key| change.remove_keys.contains(key))
+"""
+change = """
+    for key in change
+        .remove_keys
+        .iter()
+"""
+
+[[mutations]]
+name = "warn_own_km_kind_deployment"
+file = "src/plan.rs"
+pattern = """
+            ThresholdKind::KeyManagement,
+            state.key_management,
+"""
+change = """
+            ThresholdKind::Deployment,
+            state.key_management,
+"""
+
+[[mutations]]
+name = "plan_threshold_above_reports_state_total"
+file = "src/plan.rs"
+pattern = """
+                threshold,
+                total_weight
+            });"""
+change = """
+                threshold,
+                total_weight: state.total_weight()
+            });"""
+
+[[mutations]]
+name = "plan_missing_key_checked_before_set_and_removed"
+file = "src/plan.rs"
+pattern = """
+    if let Some(key) = change
+        .remove_keys
+        .iter()
+        .find(|key| change.set_keys.contains_key(key))
+    {
+        return Err(ValidationError::SetAndRemoved(*key));
+    }
+    if let Some(key) = change
+        .remove_keys
+        .iter()
+        .find(|key| !state.associated_keys.contains_key(key))
+    {
+        return Err(ValidationError::RemoveMissingKey(*key));
+    }
+"""
+change = """
+    if let Some(key) = change
+        .remove_keys
+        .iter()
+        .find(|key| !state.associated_keys.contains_key(key))
+    {
+        return Err(ValidationError::RemoveMissingKey(*key));
+    }
+    if let Some(key) = change
+        .remove_keys
+        .iter()
+        .find(|key| change.set_keys.contains_key(key))
+    {
+        return Err(ValidationError::SetAndRemoved(*key));
+    }
+"""
+
+[[mutations]]
+name = "state_weight_of_counts_unassociated"
+file = "src/change.rs"
+pattern = ".filter_map(|key| self.associated_keys.get(key))"
+change = ".filter_map(|key| self.associated_keys.get(key).or(Some(&1)))"
+
+[[mutations]]
+name = "err_from_code_negated"
+file = "src/error.rs"
+pattern = ".find(|error| error.code() == code)"
+change = ".find(|error| error.code() != code)"
+
+[[mutations]]
+name = "err_add_unknown_arm"
+file = "src/error.rs"
+pattern = """
+            AddKeyFailure::PermissionDenied => Error::AddKeyPermissionDenied,
+            _ => Error::UnknownFailure"""
+change = """
+            AddKeyFailure::PermissionDenied => Error::AddKeyPermissionDenied,
+            _ => Error::ConflictingKey"""
+skip = "unreachable: casper-types 6.1 AddKeyFailure has only MaxKeysLimit, DuplicateKey and PermissionDenied, all matched above; the arm exists because the enum is non_exhaustive"
+
+[[mutations]]
+name = "err_update_unknown_arm"
+file = "src/error.rs"
+pattern = """
+            UpdateKeyFailure::ThresholdViolation => Error::UpdateKeyThresholdViolation,
+            _ => Error::UnknownFailure"""
+change = """
+            UpdateKeyFailure::ThresholdViolation => Error::UpdateKeyThresholdViolation,
+            _ => Error::UpdateMissingKey"""
+skip = "unreachable: casper-types 6.1 UpdateKeyFailure has only MissingKey, PermissionDenied and ThresholdViolation, all matched above; the arm exists because the enum is non_exhaustive"
+
+[[mutations]]
+name = "err_remove_unknown_arm"
+file = "src/error.rs"
+pattern = """
+            RemoveKeyFailure::ThresholdViolation => Error::RemoveKeyThresholdViolation,
+            _ => Error::UnknownFailure"""
+change = """
+            RemoveKeyFailure::ThresholdViolation => Error::RemoveKeyThresholdViolation,
+            _ => Error::RemoveMissingKey"""
+skip = "unreachable: casper-types 6.1 RemoveKeyFailure has only MissingKey, PermissionDenied and ThresholdViolation, all matched above; the arm exists because the enum is non_exhaustive"
+
+[[mutations]]
+name = "err_threshold_unknown_arm"
+file = "src/error.rs"
+pattern = """
+            SetThresholdFailure::InsufficientTotalWeight => Error::ThresholdAboveTotalWeight,
+            _ => Error::UnknownFailure"""
+change = """
+            SetThresholdFailure::InsufficientTotalWeight => Error::ThresholdAboveTotalWeight,
+            _ => Error::SetThresholdPermissionDenied"""
+skip = "unreachable: casper-types 6.1 SetThresholdFailure has only the four variants matched above; the arm exists because the enum is non_exhaustive"
+
+[[mutations]]
+name = "plan_after_set_keeps_old_weight"
+file = "src/plan.rs"
+pattern = """
+        after.associated_keys.insert(*key, *weight);
+"""
+change = """
+        after.associated_keys.entry(*key).or_insert(*weight);
+"""
+
+[[mutations]]
+name = "plan_no_spare_before_against_after_km"
+file = "src/plan.rs"
+pattern = "state.total_weight() != state.key_management {"
+change = "state.total_weight() != after.key_management {"
+
+[[mutations]]
+name = "plan_too_many_keys_counts_updates_as_new"
+file = "src/plan.rs"
+pattern = "    if after.associated_keys.len() > MAX_ASSOCIATED_KEYS {"
+change = "    if state.associated_keys.len() + change.set_keys.len() > MAX_ASSOCIATED_KEYS {"
+
+[[mutations]]
+name = "plan_too_many_keys_ignores_removed"
+file = "src/plan.rs"
+pattern = "    if after.associated_keys.len() > MAX_ASSOCIATED_KEYS {"
+change = "    if after.associated_keys.len() + change.remove_keys.len() > MAX_ASSOCIATED_KEYS {"
+skip = "differs from the original only when a change adds keys to a full account and removes as many: plan accepts it, the wasm reverts with MaxKeysLimit because it adds before it removes (reported as a bug in post 1576338601363513404); a test that kills this would pin the bug"
+
+[[mutations]]
+name = "state_weight_of_starts_at_one"
+file = "src/change.rs"
+pattern = ".fold(0u8, |sum, weight|"
+change = ".fold(1u8, |sum, weight|"
+
+[[mutations]]
+name = "state_total_weight_skips_first_key"
+file = "src/change.rs"
+pattern = "self.weight_of(self.associated_keys.keys())"
+change = "self.weight_of(self.associated_keys.keys().skip(1))"
+
+[[mutations]]
+name = "warn_needs_more_weight_of_after"
+file = "src/plan.rs"
+pattern = """
+            weight: signing_weight,
+"""
+change = """
+            weight: after.weight_of(own_keys),
+"""
+
+[[mutations]]
+name = "change_set_key_keeps_first_weight"
+file = "src/change.rs"
+pattern = "self.set_keys.insert(key, weight);"
+change = "self.set_keys.entry(key).or_insert(weight);"
+
+[[mutations]]
+name = "warn_own_below_reports_old_threshold"
+file = "src/plan.rs"
+pattern = """
+                weight: own_weight,
+                threshold
+"""
+change = """
+                weight: own_weight,
+                threshold: before
+"""
+
+[[mutations]]
+name = "plan_threshold_above_reports_total_as_threshold"
+file = "src/plan.rs"
+pattern = """
+                kind,
+                threshold,
+                total_weight
+"""
+change = """
+                kind,
+                threshold: total_weight,
+                total_weight
+"""
+
+[[mutations]]
+name = "plan_zero_km_wrong_kind"
+file = "src/plan.rs"
+pattern = "return Err(ValidationError::ZeroThreshold(ThresholdKind::KeyManagement));"
+change = "return Err(ValidationError::ZeroThreshold(ThresholdKind::Deployment));"
+
+[[mutations]]
+name = "plan_after_from_default"
+file = "src/plan.rs"
+pattern = "let mut after = state.clone();"
+change = "let mut after = AccountState::default();"
+
+[[mutations]]
+name = "warn_no_spare_reports_total_before"
+file = "src/plan.rs"
+pattern = """
+            weight: total_weight
+        });"""
+change = """
+            weight: state.total_weight()
+        });"""
+
+[[mutations]]
+name = "warn_own_dep_threshold_of_state"
+file = "src/plan.rs"
+pattern = """
+            state.deployment,
+            after.deployment
+"""
+change = """
+            state.deployment,
+            state.deployment
+"""
+
+[[mutations]]
+name = "warn_own_km_threshold_of_state"
+file = "src/plan.rs"
+pattern = """
+            state.key_management,
+            after.key_management
+"""
+change = """
+            state.key_management,
+            state.key_management
+"""
+
+[[mutations]]
+name = "warn_needs_more_required_is_signing_weight"
+file = "src/plan.rs"
+pattern = """
+            required: state.key_management
+"""
+change = """
+            required: signing_weight
+"""
+
+[[mutations]]
+name = "plan_deployment_km_checked_before_total"
+file = "src/plan.rs"
+pattern = """
+    let total_weight = after.total_weight();
+    for (kind, threshold) in [
+        (ThresholdKind::Deployment, after.deployment),
+        (ThresholdKind::KeyManagement, after.key_management)
+    ] {
+        if threshold > total_weight {
+            return Err(ValidationError::ThresholdAboveTotalWeight {
+                kind,
+                threshold,
+                total_weight
+            });
+        }
+    }
+    if after.deployment > after.key_management {
+        return Err(ValidationError::DeploymentAboveKeyManagement {
+            deployment: after.deployment,
+            key_management: after.key_management
+        });
+    }
+"""
+change = """
+    if after.deployment > after.key_management {
+        return Err(ValidationError::DeploymentAboveKeyManagement {
+            deployment: after.deployment,
+            key_management: after.key_management
+        });
+    }
+    let total_weight = after.total_weight();
+    for (kind, threshold) in [
+        (ThresholdKind::Deployment, after.deployment),
+        (ThresholdKind::KeyManagement, after.key_management)
+    ] {
+        if threshold > total_weight {
+            return Err(ValidationError::ThresholdAboveTotalWeight {
+                kind,
+                threshold,
+                total_weight
+            });
+        }
+    }
+"""

@@ -187,4 +187,29 @@ mod tests {
         assert_eq!(start, 11);
         assert!(pairs.is_empty());
     }
+
+    #[test]
+    fn flags_before_the_word_are_skipped() {
+        let (start, pairs) = complete(&sample(), &builtins(), "inspect --json To", 17);
+        assert_eq!(start, 15);
+        assert_eq!(names(&pairs), vec!["Token"]);
+    }
+
+    #[test]
+    fn candidates_are_sorted_and_unique() {
+        let (_, pairs) = complete(&sample(), &builtins(), "", 0);
+        assert_eq!(
+            names(&pairs),
+            vec!["deploy", "exit", "help", "inspect", "quit", "status"]
+        );
+        let (_, pairs) = complete(&sample(), &["status".to_string()], "st", 2);
+        assert_eq!(names(&pairs), vec!["status"]);
+    }
+
+    #[test]
+    fn only_the_text_before_the_cursor_counts() {
+        let (start, pairs) = complete(&sample(), &builtins(), "inspect To", 7);
+        assert_eq!(start, 0);
+        assert_eq!(names(&pairs), vec!["inspect"]);
+    }
 }

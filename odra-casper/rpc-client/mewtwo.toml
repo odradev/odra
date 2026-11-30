@@ -1,0 +1,1600 @@
+[mewtwo]
+build-command = "cargo build -p odra-casper-rpc-client --lib"
+test-all-command = "cargo test -p odra-casper-rpc-client --lib"
+test-one-command = "cargo test -p odra-casper-rpc-client --lib -- --exact TEST_NAME"
+timeout-seconds = 60
+
+[[mutations]]
+name = "utils_retry_one_attempt_more"
+file = "src/utils.rs"
+pattern = "for attempt in 1..RATE_LIMIT_ATTEMPTS {"
+change = "for attempt in 1..=RATE_LIMIT_ATTEMPTS {"
+
+[[mutations]]
+name = "utils_retry_delay_not_doubled"
+file = "src/utils.rs"
+pattern = "delay *= 2;"
+change = "delay *= 1;"
+
+[[mutations]]
+name = "utils_retry_no_sleep"
+file = "src/utils.rs"
+pattern = """
+tokio::time::sleep(delay).await;
+                delay"""
+change = "delay"
+
+[[mutations]]
+name = "utils_retry_base_delay"
+file = "src/utils.rs"
+pattern = "Duration::from_millis(200);"
+change = "Duration::from_millis(100);"
+
+[[mutations]]
+name = "utils_retry_attempts_constant"
+file = "src/utils.rs"
+pattern = "const RATE_LIMIT_ATTEMPTS: u32 = 5;"
+change = "const RATE_LIMIT_ATTEMPTS: u32 = 4;"
+
+[[mutations]]
+name = "utils_rate_limited_rpc_error_ignored"
+file = "src/utils.rs"
+pattern = '.is_some_and(|data| data.to_string().contains("throttled")),'
+change = '.is_some_and(|data| data.to_string().contains("throttled")) && false,'
+
+[[mutations]]
+name = "utils_rate_limited_any_rpc_error"
+file = "src/utils.rs"
+pattern = '.is_some_and(|data| data.to_string().contains("throttled")),'
+change = '.is_none_or(|data| data.to_string().contains("throttled")),'
+
+[[mutations]]
+name = "utils_rate_limited_other_true"
+file = "src/utils.rs"
+pattern = """
+            _ => false
+"""
+change = """
+            _ => true
+"""
+
+[[mutations]]
+name = "utils_cli_error_not_rate_limited"
+file = "src/utils.rs"
+pattern = "matches!(self, casper_client::cli::CliError::Core(e) if e.is_rate_limited())"
+change = "matches!(self, casper_client::cli::CliError::Core(e) if !e.is_rate_limited())"
+
+[[mutations]]
+name = "utils_env_variable_error_name"
+file = "src/utils.rs"
+pattern = "LivenetError::EnvVariableNotSet(name.to_string())"
+change = "LivenetError::EnvVariableNotSet(String::new())"
+
+[[mutations]]
+name = "utils_wasm_parent_dirs_not_searched"
+file = "src/utils.rs"
+pattern = "while current_dir != project_root {"
+change = "while false && current_dir != project_root {"
+
+[[mutations]]
+name = "utils_wasm_root_not_checked"
+file = "src/utils.rs"
+pattern = """
+    checked_paths.push(path.clone());
+    if path.exists() {"""
+change = """
+    checked_paths.push(path.clone());
+    if false {"""
+
+[[mutations]]
+name = "utils_wasm_extension_dropped"
+file = "src/utils.rs"
+pattern = """
+        .join(wasm_file_name)
+        .with_extension("wasm");"""
+change = "        .join(wasm_file_name);"
+
+[[mutations]]
+name = "utils_wasm_dir_dropped"
+file = "src/utils.rs"
+pattern = 'let contract_path = PathBuf::from("wasm")'
+change = 'let contract_path = PathBuf::from("")'
+
+[[mutations]]
+name = "log_from_str_warn_as_info"
+file = "src/log.rs"
+pattern = '"warn" => LogLevel::Warn,'
+change = '"warn" => LogLevel::Info,'
+
+[[mutations]]
+name = "log_from_str_not_lowercased"
+file = "src/log.rs"
+pattern = "match s.to_lowercase().as_str() {"
+change = "match s {"
+
+[[mutations]]
+name = "log_from_str_default_debug"
+file = "src/log.rs"
+pattern = "_ => LogLevel::Info // Default to info"
+change = "_ => LogLevel::Debug // Default to info"
+
+[[mutations]]
+name = "log_should_log_strict"
+file = "src/log.rs"
+pattern = "get_log_level() >= level"
+change = "get_log_level() > level"
+
+[[mutations]]
+name = "log_none_level_logs_errors"
+file = "src/log.rs"
+pattern = '"none" => LogLevel::None,'
+change = '"none" => LogLevel::Error,'
+
+[[mutations]]
+name = "error_message_execution_prefixed"
+file = "src/error.rs"
+pattern = "LivenetError::ExecutionError(error_message) => error_message.to_string(),"
+change = ""
+
+[[mutations]]
+name = "error_message_rpc_failure_changed"
+file = "src/error.rs"
+pattern = 'LivenetError::RpcCommunicationFailure => "Livenet communication error".to_string(),'
+change = "LivenetError::RpcCommunicationFailure => String::new(),"
+
+[[mutations]]
+name = "error_env_variable_message"
+file = "src/error.rs"
+pattern = '#[error("Environment variable {0} must be set. Have you setup your .env file?")]'
+change = '#[error("Environment variable must be set. Have you setup your .env file?")]'
+
+[[mutations]]
+name = "config_default_ttl"
+file = "src/casper_client/configuration.rs"
+pattern = "const DEFAULT_TTL: u32 = 5 * 60;"
+change = "const DEFAULT_TTL: u32 = 5 * 6;"
+
+[[mutations]]
+name = "config_default_gas_tolerance"
+file = "src/casper_client/configuration.rs"
+pattern = "const DEFAULT_GAS_TOLERANCE: u8 = 1;"
+change = "const DEFAULT_GAS_TOLERANCE: u8 = 2;"
+
+[[mutations]]
+name = "config_ttl_env_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = """
+        let ttl = get_optional_env_variable(ENV_TTL)
+            .and_then(|ttl| ttl.parse::<u32>().ok())
+            .unwrap_or(DEFAULT_TTL);"""
+change = "        let ttl = DEFAULT_TTL;"
+
+[[mutations]]
+name = "config_gas_tolerance_env_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = """
+        let gas_price_tolerance = get_optional_env_variable(ENV_GAS_PRICE_TOLERANCE)
+            .and_then(|ttl| ttl.parse::<u8>().ok())
+            .unwrap_or(DEFAULT_GAS_TOLERANCE);"""
+change = "        let gas_price_tolerance = DEFAULT_GAS_TOLERANCE;"
+
+[[mutations]]
+name = "config_chain_name_from_events_var"
+file = "src/casper_client/configuration.rs"
+pattern = "let chain_name = get_env_variable(ENV_CHAIN_NAME)?;"
+change = "let chain_name = get_env_variable(ENV_EVENTS_ADDRESS)?;"
+
+[[mutations]]
+name = "config_events_url_optional"
+file = "src/casper_client/configuration.rs"
+pattern = "let events_url = get_env_variable(ENV_EVENTS_ADDRESS)?;"
+change = "let events_url = get_optional_env_variable(ENV_EVENTS_ADDRESS).unwrap_or_default();"
+
+[[mutations]]
+name = "config_state_root_hash_not_trimmed"
+file = "src/casper_client/configuration.rs"
+pattern = "Digest::from_hex(hex.trim())"
+change = "Digest::from_hex(hex)"
+
+[[mutations]]
+name = "config_state_root_hash_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = "let state_root_hash = match get_optional_env_variable(ENV_STATE_ROOT_HASH) {"
+change = "let state_root_hash = match None::<String> {"
+
+[[mutations]]
+name = "config_state_root_hash_invalid_ignored"
+file = "src/casper_client/configuration.rs"
+pattern = """
+                    "{ENV_STATE_ROOT_HASH} is not a valid state root hash: {e}"
+                ))
+            })?)"""
+change = """
+                    "{ENV_STATE_ROOT_HASH} is not a valid state root hash: {e}"
+                ))
+            }).ok()).flatten()"""
+
+[[mutations]]
+name = "config_cspr_cloud_token_dropped"
+file = "src/casper_client/configuration.rs"
+pattern = "cspr_cloud_auth_token: get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN),"
+change = "cspr_cloud_auth_token: None,"
+
+[[mutations]]
+name = "config_extra_keys_start_at_two"
+file = "src/casper_client/configuration.rs"
+pattern = "let mut i = 1;"
+change = "let mut i = 2;"
+
+[[mutations]]
+name = "config_extra_key_path_not_recorded"
+file = "src/casper_client/configuration.rs"
+pattern = "secret_key_paths.push(key_filename);"
+change = "drop(key_filename);"
+
+[[mutations]]
+name = "config_main_key_path_not_recorded"
+file = "src/casper_client/configuration.rs"
+pattern = "secret_key_paths.push(file_name);"
+change = "drop(file_name);"
+
+[[mutations]]
+name = "config_env_file_extension_dropped"
+file = "src/casper_client/configuration.rs"
+pattern = 'PathBuf::from(additional_env_file).with_extension("env");'
+change = "PathBuf::from(additional_env_file);"
+
+[[mutations]]
+name = "config_env_file_not_loaded"
+file = "src/casper_client/configuration.rs"
+pattern = "dotenvy::from_filename(filename).ok();"
+change = "drop(filename);"
+
+[[mutations]]
+name = "config_rpc_address_suffix"
+file = "src/casper_client/configuration.rs"
+pattern = 'format!("{}/rpc", self.node_address())'
+change = 'format!("{}rpc", self.node_address())'
+
+[[mutations]]
+name = "config_ttl_in_millis"
+file = "src/casper_client/configuration.rs"
+pattern = "TimeDiff::from_seconds(self.ttl)"
+change = "TimeDiff::from_millis(self.ttl as u64)"
+
+[[mutations]]
+name = "config_testnet_url_dropped"
+file = "src/casper_client/configuration.rs"
+pattern = '"casper-test" => Some('
+change = '"casper-testnet" => Some('
+
+[[mutations]]
+name = "config_mainnet_url_to_testnet"
+file = "src/casper_client/configuration.rs"
+pattern = '"casper" => Some(format!("https://cspr.live/transaction/{}", transaction_id)),'
+change = '"casper" => Some(format!("https://testnet.cspr.live/transaction/{}", transaction_id)),'
+
+[[mutations]]
+name = "config_unknown_chain_has_url"
+file = "src/casper_client/configuration.rs"
+pattern = """
+            _ => None
+        }
+    }
+}"""
+change = """
+            _ => Some(transaction_id.to_string())
+        }
+    }
+}"""
+
+[[mutations]]
+name = "tx_deploy_gas_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        if self.gas.is_zero() {
+            return Err(LivenetError::GasNotSet);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "tx_deploy_key_name_arg_wrong"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .get(PACKAGE_HASH_KEY_NAME_ARG)
+            .ok_or_else(|| {"""
+change = """
+            .get(PACKAGE_HASH_ARG)
+            .ok_or_else(|| {"""
+
+[[mutations]]
+name = "tx_deploy_missing_arg_message"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    "Missing required argument: {}",
+                    PACKAGE_HASH_KEY_NAME_ARG"""
+change = """
+                    "Missing required argument: {}",
+                    PACKAGE_HASH_ARG"""
+
+[[mutations]]
+name = "tx_deploy_file_name_without_extension"
+file = "src/casper_client/transactions.rs"
+pattern = 'GasEntry::WasmDeploy(format!("{}.wasm", contract_name));'
+change = "GasEntry::WasmDeploy(contract_name.to_string());"
+skip = "needs a node/nctl (no-keys rule): the gas entry is recorded only after the node executed the deploy; offline the transaction stops at ensure_not_pinned before process_transaction"
+
+[[mutations]]
+name = "tx_proxy_not_pinned_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction = self.new_wasm_deploy_transaction(module_bytes, args, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());
+        self.ensure_not_pinned()?;"""
+change = """
+        let transaction = self.new_wasm_deploy_transaction(module_bytes, args, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());"""
+
+[[mutations]]
+name = "tx_call_not_pinned_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction = self.new_call_transaction(addr, call_def, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());
+        self.ensure_not_pinned()?;"""
+change = """
+        let transaction = self.new_call_transaction(addr, call_def, timestamp)?;
+        log::debug(serde_json::to_string_pretty(&transaction).unwrap());"""
+
+[[mutations]]
+name = "tx_put_not_pinned_check_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        log::debug("[TX] Starting event watcher before sending transaction...");
+        self.ensure_not_pinned()?;"""
+change = '        log::debug("[TX] Starting event watcher before sending transaction...");'
+
+[[mutations]]
+name = "tx_proxy_accepts_accounts"
+file = "src/casper_client/transactions.rs"
+pattern = "let hash = address.as_contract_package_hash().ok_or_else(|| {"
+change = "let hash = address.as_contract_package_hash().copied().or(Some(Default::default())).ok_or_else(|| {"
+
+[[mutations]]
+name = "tx_process_keeps_state_root_hash"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        self.invalidate_state_root_hash();
+        self.record_messages"""
+change = "        self.record_messages"
+
+[[mutations]]
+name = "tx_process_messages_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = "self.record_messages(processed.messages);"
+change = "drop(processed.messages);"
+
+[[mutations]]
+name = "tx_process_v1_failure_ok"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    Err(LivenetError::ExecutionError(error_message.to_string()))
+                }
+                Success"""
+change = """
+                    let _ = error_message;
+                    Ok(())
+                }
+                Success"""
+
+[[mutations]]
+name = "tx_process_v2_failure_ok"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    Err(LivenetError::ExecutionError(error_message.to_string()))
+                }
+            }
+        }"""
+change = """
+                    let _ = error_message;
+                    Ok(())
+                }
+            }
+        }"""
+
+[[mutations]]
+name = "tx_consumed_gas_v1_zero"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        ExecutionResult::V1(Failure { cost, .. }) | ExecutionResult::V1(Success { cost, .. }) => {
+            *cost
+        }"""
+change = """
+        ExecutionResult::V1(Failure { .. }) | ExecutionResult::V1(Success { .. }) => {
+            U512::zero()
+        }"""
+
+[[mutations]]
+name = "tx_consumed_gas_v2_cost"
+file = "src/casper_client/transactions.rs"
+pattern = "ExecutionResult::V2(r) => r.consumed.value()"
+change = "ExecutionResult::V2(r) => r.cost"
+
+[[mutations]]
+name = "tx_wasm_not_install_upgrade"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction_builder = TransactionV1Builder::new_session(
+            true,"""
+change = """
+        let transaction_builder = TransactionV1Builder::new_session(
+            false,"""
+
+[[mutations]]
+name = "tx_wasm_args_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            transaction_builder
+                .with_runtime_args(args)
+                .with_ttl(self.configuration.ttl())"""
+change = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())"""
+
+[[mutations]]
+name = "tx_wasm_ttl_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                .with_runtime_args(args)
+                .with_ttl(self.configuration.ttl())"""
+change = "                .with_runtime_args(args)"
+
+[[mutations]]
+name = "tx_wasm_timestamp_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                .with_pricing_mode(self.pricing_mode())
+                .with_secret_key(self.secret_key())
+                .with_timestamp(timestamp)"""
+change = """
+                .with_pricing_mode(self.pricing_mode())
+                .with_secret_key(self.secret_key())"""
+
+[[mutations]]
+name = "tx_pricing_mode_payment_zero"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            payment_amount: self.gas.as_u64(),
+"""
+change = """
+            payment_amount: 0,
+"""
+
+[[mutations]]
+name = "tx_pricing_mode_tolerance_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: self.configuration.gas_price_tolerance(),"""
+change = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: 1,"""
+
+[[mutations]]
+name = "tx_pricing_mode_not_standard"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: self.configuration.gas_price_tolerance(),
+            standard_payment: true"""
+change = """
+            payment_amount: self.gas.as_u64(),
+            gas_price_tolerance: self.configuration.gas_price_tolerance(),
+            standard_payment: false"""
+
+[[mutations]]
+name = "tx_transfer_gas_constant"
+file = "src/casper_client/transactions.rs"
+pattern = "const NATIVE_TRANSFER_GAS: u64 = 100_000_000u64;"
+change = "const NATIVE_TRANSFER_GAS: u64 = 10_000_000u64;"
+
+[[mutations]]
+name = "tx_transfer_tolerance_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    payment_amount: NATIVE_TRANSFER_GAS,
+                    gas_price_tolerance: self.configuration.gas_price_tolerance(),"""
+change = """
+                    payment_amount: NATIVE_TRANSFER_GAS,
+                    gas_price_tolerance: 1,"""
+
+[[mutations]]
+name = "tx_transfer_target_error_variant"
+file = "src/casper_client/transactions.rs"
+pattern = """
+.ok_or(LivenetError::InvalidTransferTarget(to))?
+        );"""
+change = """
+.ok_or(LivenetError::InvalidTransaction)?
+        );"""
+
+[[mutations]]
+name = "tx_transfer_chain_name_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name(self.configuration.chain_name())
+                .with_pricing_mode(PricingMode::PaymentLimited {
+                    payment_amount: NATIVE_TRANSFER_GAS,"""
+change = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name("casper")
+                .with_pricing_mode(PricingMode::PaymentLimited {
+                    payment_amount: NATIVE_TRANSFER_GAS,"""
+
+[[mutations]]
+name = "tx_call_payment_without_amount"
+file = "src/casper_client/transactions.rs"
+pattern = "payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),"
+change = "payment_amount: self.gas.as_u64(),"
+
+[[mutations]]
+name = "tx_call_args_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .with_runtime_args(call_def.args().clone())
+"""
+change = ""
+
+[[mutations]]
+name = "tx_call_tolerance_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),
+                gas_price_tolerance: self.configuration.gas_price_tolerance(),"""
+change = """
+                payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),
+                gas_price_tolerance: 1,"""
+
+[[mutations]]
+name = "tx_call_timestamp_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .with_timestamp(timestamp)
+            .with_runtime_args(call_def.args().clone())"""
+change = "            .with_runtime_args(call_def.args().clone())"
+
+[[mutations]]
+name = "tx_call_target_error_variant"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .ok_or(LivenetError::InvalidTransferTarget(to))?;
+        let transaction_builder = TransactionV1Builder::new_targeting_package("""
+change = """
+            .ok_or(LivenetError::InvalidTransaction)?;
+        let transaction_builder = TransactionV1Builder::new_targeting_package("""
+
+[[mutations]]
+name = "tx_put_error_hint_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = 'let data = if data.contains("no such addressable entity") {'
+change = 'let data = if data.contains("no such addressable entity") && false {'
+
+[[mutations]]
+name = "tx_put_error_no_data_text"
+file = "src/casper_client/transactions.rs"
+pattern = '.map_or_else(|| "No data".to_string(), |d| d.to_string());'
+change = ".map_or_else(String::new, |d| d.to_string());"
+
+[[mutations]]
+name = "tx_put_error_method_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = "LivenetError::RpcRequestError(rpc_method.to_string(), data)"
+change = "LivenetError::RpcRequestError(String::new(), data)"
+
+[[mutations]]
+name = "tx_put_error_other_message"
+file = "src/casper_client/transactions.rs"
+pattern = '_ => LivenetError::ExecutionError(format!("Failed to put transaction: {}", e))'
+change = "_ => LivenetError::ExecutionError(e.to_string())"
+
+[[mutations]]
+name = "client_cache_reset_never"
+file = "src/casper_client.rs"
+pattern = "if self.state_root_hash != Some(state_root_hash) {"
+change = "if self.state_root_hash.is_none() {"
+
+[[mutations]]
+name = "client_cache_reset_keeps_global_state"
+file = "src/casper_client.rs"
+pattern = """
+            self.global_state.clear();
+"""
+change = ""
+
+[[mutations]]
+name = "client_cache_reset_keeps_dictionary"
+file = "src/casper_client.rs"
+pattern = """
+            self.dictionary.clear();
+"""
+change = ""
+
+[[mutations]]
+name = "client_record_messages_string_payloads_too"
+file = "src/casper_client.rs"
+pattern = """
+            if let MessagePayload::Bytes(bytes) = message.payload() {
+                native_events
+                    .entry(*message.entity_addr())
+                    .or_default()
+                    .push(bytes.clone());
+            }"""
+change = """
+            let bytes = match message.payload() {
+                MessagePayload::Bytes(bytes) => bytes.clone(),
+                MessagePayload::String(s) => Bytes::from(s.as_bytes().to_vec())
+            };
+            native_events
+                .entry(*message.entity_addr())
+                .or_default()
+                .push(bytes);"""
+
+[[mutations]]
+name = "client_record_gas_last_not_set"
+file = "src/casper_client.rs"
+pattern = """
+        *self.last_transaction_gas.borrow_mut() = gas;
+"""
+change = """
+        let _ = gas;
+"""
+
+[[mutations]]
+name = "client_native_events_count_first_entity_only"
+file = "src/casper_client.rs"
+pattern = """
+        entity_addrs
+            .iter()
+            .map(|entity_addr| native_events.get(entity_addr).map_or(0, Vec::len))
+            .sum()"""
+change = """
+        entity_addrs
+            .iter()
+            .take(1)
+            .map(|entity_addr| native_events.get(entity_addr).map_or(0, Vec::len))
+            .sum()"""
+
+[[mutations]]
+name = "client_native_event_newest_entity_first"
+file = "src/casper_client.rs"
+pattern = """
+            .iter()
+            .flat_map(|entity_addr| native_events.get(entity_addr).into_iter().flatten())"""
+change = """
+            .iter()
+            .rev()
+            .flat_map(|entity_addr| native_events.get(entity_addr).into_iter().flatten())"""
+
+[[mutations]]
+name = "client_native_event_off_by_one"
+file = "src/casper_client.rs"
+pattern = """
+            .nth(index)
+"""
+change = """
+            .nth(index + 1)
+"""
+
+[[mutations]]
+name = "client_cached_global_state_ignores_path"
+file = "src/casper_client.rs"
+pattern = "cache.global_state.get(&(*key, path.to_vec())).cloned()"
+change = "cache.global_state.get(&(*key, vec![])).cloned()"
+
+[[mutations]]
+name = "client_cache_global_state_no_reset"
+file = "src/casper_client.rs"
+pattern = """
+        cache.reset_to(state_root_hash);
+        cache.global_state.insert((key, path), value);"""
+change = "        cache.global_state.insert((key, path), value);"
+
+[[mutations]]
+name = "client_cached_dictionary_no_reset"
+file = "src/casper_client.rs"
+pattern = """
+        cache.reset_to(state_root_hash);
+        cache.dictionary.get(item).cloned()"""
+change = "        cache.dictionary.get(item).cloned()"
+
+[[mutations]]
+name = "client_cached_state_root_ttl_ignored"
+file = "src/casper_client.rs"
+pattern = ".filter(|(_, fetched_at)| fetched_at.elapsed() < STATE_ROOT_HASH_TTL)"
+change = ".filter(|(_, fetched_at)| fetched_at.elapsed() < STATE_ROOT_HASH_TTL * 1000)"
+
+[[mutations]]
+name = "client_cached_state_root_ttl_zero"
+file = "src/casper_client.rs"
+pattern = "const STATE_ROOT_HASH_TTL: Duration = Duration::from_secs(5);"
+change = "const STATE_ROOT_HASH_TTL: Duration = Duration::from_secs(0);"
+
+[[mutations]]
+name = "client_pinned_hash_not_kept"
+file = "src/casper_client.rs"
+pattern = """
+            pinned_state_root_hash: configuration.state_root_hash,
+"""
+change = """
+            pinned_state_root_hash: None,
+"""
+
+[[mutations]]
+name = "client_pinned_accessor_none"
+file = "src/casper_client.rs"
+pattern = """
+    pub fn pinned_state_root_hash(&self) -> Option<Digest> {
+        self.pinned_state_root_hash"""
+change = """
+    pub fn pinned_state_root_hash(&self) -> Option<Digest> {
+        None"""
+
+[[mutations]]
+name = "client_pinned_error_message_without_hash"
+file = "src/casper_client.rs"
+pattern = """
+                 ({ENV_STATE_ROOT_HASH})",
+                base16::encode_lower(&digest)"""
+change = """
+                 ({ENV_STATE_ROOT_HASH})",
+                """""
+
+[[mutations]]
+name = "accounts_set_gas_ignored"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        self.gas = gas.into();
+"""
+change = """
+        let _ = gas;
+"""
+
+[[mutations]]
+name = "accounts_public_key_first_account"
+file = "src/casper_client/accounts.rs"
+pattern = "PublicKey::from(&self.configuration.secret_keys[self.active_account])"
+change = "PublicKey::from(&self.configuration.secret_keys[0])"
+
+[[mutations]]
+name = "accounts_secret_key_first_account"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        &self.configuration.secret_keys[self.active_account]
+"""
+change = """
+        &self.configuration.secret_keys[0]
+"""
+
+[[mutations]]
+name = "accounts_sign_with_active_key"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        let secret_key = self.address_secret_key(address);
+        let public_key = &PublicKey::from(secret_key);"""
+change = """
+        let secret_key = self.secret_key();
+        let public_key = &PublicKey::from(secret_key);"""
+
+[[mutations]]
+name = "accounts_get_account_bound_off_by_one"
+file = "src/casper_client/accounts.rs"
+pattern = "if index >= self.secret_keys().len() {"
+change = "if index > self.secret_keys().len() {"
+
+[[mutations]]
+name = "accounts_set_caller_unknown_ignored"
+file = "src/casper_client/accounts.rs"
+pattern = """
+            None => panic!("Key for address {:?} is not loaded", address)
+        }
+    }
+
+    fn address_secret_key"""
+change = """
+            None => {}
+        }
+    }
+
+    fn address_secret_key"""
+
+[[mutations]]
+name = "accounts_address_public_key_active"
+file = "src/casper_client/accounts.rs"
+pattern = """
+        PublicKey::from(self.address_secret_key(address))
+"""
+change = """
+        let _ = address;
+        self.public_key()
+"""
+
+[[mutations]]
+name = "node_era_duration_millis_as_seconds"
+file = "src/casper_client/node.rs"
+pattern = """
+        Ok(time_diff.millis())
+"""
+change = """
+        Ok(time_diff.millis() / 1000)
+"""
+
+[[mutations]]
+name = "node_era_duration_not_string_ok"
+file = "src/casper_client/node.rs"
+pattern = "let era_duration_str = era_duration.as_str().ok_or_else(|| {"
+change = 'let era_duration_str = era_duration.as_str().or(Some("0s")).ok_or_else(|| {'
+
+[[mutations]]
+name = "q_get_value_wrong_dictionary"
+file = "src/casper_client/queries.rs"
+pattern = "self.get_dictionary_value_async(address, STATE_KEY, key)"
+change = "self.get_dictionary_value_async(address, EVENTS, key)"
+
+[[mutations]]
+name = "q_named_value_path_dropped"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(Key::Hash(entity_hash.value()), Some(name.to_string()))"
+change = ".query_global_state_maybe(Key::Hash(entity_hash.value()), None)"
+
+[[mutations]]
+name = "q_named_value_package_key"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(Key::Hash(entity_hash.value()), Some(name.to_string()))"
+change = ".query_global_state_maybe(address.as_key(), Some(name.to_string()))"
+
+[[mutations]]
+name = "q_named_value_serialized_bytes"
+file = "src/casper_client/queries.rs"
+pattern = "Some(CLValue(value)) => Ok(Some(Bytes::from(value.inner_bytes().as_slice()))),"
+change = "Some(CLValue(value)) => Ok(Some(Bytes::from(casper_types::bytesrepr::ToBytes::to_bytes(&value).unwrap()))),"
+
+[[mutations]]
+name = "q_named_value_other_value_none"
+file = "src/casper_client/queries.rs"
+pattern = """
+            Some(value) => Err(ClientError(format!(
+                "Couldn't get {} from {:?}, instead of CLValue got {:?}",
+                name,
+                address.to_formatted_string(),
+                value
+            )))"""
+change = "            Some(_value) => Ok(None)"
+
+[[mutations]]
+name = "q_proxy_result_path_dropped"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(self.caller().as_key(), Some(RESULT_KEY.to_string()))"
+change = ".query_global_state_maybe(self.caller().as_key(), None)"
+
+[[mutations]]
+name = "q_dictionary_key_lossy"
+file = "src/casper_client/queries.rs"
+pattern = "let key = String::from_utf8(key.to_vec())"
+change = "let key = Ok::<String, ()>(String::from_utf8_lossy(key).into_owned())"
+
+[[mutations]]
+name = "q_has_contract_account_queried"
+file = "src/casper_client/queries.rs"
+pattern = """
+        if !address.is_contract() {
+            return Ok(false);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "q_has_contract_legacy_package_missed"
+file = "src/casper_client/queries.rs"
+pattern = "Some(StoredValue::SmartContract(_) | StoredValue::ContractPackage(_))"
+change = "Some(StoredValue::SmartContract(_))"
+
+[[mutations]]
+name = "q_has_contract_new_package_missed"
+file = "src/casper_client/queries.rs"
+pattern = "Some(StoredValue::SmartContract(_) | StoredValue::ContractPackage(_))"
+change = "Some(StoredValue::ContractPackage(_))"
+
+[[mutations]]
+name = "q_main_purse_account_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::Account(account) => Ok(account.main_purse()),
+"""
+change = ""
+
+[[mutations]]
+name = "q_main_purse_clvalue_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            CLValue(value) => value.into_t().map_err(|e| {
+                ClientError(format!(
+                    "Failed to convert CLValue to URef for address: {:?}, error: {:?}",
+                    address.to_formatted_string(),
+                    e
+                ))
+            }),"""
+change = ""
+
+[[mutations]]
+name = "q_main_purse_contract_named_key"
+file = "src/casper_client/queries.rs"
+pattern = """
+                                .get(CONTRACT_MAIN_PURSE)
+"""
+change = """
+                                .get("main_purse")
+"""
+
+[[mutations]]
+name = "q_main_purse_package_key_queried"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(Key::Hash(last_version.value()), None)"
+change = ".query_global_state_maybe(address.as_key(), None)"
+
+[[mutations]]
+name = "q_main_purse_first_version"
+file = "src/casper_client/queries.rs"
+pattern = "let last_version = contract_package.current_contract_hash().ok_or_else(|| {"
+change = "let last_version = contract_package.versions().values().next().copied().ok_or_else(|| {"
+
+[[mutations]]
+name = "q_event_index_shifted"
+file = "src/casper_client/queries.rs"
+pattern = "self.query_dict(contract_address, EVENTS.to_string(), index.to_string())"
+change = "self.query_dict(contract_address, EVENTS.to_string(), (index + 1).to_string())"
+
+[[mutations]]
+name = "q_event_missing_empty"
+file = "src/casper_client/queries.rs"
+pattern = """
+            .await?
+            .ok_or_else(|| {
+                ClientError(format!(
+                    "No event at index {index} for contract {}","""
+change = """
+            .await?
+            .or(Some(Bytes::new()))
+            .ok_or_else(|| {
+                ClientError(format!(
+                    "No event at index {index} for contract {}","""
+
+[[mutations]]
+name = "q_events_count_missing_zero"
+file = "src/casper_client/queries.rs"
+pattern = """
+            .transpose()
+"""
+change = """
+            .transpose()
+            .map(|count| count.or(Some(0)))
+"""
+
+[[mutations]]
+name = "q_entity_addrs_legacy_last_only"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::ContractPackage(package) => Ok(package
+                .versions()
+                .values()"""
+change = """
+            StoredValue::ContractPackage(package) => Ok(package
+                .versions()
+                .values()
+                .skip(1)"""
+
+[[mutations]]
+name = "q_entity_addrs_new_last_only"
+file = "src/casper_client/queries.rs"
+pattern = """
+                .contract_hashes()
+                .map(|hash| EntityAddr::SmartContract(hash.value()))"""
+change = """
+                .contract_hashes()
+                .skip(1)
+                .map(|hash| EntityAddr::SmartContract(hash.value()))"""
+
+[[mutations]]
+name = "q_entity_addr_legacy_first_version"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::ContractPackage(package) => package
+                .current_contract_hash()"""
+change = """
+            StoredValue::ContractPackage(package) => package
+                .versions()
+                .values()
+                .next()
+                .copied()"""
+
+[[mutations]]
+name = "q_entity_addr_new_first_version"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::SmartContract(package) => package
+                .current_entity_hash()"""
+change = """
+            StoredValue::SmartContract(package) => package
+                .versions()
+                .contract_hashes()
+                .next()"""
+
+[[mutations]]
+name = "q_package_missing_none_error"
+file = "src/casper_client/queries.rs"
+pattern = '                    "No contract found at {}",'
+change = '                    "No package found at {}",'
+
+[[mutations]]
+name = "q_dict_cache_key_package_address"
+file = "src/casper_client/queries.rs"
+pattern = "let hash_addr = Key::Hash(entity_addr.value()).to_formatted_string();"
+change = "let hash_addr = address.as_key().to_formatted_string();"
+
+[[mutations]]
+name = "q_global_state_path_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            Some(string) => vec![string]
+"""
+change = """
+            Some(_string) => vec![]
+"""
+
+[[mutations]]
+name = "validators_info_other_bid_some"
+file = "src/casper_client/validators.rs"
+pattern = "Ok(Some(StoredValue::BidKind(BidKind::Validator(bid)))) => Some(*bid),"
+change = "Ok(Some(StoredValue::BidKind(BidKind::Validator(_bid)))) => None,"
+
+[[mutations]]
+name = "validators_info_key_of_delegator"
+file = "src/casper_client/validators.rs"
+pattern = "let key = Key::BidAddr(BidAddr::Validator(validator.to_account_hash()));"
+change = "let key = Key::BidAddr(BidAddr::Validator(casper_types::account::AccountHash::new([0; 32])));"
+
+[[mutations]]
+name = "validators_delegated_no_bid_panics"
+file = "src/casper_client/validators.rs"
+pattern = """
+            Ok(None) => U512::zero(),
+"""
+change = """
+            Ok(None) => panic!("no bid"),
+"""
+
+[[mutations]]
+name = "validators_delegated_amount_zero"
+file = "src/casper_client/validators.rs"
+pattern = "bid_kind.staked_amount().unwrap_or_default()"
+change = "U512::zero()"
+
+[[mutations]]
+name = "validators_delegated_unknown_delegator_panics"
+file = "src/casper_client/validators.rs"
+pattern = """
+            Err(_) => return U512::zero()
+"""
+change = """
+            Err(e) => panic!("{}", e)
+"""
+
+[[mutations]]
+name = "em_deploy_hash_ignored"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+        .or_else(|| hash_obj.get("Deploy"))
+"""
+change = ""
+
+[[mutations]]
+name = "em_non_string_hash_matches"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+        .unwrap_or_default()
+}"""
+change = """
+        .unwrap_or(true)
+}"""
+
+[[mutations]]
+name = "em_missing_hash_matches"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+        None => return false
+"""
+change = """
+        None => return true
+"""
+
+[[mutations]]
+name = "em_invalid_json_ignored"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+    let event: serde_json::Value = serde_json::from_str(event_json.trim())
+        .map_err(|e| LivenetError::ClientError(format!("Failed to parse event JSON: {}", e)))?;"""
+change = "    let event: serde_json::Value = serde_json::from_str(event_json.trim()).unwrap_or_default();"
+
+[[mutations]]
+name = "em_missing_execution_result_message"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = '                        "Invalid event format".to_string()'
+change = '                        "Failed to parse event JSON".to_string()'
+
+[[mutations]]
+name = "em_invalid_messages_ignored"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+                    Some(messages) => serde_json::from_value::<Messages>(messages.clone())
+                        .map_err(|e| {
+                            LivenetError::ClientError(format!("Failed to parse `messages`: {}", e))
+                        })?,"""
+change = """
+                    Some(messages) => serde_json::from_value::<Messages>(messages.clone())
+                        .unwrap_or_default(),"""
+
+[[mutations]]
+name = "em_invalid_execution_result_message"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = '                            "Failed to parse `execution_result`: {}",'
+change = '                            "Failed to parse `messages`: {}",'
+
+[[mutations]]
+name = "watcher_timeout_not_kept"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+            events_url: cfg.events_url.clone(),
+            timeout
+"""
+change = """
+            events_url: cfg.events_url.clone(),
+            timeout: timeout.min(Duration::from_millis(10))
+"""
+
+[[mutations]]
+name = "watcher_timeout_message"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+            LivenetError::ExecutionError(String::from(
+                "Timeout waiting for transaction to be processed.""""
+change = """
+            LivenetError::ExecutionError(String::from(
+                "Stream ended, transaction not found.""""
+
+[[mutations]]
+name = "watcher_stream_error_variant"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+                    return Err(LivenetError::ClientError(format!(
+                        "Error reading event stream: {}","""
+change = """
+                    return Err(LivenetError::ExecutionError(format!(
+                        "Error reading event stream: {}","""
+
+[[mutations]]
+name = "watcher_stream_end_not_detected"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+                Err(EventSourceError::StreamEnded) => break,
+"""
+change = ""
+skip = "needs a node/nctl (no-keys rule): only a live SSE stream that closes ends with StreamEnded; offline the connection is refused, which is the other error arm"
+
+[[mutations]]
+name = "watcher_open_event_counted_as_error"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+                Ok(Event::Open) => {}
+"""
+change = """
+                Ok(Event::Open) => return Err(LivenetError::RpcCommunicationFailure),
+"""
+skip = "needs a node/nctl (no-keys rule): the Open event comes only from an SSE server that accepted the connection"
+
+[[mutations]]
+name = "watcher_found_result_skipped"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+                        es.close();
+                        return Ok(result);
+"""
+change = """
+                        es.close();
+                        let _ = result;
+"""
+skip = "needs a node/nctl (no-keys rule): a matching TransactionProcessed event arrives only over a live SSE stream; find_result itself is covered in event_matcher"
+
+[[mutations]]
+name = "node_cached_hash_not_used"
+file = "src/casper_client/node.rs"
+pattern = """
+        if let Some(digest) = self.cached_state_root_hash() {
+            return Ok(digest);
+        }"""
+change = ""
+
+[[mutations]]
+name = "node_state_root_hash_upper_hex"
+file = "src/casper_client/node.rs"
+pattern = """
+        Ok(base16::encode_lower(&digest))
+"""
+change = """
+        Ok(base16::encode_upper(&digest))
+"""
+
+[[mutations]]
+name = "tx_wasm_chain_name_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name(self.configuration.chain_name())
+                .with_pricing_mode(self.pricing_mode())"""
+change = """
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name("casper")
+                .with_pricing_mode(self.pricing_mode())"""
+
+[[mutations]]
+name = "tx_call_chain_name_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .with_ttl(self.configuration.ttl())
+            .with_chain_name(self.configuration.chain_name())
+            .with_pricing_mode(PricingMode::PaymentLimited {
+                payment_amount: call_def.amount()"""
+change = """
+            .with_ttl(self.configuration.ttl())
+            .with_chain_name("casper")
+            .with_pricing_mode(PricingMode::PaymentLimited {
+                payment_amount: call_def.amount()"""
+
+[[mutations]]
+name = "tx_call_ttl_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let transaction_v1 = transaction_builder
+            .with_ttl(self.configuration.ttl())"""
+change = "        let transaction_v1 = transaction_builder"
+
+[[mutations]]
+name = "tx_transfer_ttl_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            transaction_builder
+                .with_ttl(self.configuration.ttl())
+                .with_chain_name(self.configuration.chain_name())
+                .with_pricing_mode(PricingMode::PaymentLimited {
+                    payment_amount: NATIVE_TRANSFER_GAS,"""
+change = """
+            transaction_builder
+                .with_chain_name(self.configuration.chain_name())
+                .with_pricing_mode(PricingMode::PaymentLimited {
+                    payment_amount: NATIVE_TRANSFER_GAS,"""
+
+[[mutations]]
+name = "tx_transfer_timestamp_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    standard_payment: true
+                })
+                .with_secret_key(self.secret_key())
+                .with_timestamp(timestamp)
+                .build()
+                .map_err(|_| LivenetError::InvalidTransaction)?
+        ))
+    }
+
+    fn new_call_transaction("""
+change = """
+                    standard_payment: true
+                })
+                .with_secret_key(self.secret_key())
+                .build()
+                .map_err(|_| LivenetError::InvalidTransaction)?
+        ))
+    }
+
+    fn new_call_transaction("""
+
+[[mutations]]
+name = "tx_transfer_amount_dropped"
+file = "src/casper_client/transactions.rs"
+pattern = "TransactionV1Builder::new_transfer(amount, None, target, None)"
+change = "TransactionV1Builder::new_transfer(U512::one(), None, target, None)"
+
+[[mutations]]
+name = "q_named_value_missing_empty"
+file = "src/casper_client/queries.rs"
+pattern = """
+            None => Ok(None),
+            Some(CLValue(value))"""
+change = """
+            None => Ok(Some(Bytes::new())),
+            Some(CLValue(value))"""
+
+[[mutations]]
+name = "q_dict_cache_not_used"
+file = "src/casper_client/queries.rs"
+pattern = """
+        if let Some(cached) = self.cached_dictionary_item(state_root_hash_digest, &cache_key) {
+            return Ok(cached);
+        }"""
+change = ""
+
+[[mutations]]
+name = "q_global_state_cache_not_used"
+file = "src/casper_client/queries.rs"
+pattern = """
+        if let Some(cached) = self.cached_global_state(state_root_hash, &key, &path) {
+            return Ok(cached);
+        }"""
+change = ""
+
+[[mutations]]
+name = "q_main_purse_entity_dropped"
+file = "src/casper_client/queries.rs"
+pattern = """
+            StoredValue::AddressableEntity(entity) => Ok(entity.main_purse()),
+"""
+change = ""
+
+[[mutations]]
+name = "config_account_prefix_format"
+file = "src/casper_client/configuration.rs"
+pattern = 'std::env::var(format!("{}{}", ENV_ACCOUNT_PREFIX, i))'
+change = 'std::env::var(format!("{}{}_PATH", ENV_ACCOUNT_PREFIX, i))'
+
+[[mutations]]
+name = "utils_block_on_flavor_inverted"
+file = "src/utils.rs"
+pattern = "Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => {"
+change = "Ok(handle) if handle.runtime_flavor() != RuntimeFlavor::MultiThread => {"
+
+[[mutations]]
+name = "client_gas_report_not_pushed"
+file = "src/casper_client.rs"
+pattern = """
+            self.gas_report.borrow_mut().push(report);
+"""
+change = """
+            drop(report);
+"""
+
+[[mutations]]
+name = "accounts_get_account_first_key"
+file = "src/casper_client/accounts.rs"
+pattern = "Address::from(PublicKey::from(&self.secret_keys()[index]))"
+change = "Address::from(PublicKey::from(&self.secret_keys()[0]))"
+
+[[mutations]]
+name = "accounts_set_caller_index_zero"
+file = "src/casper_client/accounts.rs"
+pattern = """
+                self.active_account = index;
+"""
+change = """
+                self.active_account = index.min(0);
+"""
+
+[[mutations]]
+name = "em_hash_compare_inverted"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = ".map(|s| s == expected_hash)"
+change = ".map(|s| s != expected_hash)"
+
+[[mutations]]
+name = "q_has_contract_negated"
+file = "src/casper_client/queries.rs"
+pattern = """
+        Ok(matches!(
+"""
+change = """
+        Ok(!matches!(
+"""
+
+[[mutations]]
+name = "tx_call_entry_point_fixed"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            call_def.entry_point(),
+            TransactionRuntimeParams::VmCasperV1"""
+change = """
+            "call",
+            TransactionRuntimeParams::VmCasperV1"""
+
+[[mutations]]
+name = "tx_process_v2_success_err"
+file = "src/casper_client/transactions.rs"
+pattern = """
+                    if let Some(url) = self.configuration.transaction_url(&deploy_hash_str) {
+                        log::link(url);
+                    }
+                    Ok(())"""
+change = """
+                    if let Some(url) = self.configuration.transaction_url(&deploy_hash_str) {
+                        log::link(url);
+                    }
+                    Err(LivenetError::InvalidTransaction)"""
+
+[[mutations]]
+name = "config_missing_extra_key_skipped"
+file = "src/casper_client/configuration.rs"
+pattern = """
+            secret_keys.push(
+                SecretKey::from_file(&key_filename).map_err(LivenetError::SecrectKeyLoadError)?
+            );"""
+change = """
+            if let Ok(key) = SecretKey::from_file(&key_filename) {
+                secret_keys.push(key);
+            }"""
+
+[[mutations]]
+name = "q_get_proxy_result_wrong_account"
+file = "src/casper_client/queries.rs"
+pattern = ".query_global_state_maybe(self.caller().as_key(), Some(RESULT_KEY.to_string()))"
+change = ".query_global_state_maybe(self.get_account(0).as_key(), Some(RESULT_KEY.to_string()))"
+
+[[mutations]]
+name = "q_dictionary_name_fixed"
+file = "src/casper_client/queries.rs"
+pattern = "self.query_dict(address, dictionary_name.to_string(), key)"
+change = "self.query_dict(address, STATE_KEY.to_string(), key)"
+
+[[mutations]]
+name = "q_event_dictionary_state"
+file = "src/casper_client/queries.rs"
+pattern = "self.query_dict(contract_address, EVENTS.to_string(), index.to_string())"
+change = "self.query_dict(contract_address, STATE_KEY.to_string(), index.to_string())"
+
+[[mutations]]
+name = "q_events_length_name"
+file = "src/casper_client/queries.rs"
+pattern = ".get_named_value_async(contract_address, EVENTS_LENGTH)"
+change = ".get_named_value_async(contract_address, EVENTS)"
+
+[[mutations]]
+name = "client_native_events_count_default_one"
+file = "src/casper_client.rs"
+pattern = ".map(|entity_addr| native_events.get(entity_addr).map_or(0, Vec::len))"
+change = ".map(|entity_addr| native_events.get(entity_addr).map_or(1, Vec::len))"
+
+[[mutations]]
+name = "accounts_address_key_inverted"
+file = "src/casper_client/accounts.rs"
+pattern = ".find(|key| Address::from(PublicKey::from(*key)) == *address)"
+change = ".find(|key| Address::from(PublicKey::from(*key)) != *address)"
+
+[[mutations]]
+name = "log_error_as_warn"
+file = "src/log.rs"
+pattern = '"error" => LogLevel::Error,'
+change = '"error" => LogLevel::Warn,'
+
+[[mutations]]
+name = "tx_deploy_parse_error_variant"
+file = "src/casper_client/transactions.rs"
+pattern = """
+            .map_err(|e| {
+                LivenetError::ExecutionError(format!(
+                    "Failed to parse {} argument: {:?}","""
+change = """
+            .map_err(|e| {
+                LivenetError::ClientError(format!(
+                    "Failed to parse {} argument: {:?}","""
+
+[[mutations]]
+name = "em_missing_messages_error"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = """
+                    None => Messages::new()
+"""
+change = """
+                    None => return Err(LivenetError::ClientError("no messages".to_string()))
+"""
+
+[[mutations]]
+name = "config_node_address_from_events_var"
+file = "src/casper_client/configuration.rs"
+pattern = "let node_address = get_env_variable(ENV_NODE_ADDRESS)?;"
+change = "let node_address = get_env_variable(ENV_EVENTS_ADDRESS)?;"
+
+[[mutations]]
+name = "q_main_purse_named_key_not_uref_ok"
+file = "src/casper_client/queries.rs"
+pattern = "                        purse_key.into_uref().ok_or_else(|| {"
+change = "                        purse_key.into_uref().or(Some(URef::default())).ok_or_else(|| {"
+
+[[mutations]]
+name = "client_cache_reset_hash_not_stored"
+file = "src/casper_client.rs"
+pattern = """
+            self.state_root_hash = Some(state_root_hash);
+"""
+change = ""
+
+[[mutations]]
+name = "client_new_gas_nonzero"
+file = "src/casper_client.rs"
+pattern = """
+            gas: U512::zero(),
+"""
+change = """
+            gas: U512::one(),
+"""
+
+[[mutations]]
+name = "validators_delegated_validator_key"
+file = "src/casper_client/validators.rs"
+pattern = """
+            validator: account_hash,
+"""
+change = """
+            validator: casper_types::account::AccountHash::new(purse_uref.addr()),
+"""
+
+[[mutations]]
+name = "watch_timeout_not_passed"
+file = "src/casper_client/transaction_watcher/mod.rs"
+pattern = """
+            timeout: self.timeout
+"""
+change = """
+            timeout: Duration::ZERO
+"""
+
+[[mutations]]
+name = "q_main_purse_contract_missing_ok"
+file = "src/casper_client/queries.rs"
+pattern = "                let contract_value = maybe_contract.ok_or_else(|| {"
+change = "                let contract_value = maybe_contract.or(Some(StoredValue::CLValue(casper_types::CLValue::unit()))).ok_or_else(|| {"
+
+[[mutations]]
+name = "log_debug_as_info"
+file = "src/log.rs"
+pattern = '"debug" => LogLevel::Debug,'
+change = '"debug" => LogLevel::Info,'
+
+[[mutations]]
+name = "tx_record_gas_zero"
+file = "src/casper_client/transactions.rs"
+pattern = "self.record_gas(gas, entry.into_report(gas));"
+change = "self.record_gas(U512::zero(), entry.into_report(gas));"
+
+[[mutations]]
+name = "em_execution_result_key"
+file = "src/casper_client/transaction_watcher/event_matcher.rs"
+pattern = '.get("execution_result")'
+change = '.get("result")'
+
+[[mutations]]
+name = "config_cspr_token_from_chain_var"
+file = "src/casper_client/configuration.rs"
+pattern = "cspr_cloud_auth_token: get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN),"
+change = "cspr_cloud_auth_token: get_optional_env_variable(ENV_CHAIN_NAME),"
+
+[[mutations]]
+name = "tx_transfer_to_contract_accepted"
+file = "src/casper_client/transactions.rs"
+pattern = """
+        let target = TransferTarget::AccountHash(
+            *to.as_account_hash()
+                .ok_or(LivenetError::InvalidTransferTarget(to))?
+        );"""
+change = """
+        let target = TransferTarget::AccountHash(
+            to.as_account_hash().copied().unwrap_or(casper_types::account::AccountHash::new(to.value()))
+        );"""

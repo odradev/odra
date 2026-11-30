@@ -417,3 +417,126 @@ impl U512 {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn u256(v: u64) -> U256 {
+        U256::from(casper_types::U256::from(v))
+    }
+
+    #[test]
+    fn arithmetic() {
+        assert_eq!(*U256::from_u32(5), casper_types::U256::from(5));
+        assert_eq!(*u256(6).mul(&u256(7)), casper_types::U256::from(42));
+        assert_eq!(*u256(42).div(&u256(6)), casper_types::U256::from(7));
+        assert_eq!(*u256(2).add(&u256(3)), casper_types::U256::from(5));
+        assert_eq!(*u256(5).sub(&u256(3)), casper_types::U256::from(2));
+        // Plain sub panics on underflow, it does not saturate.
+        assert!(std::panic::catch_unwind(|| u256(3).sub(&u256(5))).is_err());
+    }
+
+    #[test]
+    fn checked_arithmetic() {
+        let max = U256::max_value();
+        assert!(max.checked_mul(&u256(2)).is_none());
+        assert!(max.checked_add(&u256(1)).is_none());
+        assert!(u256(0).checked_sub(&u256(1)).is_none());
+        assert!(u256(7).checked_div(&u256(0)).is_none());
+        assert_eq!(
+            *u256(7).checked_rem(&u256(3)).unwrap(),
+            casper_types::U256::from(1)
+        );
+        assert_eq!(
+            *u256(2).checked_pow(3).unwrap(),
+            casper_types::U256::from(8)
+        );
+    }
+
+    #[test]
+    fn comparisons() {
+        let (one, two) = (u256(1), u256(2));
+        assert!(one.lt(&two) && !two.lt(&one) && !one.lt(&one));
+        assert!(one.le(&two) && one.le(&one) && !two.le(&one));
+        assert!(two.gt(&one) && !one.gt(&two) && !one.gt(&one));
+        assert!(two.ge(&one) && one.ge(&one) && !one.ge(&two));
+    }
+
+    #[test]
+    fn constants_and_strings() {
+        assert_eq!(*U256::max_value(), casper_types::U256::MAX);
+        assert_eq!(*U512::zero(), casper_types::U512::zero());
+        assert_eq!(*U128::from("12"), casper_types::U128::from(12));
+        assert_eq!(
+            *U128::from(String::from("34")),
+            casper_types::U128::from(34)
+        );
+        assert_eq!(u256(255).to_string(), "255");
+        assert_eq!(u256(255).value(), "255");
+        assert_eq!(u256(255).to_string_js_alias(), "255");
+    }
+
+    #[test]
+    fn conversions_between_widths() {
+        let max_u128 = casper_types::U128::MAX;
+        let as_u512 = U512::from(casper_types::U512::from(max_u128.as_u128()));
+        assert_eq!(*U128::from_u512(as_u512).unwrap(), max_u128);
+        let two_words = (casper_types::U512::one() << 64) + 5;
+        assert_eq!(
+            *U128::from_u512(U512::from(two_words)).unwrap(),
+            (casper_types::U128::one() << 64) + 5
+        );
+        let as_u256 = U256::from(casper_types::U256::from(max_u128.as_u128()));
+        assert_eq!(*U128::from_u256(as_u256).unwrap(), max_u128);
+        let max_u256 = casper_types::U256::MAX;
+        let mut bytes = [0u8; 32];
+        max_u256.to_little_endian(&mut bytes);
+        let wide = U512::from(casper_types::U512::from_little_endian(&bytes));
+        assert_eq!(*U256::from_u512(wide).unwrap(), max_u256);
+
+        let small = U128::from(casper_types::U128::from(1));
+        assert_eq!(*small.to_u256(), casper_types::U256::from(1));
+        assert_eq!(*small.to_u512(), casper_types::U512::from(1));
+        assert_eq!(
+            *U256::from(max_u256).to_u512(),
+            casper_types::U512::from_little_endian(&bytes)
+        );
+    }
+
+    #[test]
+    fn overflowing_arithmetic() {
+        let added = U128::max_value().overflowing_add(&U128::from_u32(1));
+        assert!(added.overflow);
+        assert_eq!(*added.result, casper_types::U128::zero());
+        let subtracted = U512::zero().overflowing_sub(&U512::from_u32(1));
+        assert!(subtracted.overflow);
+        assert_eq!(*subtracted.result, casper_types::U512::MAX);
+        let not_overflowing = U512::from_u32(3).overflowing_sub(&U512::from_u32(1));
+        assert!(!not_overflowing.overflow);
+        assert_eq!(*not_overflowing.result, casper_types::U512::from(2));
+    }
+
+    #[test]
+    fn overflowing_arithmetic_of_u256() {
+        let max = U256::max_value();
+        let two = U256::from_u32(2);
+        let mul = max.overflowing_mul(&two);
+        assert!(mul.overflow);
+        assert_eq!(*mul.result, casper_types::U256::MAX - 1);
+        let small = two.overflowing_mul(&two);
+        assert!(!small.overflow);
+        assert_eq!(*small.result, casper_types::U256::from(4));
+        let add = max.overflowing_add(&two);
+        assert!(add.overflow);
+        assert_eq!(*add.result, casper_types::U256::one());
+        let sub = U256::zero().overflowing_sub(&two);
+        assert!(sub.overflow);
+        assert_eq!(*sub.result, casper_types::U256::MAX - 1);
+        let pow = two.overflowing_pow(256);
+        assert!(pow.overflow);
+        let pow = two.overflowing_pow(3);
+        assert!(!pow.overflow);
+        assert_eq!(*pow.result, casper_types::U256::from(8));
+    }
+}
