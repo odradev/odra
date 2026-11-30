@@ -62,6 +62,51 @@ mod tests {
         }
     }
 
+    /// A step that matches must not fail in the parameter parser: every text a parameter's regex
+    /// matches in full is read by its `FromStr`.
+    #[test]
+    fn amount_parameters_read_every_text_their_regex_matches() {
+        use crate::types::token_amount::TokenAmount;
+        use std::str::FromStr;
+
+        let texts = [
+            "2",
+            "2.5",
+            "roughly 2",
+            "roughly 2.5",
+            "roughly  2.5",
+            "roughly\t2",
+            "roughly\t2.5",
+            "roughly \t 2",
+            "roughly\n2",
+            "5 Motes",
+            "roughly 5 Motes",
+            "roughly\t5 Motes",
+            "2.5 Motes",
+            "roughly2",
+            "Motes"
+        ];
+        let full = |regex: &str| Regex::new(&format!("^(?:{regex})$")).unwrap();
+        let cspr = full(CSPRAmount::REGEX);
+        let token = full(TOKEN_AMOUNT_REGEX);
+        for text in texts {
+            if cspr.is_match(text) {
+                assert!(CSPRAmount::from_str(text).is_ok(), "cspr_amount: {text:?}");
+            }
+            if token.is_match(text) {
+                assert!(TokenAmount::<6>::from_str(text).is_ok(), "token: {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn motes_are_whole_and_never_rough() {
+        let cspr = Regex::new(&format!("^(?:{})$", CSPRAmount::REGEX)).unwrap();
+        assert!(cspr.is_match("5 Motes"));
+        assert!(!cspr.is_match("roughly 5 Motes"));
+        assert!(!cspr.is_match("2.5 Motes"));
+    }
+
     fn filter(args: &[&str]) -> Option<String> {
         name_filter(args.iter().map(|arg| arg.to_string()))
     }

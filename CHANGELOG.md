@@ -47,6 +47,18 @@ Changelog for `odra`.
 - `Erc721Token::mint` emits `Transfer { from: None, to: Some(to), token_id }`, as ERC-721 requires and as `burn`
   already does the other way round. Before, a mint emitted no event, so indexers that follow `Transfer` missed
   every minted token. Deployed contracts that are upgraded emit one more event per mint (#789).
+- `odra-bdd`: `utils::to_motes` reads an amount the same way as `{cspr_amount}`, through
+  `TokenAmount::<9>::from_str`. It cut off nothing past the ninth decimal, so `0.1234567891` was read as
+  1234567891 motes (1.23 CSPR) instead of 123456789, and it panicked on `.5`, `1.` and a whole part above
+  `u64::MAX` (#786).
+- `odra-bdd`: `CSPRAmount::from_str` (`{cspr_amount}`) reads an amount above `u128::MAX` motes instead of
+  panicking, and `TokenAmount::from_str` returns an error for an amount that does not fit in a `U256` instead of
+  panicking on the multiplication (#791).
+- `odra-bdd`: the step parameters accept only what they can read. `{cspr_amount}` no longer matches
+  `roughly 5 Motes` or `2.5 Motes`, which matched and then failed to parse (#795), and a token amount or
+  `{cspr_amount}` reads `roughly` followed by any whitespace, such as a tab, as its regex allows (#799).
+- `odra-bdd`: comparing a `CSPRAmount` or `TokenAmount` built with `new` and a precision above its decimals no
+  longer panics; such a precision means full precision (#804).
 
 ## [2.11.0]
 ### Added
