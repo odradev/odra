@@ -23,6 +23,11 @@ Changelog for `odra`.
   `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
   argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
   checks: `r#init` is the constructor, `r#env` is reserved (#757).
+- `HostEnv::get_event::<T>` and `get_native_event::<T>` (and `HostRef::get_event`) check the name of the stored
+  event: an event of another type returns `EventError::UnexpectedType(<its name>)`. They used to parse any event
+  with the same fields as `T`, so a `Burn` read as `Withdrawal` and a test asserting `Paused` passed after
+  `Unpaused`. Such tests now fail. `get_native_event` also returns `EventError::Formatting` for trailing bytes,
+  like `get_event` (#827).
 
 ## [2.11.0]
 ### Added
