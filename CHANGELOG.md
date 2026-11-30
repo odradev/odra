@@ -57,6 +57,8 @@ Changelog for `odra`.
 - `odra-bdd`: the step parameters accept only what they can read. `{cspr_amount}` no longer matches
   `roughly 5 Motes` or `2.5 Motes`, which matched and then failed to parse (#795), and a token amount or
   `{cspr_amount}` reads `roughly` followed by any whitespace, such as a tab, as its regex allows (#799).
+- `odra-bdd`: comparing a `CSPRAmount` or `TokenAmount` built with `new` and a precision above its decimals no
+  longer panics; such a precision means full precision (#804).
 
 ## [2.11.0]
 ### Added

@@ -27,8 +27,9 @@ impl PartialEq for CSPRAmount {
             return true;
         }
 
-        // Use the minimum precision between the two amounts
-        let min_precision = self.precision.min(other.precision);
+        // Use the minimum precision between the two amounts. A precision above the decimals
+        // (`new` accepts any) means full precision.
+        let min_precision = self.precision.min(other.precision).min(CSPR_DECIMALS);
 
         // Calculate the maximum difference allowed based on precision
         let max_diff = U512::from(10u64).pow(U512::from(CSPR_DECIMALS - min_precision));
@@ -118,5 +119,16 @@ mod tests {
         let too_big = format!("1{}", "0".repeat(69));
         assert!(CSPRAmount::from_str(&too_big).is_err());
         assert!(CSPRAmount::from_str(&format!("{too_big}.5")).is_err());
+    }
+
+    #[test]
+    fn a_precision_above_the_decimals_is_full_precision() {
+        let one = U512::from(1_000_000_000u64);
+        let above = CSPRAmount::new(one, CSPR_DECIMALS + 3);
+        assert_ne!(above, CSPRAmount::new(one + 1, CSPR_DECIMALS + 3));
+        assert_ne!(above, CSPRAmount::new(one + 1, CSPR_DECIMALS));
+        assert_eq!(above, CSPRAmount::new(one, CSPR_DECIMALS));
+        // The other side's lower precision still applies.
+        assert_eq!(above, CSPRAmount::new(one + 1, 0));
     }
 }

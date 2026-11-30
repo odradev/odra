@@ -18,8 +18,9 @@ impl<const DECIMALS: usize> PartialEq for TokenAmount<DECIMALS> {
             return true;
         }
 
-        // Use the minimum precision between the two amounts
-        let min_precision = self.precision.min(other.precision);
+        // Use the minimum precision between the two amounts. A precision above the decimals
+        // (`new` accepts any) means full precision.
+        let min_precision = self.precision.min(other.precision).min(DECIMALS);
 
         if min_precision == DECIMALS {
             return self.amount == other.amount;
@@ -302,6 +303,17 @@ mod tests {
         let amount3 = USDCAmount::from_str("123.000").unwrap();
         let amount4 = USDCAmount::from_str("123.001").unwrap();
         assert_ne!(amount3, amount4);
+    }
+
+    #[test]
+    fn a_precision_above_the_decimals_is_full_precision() {
+        let one = U256::from(1_000_000u64);
+        let above = TokenAmount::<6>::new(one, 9);
+        assert_ne!(above, TokenAmount::<6>::new(one + 1, 9));
+        assert_ne!(above, TokenAmount::<6>::new(one + 1, 6));
+        assert_eq!(above, TokenAmount::<6>::new(one, 6));
+        // The other side's lower precision still applies.
+        assert_eq!(above, TokenAmount::<6>::new(one + 1, 0));
     }
 
     #[test]
