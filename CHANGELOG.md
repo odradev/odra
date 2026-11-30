@@ -105,6 +105,9 @@ Changelog for `odra`.
   signature. A result with an `error` or without a signature is an error (#810).
 - `odra-wasm-client`: the error of a failed `switchAccount` call reads `[switchAccount]: ...`, with the closing
   bracket, like the other CSPR.click calls (#823).
+- `odra-wasm-client`: a call to an address that is not a contract (an account) fails with
+  `Address is not a contract package hash: ...` (`ClientError::InvalidContractAddress`), as the proxy calls
+  already did. It said `Invalid account address: ...`, naming the contract address as a bad account (#814).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on

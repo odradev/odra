@@ -15,9 +15,9 @@ use casper_client::{
 use casper_types::{
     bytesrepr::{Bytes, FromBytes, ToBytes},
     execution::{Effects, TransformKindV2},
-    runtime_args, Deploy, Digest, ExecutableDeployItem, Key, PricingMode, RuntimeArgs, SecretKey,
-    StoredValue, TimeDiff, Timestamp, Transaction, TransactionRuntimeParams, TransferTarget, URef,
-    U512
+    runtime_args, Deploy, Digest, ExecutableDeployItem, Key, PackageHash, PricingMode, RuntimeArgs,
+    SecretKey, StoredValue, TimeDiff, Timestamp, Transaction, TransactionRuntimeParams,
+    TransferTarget, URef, U512
 };
 use js_sys::Date;
 use odra_core::{consts::RESULT_KEY, prelude::Address};
@@ -417,9 +417,7 @@ impl OdraWasmClient {
         runtime_args: RuntimeArgs
     ) -> Result<Transaction, JsError> {
         let transaction_builder = TransactionV1Builder::new_targeting_package(
-            contract_address
-                .as_package_hash()
-                .ok_or(ClientError::InvalidAccountAddress(contract_address))?,
+            package_hash(contract_address)?,
             None,
             entry_point,
             TransactionRuntimeParams::VmCasperV1
@@ -555,6 +553,13 @@ fn find_result(effects: &Effects) -> Result<Bytes, ClientError> {
         .map_err(ClientError::CLValue)
 }
 
+/// The package a call transaction targets: only a contract package hash can be called.
+fn package_hash(contract_address: Address) -> Result<PackageHash, ClientError> {
+    contract_address
+        .as_package_hash()
+        .ok_or(ClientError::InvalidContractAddress(contract_address))
+}
+
 fn now() -> Result<Timestamp, JsError> {
     let now = Date::new_0();
     let now_str = now
@@ -665,5 +670,30 @@ mod tests {
             find_result(&effects),
             Err(ClientError::ResultNotFound)
         ));
+    }
+
+    #[test]
+    fn a_call_targets_the_package_of_a_contract() {
+        let contract =
+            Address::Contract(casper_types::contracts::ContractPackageHash::new([2; 32]));
+        assert_eq!(package_hash(contract).unwrap(), PackageHash::new([2; 32]));
+    }
+
+    /// An account is not a contract: `InvalidContractAddress`, not `InvalidAccountAddress` (#814).
+    #[test]
+    fn a_call_to_an_account_is_an_invalid_contract_address() {
+        let account = Address::Account(casper_types::account::AccountHash::new([1; 32]));
+        let err = package_hash(account).unwrap_err();
+        assert!(
+            matches!(err, ClientError::InvalidContractAddress(address) if address == account),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "Address is not a contract package hash: {:?}",
+                account.to_formatted_string()
+            )
+        );
     }
 }
