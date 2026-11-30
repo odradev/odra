@@ -67,3 +67,31 @@ fn test_odra_error_item_with_multiline_docs() {
     };
     test_utils::assert_eq(item, expected);
 }
+
+#[test]
+fn errors_of_cfg_field() {
+    let ir = test_utils::mock::module_definition_with_cfg();
+    let item = SchemaErrorsItem::try_from(&ir).unwrap();
+    let expected = quote::quote!(
+        #[automatically_derived]
+        #[cfg(not(target_arch = "wasm32"))]
+        impl odra::schema::SchemaErrors for CounterPack {
+            fn schema_errors() -> odra::prelude::Vec<odra::schema::casper_contract_schema::UserError> {
+                odra::prelude::BTreeSet::<odra::schema::casper_contract_schema::UserError>::new()
+                    .into_iter()
+                    .chain(<Var<u32> as odra::schema::SchemaErrors>::schema_errors())
+                    .chain({
+                        let mut items = odra::prelude::vec::Vec::new();
+                        #[cfg(feature = "extra")]
+                        items.extend(<SubModule<Extra> as odra::schema::SchemaErrors>::schema_errors());
+                        items
+                    })
+                    .collect::<odra::prelude::BTreeSet<odra::schema::casper_contract_schema::UserError>>()
+                    .into_iter()
+                    .collect::<odra::prelude::Vec<_>>()
+            }
+        }
+    );
+
+    test_utils::assert_eq(item, expected);
+}

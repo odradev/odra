@@ -38,15 +38,27 @@ impl ToTokens for ModuleModItem {
         // The `Module::new` parameter and the hidden field share the name.
         let env = utils::ident::prefixed_env();
 
-        let field_idents = fields.iter().map(|f| &f.ident);
-        let instances = fields.iter().map(|EnumeratedTypedField { idx, ident, ty }| {
-            quote! {
-                let #ident = <#ty as odra::module::ModuleComponent>::instance(
-                    odra::prelude::Rc::clone(&#env),
-                    #idx
-                );
-            }
+        // A field behind `#[cfg]` is instantiated and set behind the same cfg.
+        let field_inits = fields.iter().map(|f| {
+            let (cfg_attrs, ident) = (&f.cfg_attrs, &f.ident);
+            quote!(#(#cfg_attrs)* #ident)
         });
+        let instances = fields.iter().map(
+            |EnumeratedTypedField {
+                 idx,
+                 ident,
+                 ty,
+                 cfg_attrs
+             }| {
+                quote! {
+                    #(#cfg_attrs)*
+                    let #ident = <#ty as odra::module::ModuleComponent>::instance(
+                        odra::prelude::Rc::clone(&#env),
+                        #idx
+                    );
+                }
+            }
+        );
 
         tokens.extend(quote! {
             mod #mod_ident {
@@ -56,7 +68,7 @@ impl ToTokens for ModuleModItem {
                     fn new(#env: odra::prelude::Rc<odra::ContractEnv>) -> Self {
                         #(#instances)*
                         Self {
-                            #(#field_idents,)*
+                            #(#field_inits,)*
                             #env
                         }
                     }

@@ -77,3 +77,39 @@ fn counter_pack() {
     let actual = ModuleModItem::try_from(&module).unwrap();
     test_utils::assert_eq(actual, expected);
 }
+
+#[test]
+fn cfg_field() {
+    let module = test_utils::mock::module_definition_with_cfg();
+    let expected = quote!(
+        mod __counter_pack_module {
+            use super::*;
+
+            impl Module for CounterPack {
+                fn new(__odra_env: odra::prelude::Rc<odra::ContractEnv>) -> Self {
+                    let counter = <Var<u32> as odra::module::ModuleComponent>::instance(
+                        odra::prelude::Rc::clone(&__odra_env),
+                        1u8
+                    );
+                    #[cfg(feature = "extra")]
+                    let extra = <SubModule<Extra> as odra::module::ModuleComponent>::instance(
+                        odra::prelude::Rc::clone(&__odra_env),
+                        2u8
+                    );
+                    Self {
+                        counter,
+                        #[cfg(feature = "extra")]
+                        extra,
+                        __odra_env
+                    }
+                }
+
+                fn env(&self) -> odra::prelude::Rc<odra::ContractEnv> {
+                    self.__odra_env.clone()
+                }
+            }
+        }
+    );
+    let actual = ModuleModItem::try_from(&module).unwrap();
+    test_utils::assert_eq(actual, expected);
+}
