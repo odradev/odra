@@ -62,6 +62,11 @@ Changelog for `odra`.
 - `HostEnv::set_captures_events(true)` after `set_captures_events(false)` starts every contract the host knows
   from the events it has at that moment. A contract known before capturing went off kept its old counters, so
   the events of the calls made while capturing was off showed up in the `last_call()` of the next call (#829).
+- Livenet: `HostEnv::delegated_amount(account, validator)` (`CasperClient::delegated_amount`) reads the stake an
+  account delegated with its public key, as `casper-client` and wallets delegate (`BidAddr::DelegatedAccount`).
+  It read the delegation of the account's main purse (`BidAddr::DelegatedPurse`), so an account delegator read
+  zero. A contract still reads the delegation of its main purse, the way `ContractEnv::delegate` delegates
+  (#792).
 
 ## [2.11.0]
 ### Added
