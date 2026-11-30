@@ -38,6 +38,54 @@ const OTHER_FORMATS: [(&[u8], AddressKind); 2] = [
 ];
 
 /// An enum representing an [`AccountHash`] or a [`ContractPackageHash`].
+///
+/// # String forms
+///
+/// As a string, an address is a prefix followed by its 32-byte hash as 64 hex digits (lower or
+/// upper case). The prefix says which variant it is:
+///
+/// | prefix | variant | written by | [`Address::from_str`], serde | [`Address::new`] |
+/// | --- | --- | --- | --- | --- |
+/// | `account-hash-` | `Account` | [`ToString`], serde ([`Key::Account`]) | yes | yes |
+/// | `entity-account-` | `Account` | [`Address::to_formatted_string`] | yes | yes |
+/// | `hash-` | `Contract` | [`ToString`], serde ([`Key::Hash`]) | yes | yes |
+/// | `contract-package-` | `Contract` | [`Address::to_formatted_string`] | yes | yes |
+/// | `package-` | `Contract` | - (Casper 2.0 [`PackageHash`]) | no | yes |
+/// | `contract-package-wasm` | `Contract` | - (casper-types 1.x) | no | yes |
+///
+/// - `from_str` and serde read exactly what an `Address` writes, so
+///   `Address::from_str(&a.to_string())` and `Address::from_str(&a.to_formatted_string())` both
+///   give back `a`.
+/// - `new` is a `const fn` for literals; it also reads the two other forms of a package hash.
+/// - `hash-` is read as a contract **package** hash: Odra stores a contract as
+///   `Key::Hash(package hash)`.
+/// - Anything else is an error: [`VmError::Deserialization`] from `from_str` and serde,
+///   [`ExecutionError::AddressCreationFailed`] from `new`. That covers an unknown prefix, a hash
+///   that is not 64 hex digits, and the forms of an entity or contract hash (`entity-contract-`,
+///   `contract-`, `addressable-entity-`), which is not the package hash an `Address` holds.
+/// - A zero hash (`hash-00…00`, `account-hash-00…00`) is a valid address for `new`, `from_str`,
+///   serde and [`FromBytes`] (a contract may use it, e.g. to lock tokens).
+///   `TryFrom<&[u8; 33]>` rejects it, for both variants, with [`AddressError::ZeroAddress`].
+///
+/// ```
+/// use core::str::FromStr;
+/// use odra_core::prelude::Address;
+///
+/// let hex = "0101010101010101010101010101010101010101010101010101010101010101";
+/// let account = Address::from_str(&format!("account-hash-{hex}")).unwrap();
+/// assert_eq!(account.to_formatted_string(), format!("entity-account-{hex}"));
+/// assert_eq!(Address::from_str(&account.to_formatted_string()), Ok(account));
+///
+/// let contract = Address::from_str(&format!("hash-{hex}")).unwrap();
+/// assert!(contract.is_contract());
+/// assert_eq!(contract.to_formatted_string(), format!("contract-package-{hex}"));
+/// assert!(Address::from_str(&format!("package-{hex}")).is_err());
+/// assert!(Address::from_str(&format!("entity-contract-{hex}")).is_err());
+///
+/// const PACKAGE: &str =
+///     "package-0101010101010101010101010101010101010101010101010101010101010101";
+/// assert_eq!(Address::new(PACKAGE), Ok(contract));
+/// ```
 #[derive(PartialOrd, Ord, PartialEq, Eq, Hash, Clone, Copy, Debug)]
 pub enum Address {
     /// Represents an account hash.
