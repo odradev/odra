@@ -23,6 +23,9 @@ Changelog for `odra`.
   `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
   argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
   checks: `r#init` is the constructor, `r#env` is reserved (#757).
+- `odra-bdd`: `CSPRAmount::from_str` (`{cspr_amount}`) reads an amount above `u128::MAX` motes instead of
+  panicking, and `TokenAmount::from_str` returns an error for an amount that does not fit in a `U256` instead of
+  panicking on the multiplication (#791).
 
 ## [2.11.0]
 ### Added
