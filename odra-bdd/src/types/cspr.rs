@@ -3,6 +3,7 @@
 use crate::types::token_amount::TokenAmount;
 use cucumber::Parameter;
 use odra::casper_types::U512;
+use odra::uints::ToU512;
 use std::fmt::Display;
 use std::ops::Deref;
 use std::str::FromStr;
@@ -88,11 +89,34 @@ impl FromStr for CSPRAmount {
             });
         }
 
-        let amount = TokenAmount::<9>::from_str(s);
+        let amount = TokenAmount::<9>::from_str(s)?;
         // TODO: make from_str generic over U256 and U512
         Ok(CSPRAmount {
-            amount: amount.clone()?.amount().as_u128().into(),
-            precision: amount?.precision()
+            // Every U256 fits in a U512; going through u128 panicked above u128::MAX motes.
+            amount: amount.amount().to_u512(),
+            precision: amount.precision()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn amounts_above_u128_motes_are_kept() {
+        // 4 * 10^29 CSPR is 4 * 10^38 motes, more than u128::MAX (about 3.4 * 10^38).
+        let amount = CSPRAmount::from_str("400000000000000000000000000000").unwrap();
+        let expected = U512::from(4u64) * U512::from(10u64).pow(U512::from(38u64));
+        assert_eq!(amount.amount(), expected);
+        assert_eq!(amount.precision(), CSPR_DECIMALS);
+    }
+
+    #[test]
+    fn an_amount_above_u256_is_an_error() {
+        // U256::MAX is about 1.16 * 10^77; with 9 decimals, 10^69 CSPR is already too much.
+        let too_big = format!("1{}", "0".repeat(69));
+        assert!(CSPRAmount::from_str(&too_big).is_err());
+        assert!(CSPRAmount::from_str(&format!("{too_big}.5")).is_err());
     }
 }

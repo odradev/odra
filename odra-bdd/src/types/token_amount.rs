@@ -64,6 +64,10 @@ impl<const DECIMALS: usize> TokenAmount<DECIMALS> {
     fn multiplier() -> U256 {
         U256::from(10u64).pow(U256::from(DECIMALS))
     }
+
+    fn too_large() -> String {
+        format!("Token amount does not fit in a U256 with {DECIMALS} decimals")
+    }
 }
 
 impl<const DECIMALS: usize> Deref for TokenAmount<DECIMALS> {
@@ -97,7 +101,9 @@ impl<const DECIMALS: usize> FromStr for TokenAmount<DECIMALS> {
                 // No decimal point
                 let amount = U256::from_dec_str(parts[0]).map_err(|e| e.to_string())?;
                 Ok(TokenAmount {
-                    amount: amount * Self::multiplier(),
+                    amount: amount
+                        .checked_mul(Self::multiplier())
+                        .ok_or_else(Self::too_large)?,
                     // If "roughly" is present, use lower precision, otherwise use full decimal precision
                     precision: if is_rough { 0 } else { DECIMALS },
                     _phantom: PhantomData
@@ -125,7 +131,10 @@ impl<const DECIMALS: usize> FromStr for TokenAmount<DECIMALS> {
                 let fractional = U256::from_dec_str(&decimal).map_err(|e| e.to_string())?;
 
                 Ok(TokenAmount {
-                    amount: (whole * Self::multiplier()) + fractional,
+                    amount: whole
+                        .checked_mul(Self::multiplier())
+                        .and_then(|whole| whole.checked_add(fractional))
+                        .ok_or_else(Self::too_large)?,
                     precision,
                     _phantom: PhantomData
                 })
@@ -368,6 +377,18 @@ mod tests {
         let amount = result.unwrap();
         // Should truncate to 0.123456
         assert_eq!(amount.amount(), U256::from(123_456u64));
+    }
+
+    #[test]
+    fn an_amount_above_u256_is_an_error() {
+        // U256::MAX is about 1.16 * 10^77, so 10^60 tokens with 18 decimals do not fit.
+        let too_big = format!("1{}", "0".repeat(60));
+        assert!(Tokens::from_str(&too_big).is_err());
+        assert!(Tokens::from_str(&format!("{too_big}.5")).is_err());
+        assert!(Tokens::from_str(&format!("roughly {too_big}")).is_err());
+        // The largest whole amount that fits still parses.
+        let max_whole = U256::MAX / U256::from(10u64).pow(U256::from(18u64));
+        assert!(Tokens::from_str(&max_whole.to_string()).is_ok());
     }
 
     #[test]

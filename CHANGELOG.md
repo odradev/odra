@@ -51,6 +51,9 @@ Changelog for `odra`.
   `TokenAmount::<9>::from_str`. It cut off nothing past the ninth decimal, so `0.1234567891` was read as
   1234567891 motes (1.23 CSPR) instead of 123456789, and it panicked on `.5`, `1.` and a whole part above
   `u64::MAX` (#786).
+- `odra-bdd`: `CSPRAmount::from_str` (`{cspr_amount}`) reads an amount above `u128::MAX` motes instead of
+  panicking, and `TokenAmount::from_str` returns an error for an amount that does not fit in a `U256` instead of
+  panicking on the multiplication (#791).
 
 ## [2.11.0]
 ### Added
