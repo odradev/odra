@@ -40,6 +40,10 @@ Changelog for `odra`.
   or in single quotes (`fqn = 'odra_modules::erc20::Erc20'`) as the bare path. The comment or the quotes used
   to be part of the name, so the contract was not linked by `odra::link_contract_crates!()` (single quotes)
   and a wasm build without its schema did not warn that the schema was missing (#773).
+- `odra-build` finds the `[lib]` section of a manifest whose header has a trailing comment (`[lib] # the library`)
+  or spaces inside the brackets (`[ lib ]`). It used to miss it and build the `odra_module` cfg from the package
+  name instead of the library name, so with `ODRA_BUILD_PROTOCOL=2` the module of a crate with
+  `[lib] name = ".."` was not selected (#779).
 
 ## [2.11.0]
 ### Added
