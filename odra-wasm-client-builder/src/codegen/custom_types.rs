@@ -4,7 +4,10 @@ use proc_macro2::TokenStream;
 use quote::format_ident;
 use syn::{parse_quote, punctuated::Punctuated, Token};
 
-use crate::types::{OdraType, WasmType};
+use crate::{
+    error::{Error, Result},
+    types::{OdraType, WasmType}
+};
 
 /// `#[wasm_bindgen] pub enum <Contract>Errors { .. }` for the user errors of a contract.
 ///
@@ -37,7 +40,7 @@ pub fn user_errors(contract_ident: &str, errors: &[UserError]) -> TokenStream {
     }
 }
 
-pub fn types_def<T: IntoIterator<Item = CustomType>>(types: T) -> Vec<TokenStream> {
+pub fn types_def<T: IntoIterator<Item = CustomType>>(types: T) -> Result<Vec<TokenStream>> {
     types
         .into_iter()
         .map(|custom_type| match custom_type {
@@ -45,14 +48,18 @@ pub fn types_def<T: IntoIterator<Item = CustomType>>(types: T) -> Vec<TokenStrea
                 name,
                 members,
                 description
-            } => struct_def(&name.0, &members, description.unwrap_or_default()),
+            } => Ok(struct_def(
+                &name.0,
+                &members,
+                description.unwrap_or_default()
+            )),
             CustomType::Enum {
                 name,
                 variants,
                 description
             } => enum_def(&name.0, &variants, description.unwrap_or_default())
         })
-        .collect::<Vec<_>>()
+        .collect()
 }
 
 fn struct_def(name: &str, members: &[StructMember], description: String) -> TokenStream {
@@ -171,7 +178,20 @@ fn struct_def(name: &str, members: &[StructMember], description: String) -> Toke
     }
 }
 
-fn enum_def(name: &str, variants: &[EnumVariant], description: String) -> TokenStream {
+/// A unit enum goes over the wire as one byte (`CLType::U8`), as `#[odra::odra_type]` writes it
+/// (#732). The schema stores a `u16` discriminant, so a variant over 255 is an error rather than a
+/// tag truncated to its low byte.
+fn enum_def(name: &str, variants: &[EnumVariant], description: String) -> Result<TokenStream> {
+    let tags = variants
+        .iter()
+        .map(|v| {
+            u8::try_from(v.discriminant).map_err(|_| Error::EnumDiscriminantOutOfRange {
+                enum_name: name.to_string(),
+                variant: v.name.clone(),
+                discriminant: v.discriminant
+            })
+        })
+        .collect::<Result<Vec<u8>>>()?;
     let type_name = format_ident!("{}", name);
     let variants_expr = variants
         .iter()
@@ -184,14 +204,14 @@ fn enum_def(name: &str, variants: &[EnumVariant], description: String) -> TokenS
 
     let match_arms = variants
         .iter()
-        .map(|v| {
-            let discriminant = v.discriminant as u8;
+        .zip(tags)
+        .map(|(v, discriminant)| {
             let ident = format_ident!("{}", v.name);
             quote::quote!(#discriminant => Ok((Self::#ident, bytes)))
         })
         .collect::<Punctuated<TokenStream, Token![,]>>();
 
-    quote::quote! {
+    Ok(quote::quote! {
         #[doc = #description]
         #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
         #[wasm_bindgen]
@@ -237,7 +257,7 @@ fn enum_def(name: &str, variants: &[EnumVariant], description: String) -> TokenS
                 self
             }
         }
-    }
+    })
 }
 
 fn field_def(member: &StructMember) -> syn::Field {
@@ -299,7 +319,74 @@ fn setter_code(member: &StructMember) -> proc_macro2::TokenStream {
 mod test {
     use super::*;
     use crate::codegen::custom_types::field_def;
-    use odra_schema::casper_contract_schema::{NamedCLType, Type};
+    use odra_schema::casper_contract_schema::{NamedCLType, Type, TypeName};
+
+    fn variant(name: &str, discriminant: u16) -> EnumVariant {
+        EnumVariant {
+            name: name.to_string(),
+            description: None,
+            discriminant,
+            ty: Type(NamedCLType::Unit)
+        }
+    }
+
+    /// One byte on the wire: 0 and 255 are the bounds, each variant gets its own match arm.
+    #[test]
+    fn enum_def_reads_and_writes_one_byte_tags() {
+        let tokens = enum_def(
+            "Mode",
+            &[variant("Zero", 0), variant("Max", 255)],
+            String::new()
+        )
+        .unwrap()
+        .to_string();
+        let arms = [
+            quote::quote!(0u8 => Ok((Self::Zero, bytes))),
+            quote::quote!(255u8 => Ok((Self::Max, bytes)))
+        ];
+        for arm in arms {
+            assert!(tokens.contains(&arm.to_string()), "{tokens}");
+        }
+    }
+
+    /// A discriminant over 255 used to be truncated: 257 and 1 both matched `1u8` (#790).
+    #[test]
+    fn enum_def_rejects_a_discriminant_over_255() {
+        let result = enum_def(
+            "Mode",
+            &[variant("One", 1), variant("Big", 257)],
+            String::new()
+        );
+        let err = result.unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::EnumDiscriminantOutOfRange { enum_name, variant, discriminant: 257 }
+                    if enum_name == "Mode" && variant == "Big"
+            ),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "Enum `Mode`: variant `Big` has discriminant 257, but a unit enum is encoded as one byte (0-255)"
+        );
+    }
+
+    #[test]
+    fn types_def_reports_an_enum_discriminant_over_255() {
+        let types = vec![CustomType::Enum {
+            name: TypeName("Mode".to_string()),
+            description: None,
+            variants: vec![variant("Big", 256)]
+        }];
+        assert!(matches!(
+            types_def(types),
+            Err(Error::EnumDiscriminantOutOfRange {
+                discriminant: 256,
+                ..
+            })
+        ));
+    }
 
     #[test]
     fn user_errors_are_an_enum() {
