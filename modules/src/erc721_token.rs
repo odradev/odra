@@ -105,6 +105,12 @@ impl OwnedErc721WithMetadata for Erc721Token {
 
         self.core.balances.add(to, U256::from(1));
         self.core.owners.set(token_id, Some(*to));
+
+        self.env().emit_event(Transfer {
+            from: None,
+            to: Some(*to),
+            token_id: *token_id
+        });
     }
 
     fn burn(&mut self, token_id: &U256) {
@@ -143,10 +149,12 @@ mod tests {
     use crate::access::errors::Error as AccessError;
     use crate::erc20::{Erc20, Erc20InitArgs};
     use crate::erc721::errors::Error::{InvalidTokenId, NotAnOwnerOrApproved};
+    use crate::erc721::events::Transfer;
     use crate::erc721::owned_erc721_with_metadata::OwnedErc721WithMetadata;
     use crate::erc721_receiver::events::Received;
     use crate::erc721_receiver::Erc721Receiver;
     use crate::erc721_token::errors::Error::TokenAlreadyExists;
+    use odra::casper_types::bytesrepr::{Bytes, ToBytes};
     use odra::host::{Deployer, HostEnv, NoArgs};
     use odra::prelude::*;
     use odra::{casper_types::U256, VmError};
@@ -197,6 +205,28 @@ mod tests {
 
         // And the owner of the token is Alice.
         assert_eq!(erc721_env.token.owner_of(&U256::from(1)), erc721_env.alice);
+    }
+
+    #[test]
+    fn mint_emits_transfer_from_none() {
+        let mut e = setup();
+        let id = U256::from(1);
+        let events_before = e.env.events_count(&e.token);
+
+        e.token.mint(&e.alice, &id);
+
+        // Exactly one new event: `Transfer` from nobody to Alice, as `burn` emits it the other way.
+        let transfer = Transfer {
+            from: None,
+            to: Some(e.alice),
+            token_id: id
+        };
+        assert_eq!(e.env.events_count(&e.token), events_before + 1);
+        assert_eq!(
+            e.env.events(&e.token).last(),
+            Some(&Bytes::from(transfer.to_bytes().unwrap()))
+        );
+        assert!(e.env.emitted_event(&e.token, transfer));
     }
 
     #[test]
