@@ -67,6 +67,9 @@ Changelog for `odra`.
   does not change; `get` reads the length too (#828).
 - `Address::try_from(&[u8; 33])` rejects a zero contract package hash (`[1, 0, …, 0]`) with `ZeroAddress`, as it
   did a zero account. It compared all 33 bytes, the key tag included, so only the zero account was caught (#831).
+- `odra-cli` and `odra-storage-reader` (the `odra-schema` codec) check the length of a byte array given as hex
+  items: `0x0102,0x03,0x04,0x05` for a `[u8; 4]` is four items but five bytes, and is now rejected with
+  `Format::InvalidLength`. It used to give the five bytes, which the contract then rejected or misread (#841).
 
 ## [2.11.0]
 ### Added
