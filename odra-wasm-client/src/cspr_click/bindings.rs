@@ -148,7 +148,9 @@ impl CsprClick {
     }
 
     pub async fn switch_account() -> Result<(), JsError> {
-        js::switch_account().into_js_value("[switchAccount").await?;
+        js::switch_account()
+            .into_js_value("[switchAccount]")
+            .await?;
         Ok(())
     }
 
