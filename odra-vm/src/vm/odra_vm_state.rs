@@ -16,7 +16,7 @@ use odra_core::consts::{
 use odra_core::crypto::generate_key_pairs;
 use odra_core::prelude::*;
 use odra_core::validator::ValidatorInfo;
-use odra_core::{EventError, OdraContract};
+use odra_core::{EventError, OdraContract, VmError};
 use std::collections::BTreeMap;
 use std::fmt::format;
 
@@ -535,7 +535,12 @@ impl OdraVmState {
             .set_balance(address, AccountBalance::new(amount));
     }
 
-    pub fn transfer(&mut self, from: &Address, to: &Address, amount: &U512) -> Result<()> {
+    pub fn transfer(
+        &mut self,
+        from: &Address,
+        to: &Address,
+        amount: &U512
+    ) -> core::result::Result<(), VmError> {
         self.storage.transfer(from, to, amount)
     }
 

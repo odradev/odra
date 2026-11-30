@@ -27,6 +27,7 @@ use casper_engine_test_support::{
 use casper_event_standard::try_full_name_from_bytes;
 use casper_execution_engine::{engine_state, execution};
 use casper_storage::data_access_layer::{DataAccessLayer, GenesisRequest, RewardItem, StepRequest};
+use casper_storage::system::transfer::TransferError;
 use odra_core::{casper_event_standard, DeployReport, GasReport};
 use std::rc::Rc;
 
@@ -673,12 +674,12 @@ impl CasperVm {
     }
 
     fn get_account_cspr_balance(&self, account_hash: &AccountHash) -> U512 {
-        let account: AddressableEntity = self
-            .context
-            .get_entity_by_account_hash(*account_hash)
-            .unwrap();
-        let purse = account.main_purse();
-        self.context.get_purse_balance(purse)
+        // An account that does not exist yet holds nothing, as on OdraVM. A transfer creates it.
+        let account: Option<AddressableEntity> =
+            self.context.get_entity_by_account_hash(*account_hash);
+        account
+            .map(|account| self.context.get_purse_balance(account.main_purse()))
+            .unwrap_or_default()
     }
 
     fn get_contract_cspr_balance(&self, package_hash: &PackageHash) -> U512 {
@@ -1038,6 +1039,12 @@ fn parse_error(err: engine_state::Error) -> OdraError {
             }
             _ => OdraError::VmError(VmError::Other(format!("Casper ExecError: {exec_err}")))
         }
+    } else if let engine_state::Error::Transfer(TransferError::Mint(
+        odra_core::casper_types::system::mint::Error::InsufficientFunds
+    )) = err
+    {
+        // A native transfer of more than the sender holds, the same error as on OdraVM.
+        OdraError::VmError(VmError::BalanceExceeded)
     } else {
         OdraError::VmError(VmError::Other(format!("Casper EngineStateError: {}", err)))
     }

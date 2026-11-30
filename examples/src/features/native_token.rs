@@ -57,9 +57,10 @@ impl WalletProxy {
 mod tests {
     use super::{PublicWallet, WalletProxy};
     use odra::{
-        casper_types::U512,
+        casper_types::{account::AccountHash, U512},
         host::{Deployer, HostRef, NoArgs},
-        prelude::Addressable
+        prelude::{Address, Addressable, OdraError},
+        VmError
     };
 
     #[test]
@@ -132,5 +133,42 @@ mod tests {
 
         assert_eq!(test_env.balance_of(&wallet), U512::from(100));
         assert_eq!(test_env.balance_of(&proxy), U512::zero());
+    }
+
+    #[test]
+    fn transfer_to_a_new_account_creates_it() {
+        // An account the backend has not seen yet: Casper creates it on the first transfer.
+        let test_env = odra_test::env();
+        let caller = test_env.get_account(0);
+        let caller_balance = test_env.balance_of(&caller);
+        let new_account = Address::Account(AccountHash::new([0xab; 32]));
+        let amount = U512::from(5_000_000_000u64);
+        assert_eq!(test_env.balance_of(&new_account), U512::zero());
+
+        assert_eq!(test_env.transfer(new_account, amount), Ok(()));
+
+        assert_eq!(test_env.balance_of(&new_account), amount);
+        assert_eq!(test_env.balance_of(&caller), caller_balance - amount);
+
+        // The new account can receive more.
+        assert_eq!(test_env.transfer(new_account, amount), Ok(()));
+        assert_eq!(test_env.balance_of(&new_account), amount * 2);
+    }
+
+    #[test]
+    fn transfer_exceeding_the_balance_changes_nothing() {
+        let test_env = odra_test::env();
+        let caller = test_env.get_account(0);
+        let recipient = test_env.get_account(1);
+        let caller_balance = test_env.balance_of(&caller);
+        let recipient_balance = test_env.balance_of(&recipient);
+
+        assert_eq!(
+            test_env.transfer(recipient, caller_balance + 1),
+            Err(OdraError::VmError(VmError::BalanceExceeded))
+        );
+
+        assert_eq!(test_env.balance_of(&caller), caller_balance);
+        assert_eq!(test_env.balance_of(&recipient), recipient_balance);
     }
 }
