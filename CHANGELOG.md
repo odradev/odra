@@ -23,6 +23,9 @@ Changelog for `odra`.
   `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
   argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
   checks: `r#init` is the constructor, `r#env` is reserved (#757).
+- `odra-bdd`: the step parameters accept only what they can read. `{cspr_amount}` no longer matches
+  `roughly 5 Motes` or `2.5 Motes`, which matched and then failed to parse (#795), and a token amount or
+  `{cspr_amount}` reads `roughly` followed by any whitespace, such as a tab, as its regex allows (#799).
 
 ## [2.11.0]
 ### Added

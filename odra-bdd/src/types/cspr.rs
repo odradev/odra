@@ -11,7 +11,7 @@ pub const CSPR_DECIMALS: usize = 9;
 
 #[derive(Parameter, Debug, Clone, Copy)]
 #[param(
-    regex = r"(?:roughly\s+)?\d+(?:\.\d+)?(?: Motes)?",
+    regex = r"(?:\d+ Motes|(?:roughly\s+)?\d+(?:\.\d+)?)",
     name = "cspr_amount"
 )]
 pub struct CSPRAmount {

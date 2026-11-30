@@ -84,11 +84,11 @@ impl<const DECIMALS: usize> FromStr for TokenAmount<DECIMALS> {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // Check if string starts with "roughly" and extract the numeric part
-        let (is_rough, s) = if let Some(stripped) = s.strip_prefix("roughly ") {
-            (true, stripped.trim())
-        } else {
-            (false, s)
+        // Check if string starts with "roughly" and extract the numeric part. The regex allows any
+        // whitespace after "roughly" (`roughly\s+`), so a tab or a newline is read too.
+        let (is_rough, s) = match s.strip_prefix("roughly") {
+            Some(stripped) if stripped.starts_with(char::is_whitespace) => (true, stripped.trim()),
+            _ => (false, s)
         };
 
         let parts: Vec<&str> = s.split('.').collect();
@@ -248,6 +248,25 @@ mod tests {
 
         let amount0 = USDCAmount::from_str("roughly 123.456").unwrap();
         assert_eq!(amount0.0.precision, 3);
+    }
+
+    #[test]
+    fn roughly_may_be_followed_by_any_whitespace() {
+        let exact = USDCAmount::from_str("2.5").unwrap().amount();
+        for text in [
+            "roughly\t2.5",
+            "roughly \t 2.5",
+            "roughly\n2.5",
+            "roughly  2.5"
+        ] {
+            let rough = USDCAmount::from_str(text).unwrap();
+            assert_eq!(rough.amount(), exact, "{text:?}");
+            assert_eq!(rough.0.precision, 1, "{text:?}");
+        }
+        let rough = USDCAmount::from_str("roughly\t2").unwrap();
+        assert_eq!(rough.0.precision, 0);
+        // "roughly" glued to the number is not the keyword.
+        assert!(USDCAmount::from_str("roughly2").is_err());
     }
 
     #[test]
