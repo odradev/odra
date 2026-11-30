@@ -189,6 +189,10 @@ Changelog for `odra`.
   Odra's `state` dictionary. Named dictionaries (CEP-18's, or one a layout declares with
   `odra::schema::dictionary`) store plain values, so a `Vec<u8>`/`Bytes` item there lost its length prefix:
   `decode` failed and `decodeRaw` returned the bytes without it (#782).
+- `odra-wasm-client-builder`: a unit enum whose schema gives a variant a discriminant over 255 is an error
+  (`Error::EnumDiscriminantOutOfRange`) instead of generated code that truncates it to one byte, where 257 and 1
+  both read as the same variant. A unit enum stays one byte on the wire (`CLType::U8`), as `#[odra::odra_type]`
+  writes it (#790, see #732).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
