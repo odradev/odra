@@ -19,6 +19,12 @@
 # https://node.testnet.casper.network/rpc, read only), TARGET (default KEY_2's account),
 # AMOUNT in motes (default 2500000000), WAIT in seconds (default 180), KINDS (default "deploy v1").
 #
+# KINDS=diag: why a V1 comes back "awaiting transaction expired". It only POSTs creates, each
+# signed by KEY_1 alone and never approved, so nothing can be sent: (1) a Deploy whose header
+# has no timestamp and ttl: if that is also "expired", the API reads the expiry from
+# deploy.header, which a V1 does not have; (2) a V1 with a Deploy-like header {timestamp, ttl}
+# copied from its payload: if the error changes, the API parses the V1 as a Deploy.
+#
 # Safety: keys are read only by the example binary and never printed. The token goes to curl
 # through a file descriptor, never on a command line, and only to API. It stops unless the
 # node says its chain is casper-test. Output: HTTP codes, hashes, public keys, API responses.
@@ -75,6 +81,22 @@ TARGET="${TARGET:-$H2}"
 [ -n "$TARGET" ] || { echo "KEY_2 has no account on testnet; set TARGET=account-hash-..."; exit 1; }
 if [ "$(jq -r '.action_thresholds.deployment' "$ACCOUNT_JSON")" -lt 2 ]; then
     echo "The account needs deployment >= 2 (see examples/multisig-testnet.sh)."; exit 1
+fi
+
+if [ "$KINDS" = diag ]; then
+    for KIND in deploy v1; do
+        "$BIN" build-transfer "$KIND" "$PK1" "$TARGET" "$AMOUNT" "$WORK/$KIND.json" >/dev/null
+        "$BIN" sign "$WORK/$KIND.json" "$KEY_1" > "$WORK/$KIND.sig1"
+        "$BIN" merge "$WORK/$KIND.json" "$WORK/$KIND.one.json" "$WORK/$KIND.sig1" >/dev/null
+    done
+    jq '{deploy: (.Deploy | del(.header.timestamp, .header.ttl))}' "$WORK/deploy.one.json" > "$WORK/d1"
+    jq '{deploy: (.Version1 + {header: {timestamp: .Version1.payload.timestamp, ttl: .Version1.payload.ttl}})}' \
+        "$WORK/v1.one.json" > "$WORK/d2"
+    echo "--- diag 1: POST /awaiting-deploys, Deploy without header.timestamp and header.ttl"
+    show "$(api POST /awaiting-deploys "$WORK/d1")"
+    echo "--- diag 2: POST /awaiting-deploys, {deploy: V1 + header {timestamp, ttl}}"
+    show "$(api POST /awaiting-deploys "$WORK/d2")"
+    exit 0
 fi
 
 for KIND in $KINDS; do
