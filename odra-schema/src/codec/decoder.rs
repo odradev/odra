@@ -272,6 +272,9 @@ fn decode_simple_type<'a>(ty: &NamedCLType, input: &'a [u8]) -> TypeResult<(Stri
             .map_err(|_| Error::Deserialization),
         NamedCLType::ByteArray(n) => {
             let size = *n as usize;
+            if input.len() < size {
+                return Err(Error::Deserialization);
+            }
             let mut hex = PREFIX_HEX.to_string();
             let mut dec = "".to_string();
             for val in input.iter().take(size) {

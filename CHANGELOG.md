@@ -148,6 +148,9 @@ Changelog for `odra`.
   `ODRA_CASPER_LIVENET_EVENTS_URL`) or does not open within 30 s, the transaction is no longer sent; the call
   fails at once with a `ClientError` ("Error connecting to event stream: ..." or "Timeout connecting to event
   stream.").
+- `odra-schema` codec: `decode` of a `ByteArray(n)` from fewer than `n` bytes returns
+  `Error::Deserialization` instead of panicking, so odra-cli and odra-storage-reader no longer crash on
+  truncated or mis-typed bytes (#844).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
