@@ -1,3 +1,4 @@
+use crate::casper_client::rpc::auth_headers;
 use crate::casper_client::{
     ENV_ACCOUNT_PREFIX, ENV_CHAIN_NAME, ENV_CSPR_CLOUD_AUTH_TOKEN, ENV_EVENTS_ADDRESS,
     ENV_GAS_PRICE_TOLERANCE, ENV_LIVENET_ENV_FILE, ENV_NODE_ADDRESS, ENV_SECRET_KEY,
@@ -64,13 +65,17 @@ impl CasperClientConfiguration {
             })?)
         };
 
+        let cspr_cloud_auth_token = get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN);
+        // Refused here rather than when the client builds its HTTP clients.
+        auth_headers(cspr_cloud_auth_token.as_deref())?;
+
         let (secret_keys, secret_key_paths) = Self::secret_keys_from_env()?;
         Ok(CasperClientConfiguration {
             node_address,
             chain_name,
             secret_keys,
             secret_key_paths,
-            cspr_cloud_auth_token: get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN),
+            cspr_cloud_auth_token,
             events_url,
             gas_price_tolerance,
             ttl,

@@ -17,6 +17,7 @@ pub mod accounts;
 pub mod configuration;
 mod node;
 mod queries;
+mod rpc;
 pub mod transaction_watcher;
 mod transactions;
 mod validators;
@@ -65,6 +66,8 @@ const STATE_ROOT_HASH_TTL: Duration = Duration::from_secs(5);
 /// livenet `HostEnv` builds one per thread when work runs concurrently.
 pub struct CasperClient {
     pub configuration: CasperClientConfiguration,
+    /// The HTTP client of the JSON-RPC requests, with the CSPR.cloud token if one is set.
+    http: reqwest::Client,
     watcher: TransactionWatcher,
     active_account: usize,
     gas: U512,
@@ -109,6 +112,14 @@ impl QueryCache {
 
 impl CasperClient {
     /// Creates new CasperClient.
+    ///
+    /// Every request to the node and the event stream carry `authorization: <token>` when
+    /// `configuration.cspr_cloud_auth_token` is set.
+    ///
+    /// # Panics
+    ///
+    /// When `cspr_cloud_auth_token` is not a valid HTTP header value (a line break, a control
+    /// character); [CasperClientConfiguration::from_env] refuses such a token with an error.
     pub fn new(configuration: CasperClientConfiguration) -> Self {
         let timeout = Duration::from_secs(TRANSACTION_WAIT_TIME * TRANSACTION_MAX_RETRIES);
         let watcher = TransactionWatcher::new(&configuration, timeout);
@@ -120,6 +131,7 @@ impl CasperClient {
         }
         CasperClient {
             pinned_state_root_hash: configuration.state_root_hash,
+            http: rpc::rpc_http_client(configuration.cspr_cloud_auth_token.as_deref()),
             configuration,
             watcher,
             active_account: 0,

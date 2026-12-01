@@ -1,11 +1,13 @@
 //! Node state and configuration methods.
 
+use crate::casper_client::rpc;
 use crate::casper_client::Result;
 use crate::error::LivenetError::BlockTimeError;
 use crate::utils::block_on;
 use crate::utils::retry_on_rate_limit;
-use casper_client::cli::{get_node_status, get_state_root_hash};
-use casper_client::get_chainspec;
+use casper_client::rpcs::results::{
+    GetChainspecResult, GetNodeStatusResult, GetStateRootHashResult
+};
 use casper_types::{Digest, TimeDiff};
 use std::str::FromStr;
 use toml::Value;
@@ -19,18 +21,15 @@ impl super::CasperClient {
 
     /// Returns the current block_time
     pub async fn get_block_time_async(&self) -> Result<u64> {
-        let block_time = get_node_status(
-            &self.rpc_id(),
-            self.configuration.node_address(),
-            self.configuration.verbosity()
-        )
-        .await
-        .map_err(|_| BlockTimeError)?
-        .result
-        .last_added_block_info
-        .ok_or(BlockTimeError)?
-        .timestamp
-        .millis();
+        let block_time = self
+            .rpc_call::<GetNodeStatusResult>(rpc::GET_NODE_STATUS, None)
+            .await
+            .map_err(|_| BlockTimeError)?
+            .result
+            .last_added_block_info
+            .ok_or(BlockTimeError)?
+            .timestamp
+            .millis();
         Ok(block_time)
     }
 
@@ -52,14 +51,8 @@ impl super::CasperClient {
     }
 
     async fn fetch_state_root_hash_digest(&self) -> Result<Digest> {
-        let rpc_id = self.rpc_id();
         let response = retry_on_rate_limit("chain_get_state_root_hash", || {
-            get_state_root_hash(
-                &rpc_id,
-                self.configuration.node_address(),
-                self.configuration.verbosity(),
-                ""
-            )
+            self.rpc_call::<GetStateRootHashResult>(rpc::GET_STATE_ROOT_HASH, None)
         })
         .await
         .map_err(|e| {
@@ -79,20 +72,17 @@ impl super::CasperClient {
 
     /// Gets the chainspec from the node.
     pub(crate) async fn chainspec(&self) -> Value {
-        let chainspec = get_chainspec(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed()
-        )
-        .await
-        .unwrap_or_else(|e| {
-            panic!(
-                "Couldn't get chainspec from node: {:?}, reason: {:?}",
-                self.configuration.node_address(),
-                e
-            )
-        })
-        .result;
+        let chainspec = self
+            .rpc_call::<GetChainspecResult>(rpc::GET_CHAINSPEC, None)
+            .await
+            .unwrap_or_else(|e| {
+                panic!(
+                    "Couldn't get chainspec from node: {:?}, reason: {:?}",
+                    self.configuration.node_address(),
+                    e
+                )
+            })
+            .result;
         let toml_bytes: &[u8] = chainspec.chainspec_bytes.chainspec_bytes();
         let toml = String::from_utf8(toml_bytes.to_vec()).unwrap();
         toml::from_str(&toml).unwrap_or_else(|e| panic!("Couldn't parse chainspec bytes: {:?}", e))
