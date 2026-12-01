@@ -56,7 +56,7 @@ impl Erc721 for Erc721Base {
         if !self.is_approved_or_owner(&self.env().caller(), token_id) {
             self.env().revert(Error::NotAnOwnerOrApproved);
         }
-        self.transfer(from, to, token_id);
+        self.transfer_from_owner(from, to, token_id);
     }
 
     fn approve(&mut self, approved: &Option<Address>, token_id: &U256) {
@@ -122,7 +122,7 @@ impl Erc721Base {
         token_id: &U256,
         data: &Option<Bytes>
     ) {
-        self.transfer(from, to, token_id);
+        self.transfer_from_owner(from, to, token_id);
         if to.is_contract() {
             let response = Erc721ReceiverContractRef::new(self.env(), *to).on_erc721_received(
                 &self.env().caller(),
@@ -137,9 +137,24 @@ impl Erc721Base {
         }
     }
 
-    /// Transfers the `token_id` token from `from` to `to`.
+    /// Transfers the `token_id` token from its owner `from` to `to`.
+    ///
+    /// Reverts with [Error::InvalidTokenId] if the token does not exist and with
+    /// [Error::NotAnOwnerOrApproved] if `from` is not its owner. It does not check the caller.
     /// SECURITY: Do not expose this function publicly without proper access control.
-    pub fn transfer(&mut self, from: &Address, to: &Address, token_id: &U256) {
+    pub fn transfer_from_owner(&mut self, from: &Address, to: &Address, token_id: &U256) {
+        if &self.owner_of(token_id) != from {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.raw_transfer(from, to, token_id);
+    }
+
+    /// Transfers the `token_id` token from `from` to `to`, without checking that `from` owns it.
+    ///
+    /// A building block for modules that check ownership themselves: if `from` is not the owner,
+    /// the balances become inconsistent. Prefer [Erc721Base::transfer_from_owner].
+    /// SECURITY: Do not expose this function publicly without proper access control.
+    pub fn raw_transfer(&mut self, from: &Address, to: &Address, token_id: &U256) {
         self.clear_approval(token_id);
         self.balances.set(from, self.balance_of(from) - 1);
         self.balances.set(to, self.balance_of(to) + 1);
