@@ -269,6 +269,11 @@ impl ModuleIR {
             Self::module_ident(&code.self_ty),
             Self::parse_functions(&code, ctx)
         )?;
+        let trait_path = code.trait_.as_ref().map(|(_, path, _)| path);
+        let functions = functions
+            .into_iter()
+            .map(|f| f.with_self_type(&code.self_ty, trait_path))
+            .collect();
         Ok(Self {
             code,
             ident,

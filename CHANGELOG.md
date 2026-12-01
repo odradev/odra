@@ -31,6 +31,11 @@ Changelog for `odra`.
   macros no longer need `use odra::prelude::*` for `String` and `UnwrapOrRevert`, nor `Module` for `env()`, and the
   4-argument `compound_key_value_storage!` no longer needs the macro imported by name. `odra-modules` drops its
   `base64` dependency (#837).
+- `Self` in an entry point's argument or return type means the module in the code generated from it too. In the
+  contract and host refs it meant the ref, and in the generated functions outside an impl it did not resolve, so
+  `pub fn get(&self) -> [u8; Self::LEN]` failed with "no associated item named `LEN` found for struct
+  `TokenContractRef`" and "`Self` is only available in impls". `Self` in an `#[odra::external_contract]` signature,
+  which has no module to stand for, is reported on the type (#759).
 - `Ownable2Step::renounce_ownership` clears the pending owner. Before, an owner who started a transfer and then
   renounced left the pending owner set, and that account could still call `accept_ownership` and take over a
   contract that was meant to have no owner. It now reverts with `CallerNotTheNewOwner`, as in OpenZeppelin's
