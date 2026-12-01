@@ -361,6 +361,13 @@ impl super::CasperClient {
         call_def: CallDef,
         timestamp: Timestamp
     ) -> Result<Transaction> {
+        // A stored contract call has no way to carry a value: only the proxy, a session, moves
+        // tokens to the called contract. The payment is the gas, never the value.
+        if !call_def.amount().is_zero() {
+            return Err(LivenetError::ExecutionError(String::from(
+                "A direct contract call cannot attach a value, call through the proxy instead"
+            )));
+        }
         let package_hash = to
             .as_package_hash()
             .ok_or(LivenetError::InvalidTransferTarget(to))?;
@@ -373,11 +380,7 @@ impl super::CasperClient {
         let transaction_v1 = transaction_builder
             .with_ttl(self.configuration.ttl())
             .with_chain_name(self.configuration.chain_name())
-            .with_pricing_mode(PricingMode::PaymentLimited {
-                payment_amount: call_def.amount().as_u64() + self.gas.as_u64(),
-                gas_price_tolerance: self.configuration.gas_price_tolerance(),
-                standard_payment: true
-            })
+            .with_pricing_mode(self.pricing_mode())
             .with_secret_key(self.secret_key())
             .with_timestamp(timestamp)
             .with_runtime_args(call_def.args().clone())
@@ -575,5 +578,65 @@ mod tests {
             .unwrap();
         assert_eq!(client.last_transaction_gas(), U512::from(100));
         assert_eq!(client.gas_report().iter().count(), 1);
+    }
+
+    /// A client with one test account and the gas set to 5; nothing it is used for here
+    /// reaches the node.
+    fn direct_call_client() -> CasperClient {
+        let mut client = CasperClient::new(CasperClientConfiguration {
+            secret_keys: vec![casper_types::SecretKey::ed25519_from_bytes([1; 32]).unwrap()],
+            ..client().configuration
+        });
+        client.set_gas(5);
+        client
+    }
+
+    fn payment_of(transaction: &casper_types::Transaction) -> u64 {
+        let json = serde_json::to_value(transaction).unwrap();
+        json["Version1"]["payload"]["pricing_mode"]["PaymentLimited"]["payment_amount"]
+            .as_u64()
+            .unwrap()
+    }
+
+    #[test]
+    fn direct_call_pays_the_gas() {
+        let client = direct_call_client();
+        let call_def = CallDef::new("inc", true, RuntimeArgs::new());
+        let transaction = client
+            .new_call_transaction(CONTRACT, call_def, casper_types::Timestamp::from(1_000))
+            .unwrap();
+        assert_eq!(payment_of(&transaction), 5);
+    }
+
+    fn assert_value_rejected<T: core::fmt::Debug>(result: Result<T, LivenetError>) {
+        match result {
+            Err(LivenetError::ExecutionError(message)) => assert_eq!(
+                message,
+                "A direct contract call cannot attach a value, call through the proxy instead"
+            ),
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    #[test]
+    fn direct_call_with_a_value_is_rejected() {
+        let client = direct_call_client();
+        let call_def = CallDef::new("inc", true, RuntimeArgs::new()).with_amount(U512::from(10));
+        assert_value_rejected(client.new_call_transaction(
+            CONTRACT,
+            call_def,
+            casper_types::Timestamp::from(1_000)
+        ));
+    }
+
+    #[test]
+    fn direct_call_with_a_value_above_u64_max_is_rejected_without_a_panic() {
+        let client = direct_call_client();
+        let call_def = CallDef::new("inc", true, RuntimeArgs::new()).with_amount(U512::MAX);
+        assert_value_rejected(client.deploy_entrypoint_call(
+            CONTRACT,
+            call_def,
+            casper_types::Timestamp::from(1_000)
+        ));
     }
 }
