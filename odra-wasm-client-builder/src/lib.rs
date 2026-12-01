@@ -1,5 +1,3 @@
-#![feature(box_patterns)]
-
 use odra_schema::casper_contract_schema::ContractSchema;
 use proc_macro2::TokenStream;
 use std::{
