@@ -371,6 +371,17 @@ pub fn odra_attr_on_special_fn(attr: &syn::Attribute, arg: &str, fn_name: &str) 
     )
 }
 
+/// `#[cfg(..)]` on `init` or `upgrade`, which every build of the contract must have the same way.
+pub fn cfg_on_special_fn(attr: &syn::Attribute, fn_name: &str) -> syn::Error {
+    syn::Error::new_spanned(
+        attr,
+        format!(
+            "`#[cfg(..)]` is not allowed on `{fn_name}`: `{fn_name}` defines how the contract is \
+             installed, which cannot depend on a cfg; put the cfg on the module or inside `{fn_name}`"
+        )
+    )
+}
+
 /// An `#[odra(..)]` attribute on a function that is not an entry point, where it does nothing.
 pub fn odra_attr_on_private_fn(attr: &syn::Attribute, arg: &str, fn_name: &str) -> syn::Error {
     let reason = match arg {

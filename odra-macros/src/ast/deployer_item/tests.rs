@@ -193,3 +193,39 @@ fn deployer_delegated() {
     let deployer_item = DeployerItem::try_from(&module).unwrap();
     test_utils::assert_eq(deployer_item, &expected);
 }
+
+#[test]
+fn deployer_cfg() {
+    let module = test_utils::mock::module_with_cfg();
+    let expected = quote! {
+        impl odra::host::EntryPointsCallerProvider for Erc20HostRef {
+            fn entry_points_caller() -> odra::entry_point_callback::EntryPointsCaller {
+                let entry_points = odra::prelude::vec![
+                    odra::entry_point_callback::EntryPoint::new(odra::prelude::string::String::from("total_supply"), odra::prelude::vec![]),
+                    #[cfg(feature = "extra")]
+                    odra::entry_point_callback::EntryPoint::new(odra::prelude::string::String::from("extra"), odra::prelude::vec![
+                        odra::entry_point_callback::Argument::new::<Extra>(odra::prelude::string::String::from("value"))
+                    ])
+                ];
+                odra::entry_point_callback::EntryPointsCaller::new(entry_points, |__odra_contract_env, __odra_call_def| {
+                    match __odra_call_def.entry_point() {
+                        "total_supply" => {
+                            let __odra_result = __erc20_exec_parts::execute_total_supply(__odra_contract_env);
+                            odra::utils::try_serialize(&__odra_result)
+                        }
+                        #[cfg(feature = "extra")]
+                        "extra" => {
+                            let __odra_result = __erc20_exec_parts::execute_extra(__odra_contract_env);
+                            odra::utils::try_serialize(&__odra_result)
+                        }
+                        name => Err(OdraError::VmError(
+                            odra::VmError::NoSuchMethod(odra::prelude::String::from(name)),
+                        ))
+                    }
+                })
+            }
+        }
+    };
+    let deployer_item = DeployerItem::try_from(&module).unwrap();
+    test_utils::assert_eq(deployer_item, &expected);
+}

@@ -256,3 +256,38 @@ mod factory {
         test_utils::assert_eq(actual, expected);
     }
 }
+
+#[test]
+fn test_cfg_parts() {
+    let module = mock::module_with_cfg();
+    let actual = ModuleExecPartsItem::try_from(&module).unwrap();
+
+    let expected = quote::quote! {
+        #[allow(missing_docs)]
+        mod __erc20_exec_parts {
+            use super::*;
+            use odra::prelude::*;
+
+            #[inline]
+            pub fn execute_total_supply(__odra_env: odra::ContractEnv) -> U256 {
+                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let __odra_result = __odra_contract.total_supply();
+                return __odra_result;
+            }
+
+            #[cfg(feature = "extra")]
+            #[inline]
+            pub fn execute_extra(__odra_env: odra::ContractEnv) -> Extra {
+                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
+                let value = __odra_exec_env.get_named_arg::<Extra>("value");
+                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let __odra_result = __odra_contract.extra(value);
+                return __odra_result;
+            }
+        }
+    };
+
+    test_utils::assert_eq(actual, expected);
+}

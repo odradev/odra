@@ -412,3 +412,93 @@ fn test_delegate() {
 
     test_utils::assert_eq(actual, expected);
 }
+
+#[test]
+fn test_cfg() {
+    let module = test_utils::mock::module_with_cfg();
+    let actual = ModuleWasmPartsItem::try_from(&module).unwrap();
+
+    let expected = quote::quote! {
+        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(odra_module = "Erc20", odra_module = "unknown_crate::Erc20"))]
+        mod __erc20_wasm_parts {
+            use super::*;
+            use odra::prelude::*;
+
+            #[inline]
+            fn entry_points() -> odra::casper_types::EntryPoints {
+                use odra::entry_point::EntityEntryPointsExt;
+                let mut entry_points = odra::casper_types::EntryPoints::new();
+                entry_points.add(odra::entry_point::EntryPoint::Regular {
+                    name: "total_supply",
+                    args: vec![],
+                    ret_ty: <U256 as odra::casper_types::CLTyped>::cl_type(),
+                    is_non_reentrant: false,
+                    is_payable: false,
+                });
+                #[cfg(feature = "extra")]
+                entry_points.add(odra::entry_point::EntryPoint::Regular {
+                    name: "extra",
+                    args: vec![odra::args::parameter::<Extra>("value")],
+                    ret_ty: <Extra as odra::casper_types::CLTyped>::cl_type(),
+                    is_non_reentrant: false,
+                    is_payable: false,
+                });
+                entry_points
+            }
+
+            #[no_mangle]
+            fn call() {
+                let schemas = odra::casper_event_standard::Schemas(
+                    <Erc20 as odra::contract_def::HasEvents>::event_schemas()
+                );
+                let exec_env = {
+                    let env = odra::odra_casper_wasm_env::WasmContractEnv::new_env();
+                    let env_rc = Rc::new(env);
+                    odra::ExecutionEnv::new(env_rc)
+                };
+                let is_upgrade = exec_env.get_named_arg::<bool>("odra_cfg_is_upgrade");
+                let __odra_named_args = if is_upgrade {
+                    Option::<odra::casper_types::RuntimeArgs>::None
+                } else {
+                    Option::<odra::casper_types::RuntimeArgs>::None
+                };
+                odra::odra_casper_wasm_env::host_functions::install_or_upgrade(
+                    entry_points(),
+                    schemas,
+                    {
+                        #[cfg(odra_contract_schema)]
+                        let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
+                        #[cfg(not(odra_contract_schema))]
+                        let contract_schema: Option<&'static str> = None;
+                        contract_schema
+                    },
+                    __odra_named_args
+                );
+            }
+
+            #[no_mangle]
+            fn total_supply() {
+                let __odra_result = __erc20_exec_parts::execute_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
+                odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
+                    odra::odra_casper_wasm_env::casper_contract::unwrap_or_revert::UnwrapOrRevert::unwrap_or_revert(
+                        odra::casper_types::CLValue::from_t(__odra_result)
+                    )
+                );
+            }
+
+            #[cfg(feature = "extra")]
+            #[no_mangle]
+            fn extra() {
+                let __odra_result = __erc20_exec_parts::execute_extra(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
+                odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
+                    odra::odra_casper_wasm_env::casper_contract::unwrap_or_revert::UnwrapOrRevert::unwrap_or_revert(
+                        odra::casper_types::CLValue::from_t(__odra_result)
+                    )
+                );
+            }
+        }
+    };
+
+    test_utils::assert_eq(actual, expected);
+}
