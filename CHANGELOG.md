@@ -154,6 +154,10 @@ Changelog for `odra`.
 - `odra-schema`: `resolve_storage` refuses a key of a UTF-8 dictionary that has bytes after the string
   (`InvalidKey`, "expected a string"). It used the string and ignored the rest, so a key of another type
   could resolve to a dictionary item (#847).
+- `odra-schema` codec: `decode_event` requires the `event_` prefix of an event name and returns
+  `Error::InvalidEventType` with the whole name without it. It cut the first six bytes off any name, so a name
+  shorter than six bytes (or with a multi-byte character across the sixth byte) panicked and `xyzabcTransfer`
+  was decoded as a `Transfer` event (#845).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on

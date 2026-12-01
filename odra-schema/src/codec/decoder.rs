@@ -37,18 +37,20 @@ pub fn decode<'a>(
 /// Decodes an Odra event (its name followed by its members) as text.
 pub fn decode_event(bytes: &[u8], types: &CustomTypeSet) -> Result<String, DecodeError> {
     // Event name is stored as the first element in the bytes
-    let (mut name, rem): (String, _) =
+    let (name, rem): (String, _) =
         FromBytes::from_bytes(bytes).map_err(|_| Error::InvalidEventType("Unknown".to_string()))?;
     let mut bytes = rem;
-    // Ignore the `event_` prefix
-    let event_name = name.split_off(6);
+    // The name of an Odra event is its type's name after the `event_` prefix.
+    let Some(event_name) = name.strip_prefix("event_") else {
+        return Err(Error::InvalidEventType(name).into());
+    };
     let members = types
         .iter()
         .find_map(|ty| match ty {
             CustomType::Struct { name, members, .. } if name.0 == event_name => Some(members),
             _ => None
         })
-        .ok_or_else(|| Error::InvalidEventType(event_name.clone()))?;
+        .ok_or_else(|| Error::InvalidEventType(event_name.to_string()))?;
 
     let mut output = format!("'{}':\n", event_name);
     for m in members {
