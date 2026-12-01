@@ -116,11 +116,14 @@ for KIND in $KINDS; do
     echo "--- POST /awaiting-deploys/$HASH/approvals (KEY_2)"
     R="$(api POST "/awaiting-deploys/$HASH/approvals" "$WORK/approval")"; show "$R"
 
-    if [ "$KIND" = deploy ]; then KEY='{"Deploy":$h}'; else KEY='{"Version1":$h}'; fi
+    if [ "$KIND" = deploy ]; then TX_KIND=Deploy; else TX_KIND=Version1; fi
+    # The params in a variable, the jq filter in single quotes: bash 3.2 (macOS) mangles a
+    # double-quoted filter nested in $(...) inside "$(...)".
+    TX_PARAMS="$(jq -nc --arg h "$HASH" --arg k "$TX_KIND" '{transaction_hash: {($k): $h}, finalized_approvals: false}')"
     SUBMITTED=""
     for _ in $(seq 1 $((WAIT / 10))); do
         sleep 10
-        NODE_R="$(rpc info_get_transaction "$(jq -nc --arg h "$HASH" "{transaction_hash:$KEY,finalized_approvals:false}")")"
+        NODE_R="$(rpc info_get_transaction "$TX_PARAMS")"
         if jq -e '.result' <<<"$NODE_R" >/dev/null; then SUBMITTED=yes; break; fi
     done
     echo "--- GET /awaiting-deploys/$HASH after the approval"
@@ -129,7 +132,7 @@ for KIND in $KINDS; do
         for _ in $(seq 1 30); do
             jq -e '.result.execution_info.execution_result' <<<"$NODE_R" >/dev/null && break
             sleep 10
-            NODE_R="$(rpc info_get_transaction "$(jq -nc --arg h "$HASH" "{transaction_hash:$KEY,finalized_approvals:false}")")"
+            NODE_R="$(rpc info_get_transaction "$TX_PARAMS")"
         done
         echo "--- node:"
         jq -c '{approvals: (.result.transaction | .. | objects | select(has("approvals")) | .approvals | length),
