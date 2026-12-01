@@ -72,8 +72,12 @@ confidence-threshold = 0.8
 # MPL-2.0 is file-level copyleft: linking it from an MIT crate is fine as long
 # as the crate itself is not modified, which we do not do. Scoped to this one
 # crate rather than allowing MPL-2.0 across the board.
+# CDLA-Permissive-2.0 is a permissive data license; webpki-roots ships Mozilla's root
+# certificates under it (pulled in by ureq for odra-casper-signing's cspr-cloud feature,
+# as in cargo-odra). Scoped to this one crate.
 exceptions = [
     { allow = ["MPL-2.0"], crate = "memory_units" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]

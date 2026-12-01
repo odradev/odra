@@ -21,5 +21,15 @@ without changing the hash.
 - `build`: unsigned transactions (a native transfer as a `TransactionV1` or a legacy `Deploy`),
   since casper-types has no public builder.
 - `SigningTransport`: where the transaction and its approvals are kept while they are collected.
-  `FileTransport` keeps them in a directory (the offline flow); the CSPR.cloud awaiting deploy
-  transport is planned (odradev/odra#726).
+  `FileTransport` keeps them in a directory (the offline flow).
+- `cspr_cloud::CsprCloudTransport` (feature `cspr-cloud`): the CSPR.cloud awaiting transaction API.
+  The first signer creates the awaiting transaction (`/awaiting-transactions` for a
+  `TransactionV1`, `/awaiting-deploys` for a `Deploy`), the others add their approvals, and
+  CSPR.cloud sends it to the network by itself once the approvals reach the threshold;
+  `wait_for_execution` reads the result from a node. It needs a CSPR.cloud access token (the API
+  is not on the free tier) and uses blocking `ureq`, no async runtime.
+
+`examples/multisig-testnet.sh` (merged signatures sent to a node) and
+`examples/awaiting-testnet.sh` (the CSPR.cloud API) check both flows on Casper testnet with
+your own keys and token; the ignored test `live_testnet_multisig_transfer` in
+`tests/cspr_cloud.rs` runs the transport itself there.
