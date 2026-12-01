@@ -121,6 +121,14 @@ Changelog for `odra`.
 - `odra-wasm-client`: a call to an address that is not a contract (an account) fails with
   `Address is not a contract package hash: ...` (`ClientError::InvalidContractAddress`), as the proxy calls
   already did. It said `Invalid account address: ...`, naming the contract address as a bad account (#814).
+- Livenet: the client connects to the node's event stream before it sends a transaction, as
+  `TransactionWatcher::start_watching` documented. The connection used to be opened only after the transaction
+  was sent, so a transaction the node processed before the stream was open had its `TransactionProcessed` event
+  missed, and the call failed with "Timeout waiting for transaction to be processed." after 120 s although the
+  transaction succeeded (#776). Changed behaviour: when the stream cannot be opened (a wrong or unreachable
+  `ODRA_CASPER_LIVENET_EVENTS_URL`) or does not open within 30 s, the transaction is no longer sent; the call
+  fails at once with a `ClientError` ("Error connecting to event stream: ..." or "Timeout connecting to event
+  stream.").
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
