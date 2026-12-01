@@ -8,9 +8,11 @@
 # Same account as examples/multisig-testnet.sh: KEY_1 is the account's own key, KEY_2 one of its
 # associated keys, deployment >= 2, both keys weigh 1. For each kind (deploy, then v1) it:
 #   1. builds a transfer of AMOUNT from KEY_1's account to TARGET and signs it with KEY_1 only;
-#   2. POST /awaiting-deploys, trying the candidate bodies one by one until one is accepted;
-#   3. GET /awaiting-deploys/<hash>;
-#   4. POST /awaiting-deploys/<hash>/approvals with KEY_2's signature;
+#   2. POST /awaiting-deploys (a V1: /awaiting-transactions, Ihor: "replace deploys with
+#      transactions"; undocumented, V1_PATH overrides it), trying the candidate bodies one by one
+#      until one is accepted;
+#   3. GET <path>/<hash>;
+#   4. POST <path>/<hash>/approvals with KEY_2's signature;
 #   5. polls GET and the node for up to WAIT seconds: if the node finds the transaction, the API
 #      sent it by itself (auto-submit).
 # It never sends the transaction to the node itself, so without auto-submit nothing moves.
@@ -109,34 +111,34 @@ for KIND in $KINDS; do
     "$BIN" merge "$TX" "$WORK/one.json" "$WORK/sig1" >/dev/null
     echo "hash: $HASH"
 
+    if [ "$KIND" = deploy ]; then EP=/awaiting-deploys; else EP="${V1_PATH:-/awaiting-transactions}"; fi
     # Candidate bodies for the create call. Deploy: the documented one first. V1: undocumented.
     if [ "$KIND" = deploy ]; then
         jq '{deploy: .Deploy}' "$WORK/one.json" > "$WORK/b1"
         jq '.Deploy' "$WORK/one.json" > "$WORK/b2"
         BODIES="b1:{deploy:<Deploy>} b2:<Deploy>"
     else
-        jq '{deploy: .Version1}' "$WORK/one.json" > "$WORK/b1"
+        # On /awaiting-deploys every V1 body came back "awaiting transaction expired".
+        jq '{transaction: .Version1}' "$WORK/one.json" > "$WORK/b1"
         jq '{transaction: .}' "$WORK/one.json" > "$WORK/b2"
-        jq '{transaction: .Version1}' "$WORK/one.json" > "$WORK/b3"
-        jq '.' "$WORK/one.json" > "$WORK/b4"
-        jq '.Version1' "$WORK/one.json" > "$WORK/b5"
-        BODIES="b1:{deploy:<V1>} b2:{transaction:{Version1:<V1>}} b3:{transaction:<V1>} b4:{Version1:<V1>} b5:<V1>"
+        jq '.Version1' "$WORK/one.json" > "$WORK/b3"
+        BODIES="b1:{transaction:<V1>} b2:{transaction:{Version1:<V1>}} b3:<V1>"
     fi
     ACCEPTED=""
     for entry in $BODIES; do
-        echo "--- POST /awaiting-deploys, body ${entry#*:}"
-        R="$(api POST /awaiting-deploys "$WORK/${entry%%:*}")"; show "$R"
+        echo "--- POST $EP, body ${entry#*:}"
+        R="$(api POST "$EP" "$WORK/${entry%%:*}")"; show "$R"
         case "${R%% *}" in 2*) ACCEPTED="${entry#*:}"; break ;; esac
     done
     if [ -z "$ACCEPTED" ]; then echo "RESULT $KIND: no body accepted"; continue; fi
 
-    echo "--- GET /awaiting-deploys/$HASH"
-    show "$(api GET "/awaiting-deploys/$HASH")"
+    echo "--- GET $EP/$HASH"
+    show "$(api GET "$EP/$HASH")"
 
     IFS=: read -r _ _ _ SIGNER SIGNATURE < "$WORK/sig2"
     jq -n --arg s "$SIGNER" --arg g "$SIGNATURE" '{signer:$s, signature:$g}' > "$WORK/approval"
-    echo "--- POST /awaiting-deploys/$HASH/approvals (KEY_2)"
-    R="$(api POST "/awaiting-deploys/$HASH/approvals" "$WORK/approval")"; show "$R"
+    echo "--- POST $EP/$HASH/approvals (KEY_2)"
+    R="$(api POST "$EP/$HASH/approvals" "$WORK/approval")"; show "$R"
 
     if [ "$KIND" = deploy ]; then TX_KIND=Deploy; else TX_KIND=Version1; fi
     # The params in a variable, the jq filter in single quotes: bash 3.2 (macOS) mangles a
@@ -148,8 +150,8 @@ for KIND in $KINDS; do
         NODE_R="$(rpc info_get_transaction "$TX_PARAMS")"
         if jq -e '.result' <<<"$NODE_R" >/dev/null; then SUBMITTED=yes; break; fi
     done
-    echo "--- GET /awaiting-deploys/$HASH after the approval"
-    show "$(api GET "/awaiting-deploys/$HASH")"
+    echo "--- GET $EP/$HASH after the approval"
+    show "$(api GET "$EP/$HASH")"
     if [ -n "$SUBMITTED" ]; then
         for _ in $(seq 1 30); do
             jq -e '.result.execution_info.execution_result' <<<"$NODE_R" >/dev/null && break
