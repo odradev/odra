@@ -108,12 +108,6 @@ Changelog for `odra`.
 - `odra-wasm-client`: a call to an address that is not a contract (an account) fails with
   `Address is not a contract package hash: ...` (`ClientError::InvalidContractAddress`), as the proxy calls
   already did. It said `Invalid account address: ...`, naming the contract address as a bad account (#814).
-
-### Changed
-- **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
-  them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
-  which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
-  the module (#758).
 - Livenet: the client connects to the node's event stream before it sends a transaction, as
   `TransactionWatcher::start_watching` documented. The connection used to be opened only after the transaction
   was sent, so a transaction the node processed before the stream was open had its `TransactionProcessed` event
@@ -122,6 +116,12 @@ Changelog for `odra`.
   `ODRA_CASPER_LIVENET_EVENTS_URL`) or does not open within 30 s, the transaction is no longer sent; the call
   fails at once with a `ClientError` ("Error connecting to event stream: ..." or "Timeout connecting to event
   stream.").
+
+### Changed
+- **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
+  them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
+  which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
+  the module (#758).
 
 ## [2.11.0]
 ### Added
