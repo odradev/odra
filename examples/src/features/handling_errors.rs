@@ -46,10 +46,63 @@ impl OwnedContract {
     }
 }
 
+/// A user error with any code, not one of an `#[odra::odra_error]` enum.
+pub struct RawCode(pub u16);
+
+impl From<RawCode> for OdraError {
+    fn from(code: RawCode) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            OdraError::user(code.0)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            OdraError::user(code.0, "RawCode")
+        }
+    }
+}
+
+/// Contract that reverts with the code it is given.
+#[odra::module]
+pub struct RawCodeContract;
+
+#[odra::module]
+impl RawCodeContract {
+    /// Reverts with a user error with the given code (a `u32`, as Casper has no `u16` argument;
+    /// a code above `u16::MAX` is `u16::MAX`).
+    pub fn revert_with(&self, code: u32) {
+        let code = u16::try_from(code).unwrap_or(u16::MAX);
+        self.env().revert(RawCode(code))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Error, OwnedContract, OwnedContractInitArgs};
-    use odra::{host::Deployer, prelude::*};
+    use super::{Error, OwnedContract, OwnedContractInitArgs, RawCodeContract};
+    use odra::{
+        host::{Deployer, NoArgs},
+        prelude::*
+    };
+
+    /// A user code stops below `MaxUserError` (64535): from there on the code is Odra's, and the
+    /// revert is `UserErrorTooHigh` (#835).
+    #[test]
+    fn test_user_error_codes_stop_below_max_user_error() {
+        let test_env = odra_test::env();
+        let contract = RawCodeContract::deploy(&test_env, NoArgs);
+
+        let largest = contract.try_revert_with(64_534).unwrap_err();
+        assert_eq!(largest.code(), 64_534);
+        assert_eq!(largest, OdraError::user(64_534, "RawCode"));
+
+        for code in [64_535, 64_536, u16::MAX as u32] {
+            assert_eq!(
+                contract.try_revert_with(code).unwrap_err(),
+                ExecutionError::UserErrorTooHigh.into(),
+                "{code}"
+            );
+        }
+    }
 
     #[test]
     fn test_owner() {

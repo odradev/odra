@@ -646,6 +646,21 @@ pub fn discriminant_not_u16(discriminant: &syn::Expr) -> syn::Error {
     )
 }
 
+/// The largest code of an `#[odra::odra_error]` variant: from 64535 (`ExecutionError::MaxUserError`)
+/// up, the codes are Odra's own errors.
+pub const MAX_USER_ERROR_CODE: u16 = 64_534;
+
+/// An `#[odra::odra_error]` variant whose code, written or implied, is one of Odra's (#835).
+pub fn error_code_too_high(ident: &syn::Ident, code: u16, span: Span) -> syn::Error {
+    syn::Error::new(
+        span,
+        format!(
+            "`{ident}` has code {code}; an error code is from 0 to {MAX_USER_ERROR_CODE}, as Odra \
+             uses the codes above for its own errors"
+        )
+    )
+}
+
 /// An `impl` whose self type is not a plain path, such as `impl (A, B)` or `impl &X`.
 pub fn impl_self_type_not_a_path(self_ty: &syn::Type) -> syn::Error {
     syn::Error::new_spanned(

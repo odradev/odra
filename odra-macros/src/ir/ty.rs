@@ -77,15 +77,21 @@ impl TypeIR {
         &self.kind
     }
 
-    /// The variants of an `#[odra::odra_error]` enum: bare names, as an error is only its code.
+    /// The variants of an `#[odra::odra_error]` enum: bare names, as an error is only its code,
+    /// with codes up to [errors::MAX_USER_ERROR_CODE].
     pub fn error_variants(&self) -> syn::Result<&[VariantIR]> {
         let variants = match &self.kind {
             TypeKind::UnitEnum { variants } | TypeKind::Enum { variants } => variants,
             TypeKind::Struct { .. } => return Err(errors::error_on_struct(&self.code))
         };
-        errors::check_all(variants.iter().map(|v| match v.fields.is_empty() {
-            true => Ok(()),
-            false => Err(errors::error_variant_with_data(&v.ident, v.span))
+        errors::check_all(variants.iter().map(|v| {
+            if !v.fields.is_empty() {
+                Err(errors::error_variant_with_data(&v.ident, v.span))
+            } else if v.code > errors::MAX_USER_ERROR_CODE {
+                Err(errors::error_code_too_high(&v.ident, v.code, v.span))
+            } else {
+                Ok(())
+            }
         }))?;
         Ok(variants)
     }
