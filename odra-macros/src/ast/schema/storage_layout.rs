@@ -1,6 +1,9 @@
 use quote::ToTokens;
 
-use crate::ir::{EnumeratedTypedField, ModuleStructIR};
+use crate::{
+    ast::parts_utils::gated_chain,
+    ir::{EnumeratedTypedField, ModuleStructIR}
+};
 
 /// Emits `impl odra::schema::SchemaStorageLayout for Xxx`.
 ///
@@ -27,7 +30,8 @@ impl ToTokens for SchemaStorageLayoutItem {
                     let name = f.ident.to_string();
                     let idx = f.idx;
                     let ty = &f.ty;
-                    quote::quote!(odra::schema::StorageField::new(
+                    let cfg_attrs = &f.cfg_attrs;
+                    quote::quote!(#(#cfg_attrs)* odra::schema::StorageField::new(
                         #name,
                         #idx,
                         <#ty as odra::schema::SchemaStorageLayout>::storage_kind()
@@ -41,7 +45,10 @@ impl ToTokens for SchemaStorageLayoutItem {
 
         let types_chain = self.fields.iter().map(|f| {
             let ty = &f.ty;
-            quote::quote!(.chain(<#ty as odra::schema::SchemaStorageLayout>::custom_types()))
+            gated_chain(
+                &f.cfg_attrs,
+                quote::quote!(<#ty as odra::schema::SchemaStorageLayout>::custom_types())
+            )
         });
 
         let item = quote::quote! {
