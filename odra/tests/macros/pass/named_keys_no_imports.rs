@@ -3,10 +3,6 @@
 //! calls the 5-argument one by its full path.
 #![deny(warnings)]
 
-// The `impl Module` that `#[odra::module]` emits for each struct needs the trait in scope until
-// #838 is fixed.
-use odra::module::Module;
-
 odra::named_keys::single_value_storage!(
     Name,
     odra::prelude::String,

@@ -187,12 +187,12 @@ impl ToTokens for ExecFnBody {
         let mut_token = self.is_mut.then(|| quote!(mut));
 
         tokens.extend(quote! {
-            let #env_rc = Rc::new(#env);
+            let #env_rc = odra::prelude::Rc::new(#env);
             #new_exec_env
             #non_reentrant_before
             #handle_attached_value
             #(#read_args)*
-            let #mut_token #contract = <#module_ident as Module>::new(#env_rc);
+            let #mut_token #contract = <#module_ident as odra::module::Module>::new(#env_rc);
             let #result = #contract.#fn_ident(#(#pass_args),*);
             #clear_attached_value
             #non_reentrant_after
