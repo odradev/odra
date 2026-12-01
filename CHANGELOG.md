@@ -103,6 +103,8 @@ Changelog for `odra`.
   the approval from `signatureHex` with the algorithm tag of the signer's key in front (CSPR.click returns
   the 64 bytes without it); it used to read the signature bytes as UTF-8 text, which gave an empty
   signature. A result with an `error` or without a signature is an error (#810).
+- `odra-wasm-client`: the error of a failed `switchAccount` call reads `[switchAccount]: ...`, with the closing
+  bracket, like the other CSPR.click calls (#823).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
