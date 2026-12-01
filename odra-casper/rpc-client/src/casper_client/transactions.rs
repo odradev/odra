@@ -1,12 +1,13 @@
 //! Transaction building and deployment methods.
 
+use crate::casper_client::rpc;
 use crate::casper_client::transaction_watcher::ProcessedTransaction;
 use crate::casper_client::Result;
 use crate::error::LivenetError;
 use crate::log;
 use crate::utils::block_on;
 use casper_client::cli::TransactionV1Builder;
-use casper_client::put_transaction;
+use casper_client::rpcs::results::PutTransactionResult;
 use casper_types::bytesrepr::{Bytes, ToBytes};
 use casper_types::execution::ExecutionResultV1::{Failure, Success};
 use casper_types::{
@@ -160,14 +161,13 @@ impl super::CasperClient {
         self.ensure_not_pinned()?;
         let watch = self.watcher.start_watching().await?;
 
-        let response = put_transaction(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed(),
-            transaction
-        )
-        .await
-        .map_err(put_transaction_error)?;
+        let response = self
+            .rpc_call::<PutTransactionResult>(
+                rpc::PUT_TRANSACTION,
+                rpc::params::put_transaction(&transaction)
+            )
+            .await
+            .map_err(put_transaction_error)?;
         let transaction_hash = response.result.transaction_hash;
         let result = watch.wait_for_transaction_hash(&transaction_hash).await?;
         self.process_transaction(result, transaction_hash, entry)?;
@@ -203,13 +203,12 @@ impl super::CasperClient {
         self.ensure_not_pinned()?;
         let watch = self.watcher.start_watching().await?;
 
-        let response = put_transaction(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed(),
-            transaction
-        )
-        .await;
+        let response = self
+            .rpc_call::<PutTransactionResult>(
+                rpc::PUT_TRANSACTION,
+                rpc::params::put_transaction(&transaction)
+            )
+            .await;
         let transaction_hash = response
             .map_err(put_transaction_error)?
             .result
@@ -229,14 +228,13 @@ impl super::CasperClient {
         let watch = self.watcher.start_watching().await?;
         log::debug("[TX] Event watcher ready, now sending transaction...");
 
-        let response = put_transaction(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed(),
-            transaction
-        )
-        .await
-        .map_err(put_transaction_error)?;
+        let response = self
+            .rpc_call::<PutTransactionResult>(
+                rpc::PUT_TRANSACTION,
+                rpc::params::put_transaction(&transaction)
+            )
+            .await
+            .map_err(put_transaction_error)?;
         let transaction_hash = response.result.transaction_hash;
         log::debug(format!(
             "[TX] Transaction sent with hash: {}",

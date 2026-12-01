@@ -8,7 +8,6 @@ use casper_types::{PublicKey, SecretKey, U512};
 use itertools::Itertools;
 use odra_core::casper_types::crypto::sign;
 use odra_core::prelude::*;
-use rand::random;
 
 /// Account management methods implementation for CasperClient.
 impl super::CasperClient {
@@ -87,11 +86,6 @@ impl super::CasperClient {
 
     fn secret_keys(&self) -> &Vec<SecretKey> {
         &self.configuration.secret_keys
-    }
-
-    pub(crate) fn rpc_id(&self) -> String {
-        let random_number: u32 = random();
-        random_number.to_string()
     }
 
     pub(crate) fn rpc_id_typed(&self) -> JsonRpcId {

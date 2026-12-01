@@ -5,6 +5,7 @@ mod event_matcher;
 pub use event_matcher::ProcessedTransaction;
 
 use crate::casper_client::configuration::CasperClientConfiguration;
+use crate::casper_client::rpc::events_http_client;
 use crate::error::LivenetError;
 use crate::log;
 use casper_types::TransactionHash;
@@ -19,15 +20,22 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct TransactionWatcher {
     events_url: String,
     timeout: Duration,
-    connect_timeout: Duration
+    connect_timeout: Duration,
+    /// The HTTP client of the stream, with the CSPR.cloud token if one is set.
+    client: reqwest::Client
 }
 
 impl TransactionWatcher {
+    /// # Panics
+    ///
+    /// When `cfg.cspr_cloud_auth_token` is not a valid HTTP header value, see
+    /// [CasperClient::new](crate::casper_client::CasperClient::new).
     pub fn new(cfg: &CasperClientConfiguration, timeout: Duration) -> Self {
         Self {
             events_url: cfg.events_url.clone(),
             timeout,
-            connect_timeout: CONNECT_TIMEOUT
+            connect_timeout: CONNECT_TIMEOUT,
+            client: events_http_client(cfg.cspr_cloud_auth_token.as_deref())
         }
     }
 
@@ -43,9 +51,11 @@ impl TransactionWatcher {
             "[WATCHER] Connecting to events stream: {}",
             self.events_url
         ));
-        // `EventSource::get` only builds the request; it is sent at the first poll. The first
+        // `EventSource::new` only builds the request; it is sent at the first poll. The first
         // item of a stream is `Event::Open`, yielded once the server has answered.
-        let mut es = EventSource::get(&self.events_url);
+        let mut es = EventSource::new(self.client.get(&self.events_url)).map_err(|e| {
+            LivenetError::ClientError(format!("Error connecting to event stream: {}", e))
+        })?;
         let error = match tokio::time::timeout(self.connect_timeout, es.next()).await {
             Ok(Some(Ok(_))) => {
                 log::debug("[WATCHER] Events stream open.");

@@ -1,7 +1,8 @@
 //! Validator-related methods.
 
+use crate::casper_client::rpc;
 use crate::utils::block_on;
-use casper_client::get_auction_info;
+use casper_client::rpcs::results::GetAuctionInfoResult;
 use casper_types::system::auction::ValidatorBid;
 use casper_types::system::auction::{BidAddr, BidKind};
 use casper_types::{Key, PublicKey, StoredValue, U512};
@@ -14,13 +15,9 @@ impl super::CasperClient {
     }
 
     pub async fn get_validator_async(&self, index: usize) -> PublicKey {
-        let auction_info = get_auction_info(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed(),
-            None
-        )
-        .await;
+        let auction_info = self
+            .rpc_call::<GetAuctionInfoResult>(rpc::GET_AUCTION_INFO, None)
+            .await;
         let auction_info = auction_info.unwrap_or_else(|e| {
             panic!(
                 "Couldn't get auction info from node: {:?}, reason: {:?}",

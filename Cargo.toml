@@ -85,6 +85,7 @@ hex = "0.4"
 itertools = "0.14"
 jiff = { version = "0.2", default-features = false, features = ["std"] }
 js-sys = "0.3"
+jsonrpc-lite = "0.6"
 log = "0.4"
 mockall = { version = "0.14" }
 num-traits = { version = "0.2", default-features = false }
