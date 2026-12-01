@@ -114,6 +114,21 @@ pub fn hex_to_slice(src: &[u8], dst: &mut [u8]) {
     }
 }
 
+/// Encodes bytes as standard base64 with padding: the key encoding of
+/// [base64_encoded_key_value_storage](crate::base64_encoded_key_value_storage), here so that the
+/// macro needs no `base64` dependency in the crate using it.
+///
+/// # Example
+///
+/// ```
+/// # use odra_core::utils::base64_encode;
+/// assert_eq!(base64_encode(&[0, 1, 2, 3]), "AAECAw==");
+/// ```
+pub fn base64_encode(bytes: &[u8]) -> String {
+    use base64::prelude::{Engine, BASE64_STANDARD};
+    BASE64_STANDARD.encode(bytes)
+}
+
 /// Encodes the storage path (the chain of module field indices) into bytes.
 ///
 /// Two encoding modes exist to support backward compatibility:
