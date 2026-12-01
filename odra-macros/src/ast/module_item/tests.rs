@@ -10,7 +10,7 @@ fn empty_module() {
         mod __counter_pack_module {
             use super::*;
 
-            impl Module for CounterPack {
+            impl odra::module::Module for CounterPack {
                 fn new(__odra_env: odra::prelude::Rc<odra::ContractEnv>) -> Self {
                     Self { __odra_env }
                 }
@@ -32,7 +32,7 @@ fn counter_pack() {
         mod __counter_pack_module {
             use super::*;
 
-            impl Module for CounterPack {
+            impl odra::module::Module for CounterPack {
                 fn new(__odra_env: odra::prelude::Rc<odra::ContractEnv>) -> Self {
                     let counter0 =
                         <SubModule<Counter> as odra::module::ModuleComponent>::instance(

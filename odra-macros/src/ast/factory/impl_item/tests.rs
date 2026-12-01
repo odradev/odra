@@ -374,28 +374,28 @@ fn test_factory_item() {
 
             #[inline]
             pub fn execute_init(__odra_env: odra::ContractEnv) {
-                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
                 let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
                 let value = __odra_exec_env.get_named_arg::<u32>("value");
-                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let mut __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.init(value);
                 return __odra_result;
             }
 
             #[inline]
             pub fn execute_total_supply(__odra_env: odra::ContractEnv) -> U256 {
-                let __odra_env_rc = Rc::new(__odra_env);
-                let __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
+                let __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.total_supply();
                 return __odra_result;
             }
 
             #[inline]
             pub fn execute_pay_to_mint(__odra_env: odra::ContractEnv) {
-                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
                 let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
                 __odra_exec_env.handle_attached_value();
-                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let mut __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.pay_to_mint();
                 __odra_exec_env.clear_attached_value();
                 return __odra_result;
@@ -403,13 +403,13 @@ fn test_factory_item() {
 
             #[inline]
             pub fn execute_approve(__odra_env: odra::ContractEnv) {
-                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
                 let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
                 __odra_exec_env.non_reentrant_before();
                 let to = __odra_exec_env.get_named_arg::<Address>("to");
                 let amount = __odra_exec_env.get_named_arg::<U256>("amount");
                 let msg = __odra_exec_env.get_named_arg::<Maybe<String>>("msg");
-                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let mut __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.approve(&to, &amount, msg);
                 __odra_exec_env.non_reentrant_after();
                 return __odra_result;

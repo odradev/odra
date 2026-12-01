@@ -7,8 +7,10 @@ use crate::{
     utils
 };
 
-/// Emits `mod __xxx_module { impl Module for Xxx { new, env } }`: `new` instantiates every
-/// field as a module component at its index (1-based, in declaration order) and keeps the env.
+/// Emits `mod __xxx_module { impl odra::module::Module for Xxx { new, env } }`: `new`
+/// instantiates every field as a module component at its index (1-based, in declaration order)
+/// and keeps the env. The module only sees the user's scope, so every path is a full one: the
+/// user's crate need not import the prelude.
 pub struct ModuleModItem {
     mod_ident: Ident,
     module_ident: Ident,
@@ -52,7 +54,7 @@ impl ToTokens for ModuleModItem {
             mod #mod_ident {
                 #use_super
 
-                impl Module for #module_ident {
+                impl odra::module::Module for #module_ident {
                     fn new(#env: odra::prelude::Rc<odra::ContractEnv>) -> Self {
                         #(#instances)*
                         Self {
