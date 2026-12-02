@@ -108,12 +108,61 @@ pub fn install_new_contract(
     // Extract named arguments, variables and check if the contract is upgradable.
     // And check if there is an existing contract.
     let package_hash_key_name: String = runtime::get_named_arg(PACKAGE_HASH_KEY_NAME_ARG);
-    let package_hash_key = runtime::get_key(&package_hash_key_name);
     let allow_key_override: bool = runtime::get_named_arg(ALLOW_KEY_OVERRIDE_ARG);
+    let is_upgradable: bool = runtime::get_named_arg(IS_UPGRADABLE_ARG);
+    install(
+        entry_points,
+        events,
+        contract_schema,
+        init_args,
+        package_hash_key_name,
+        allow_key_override,
+        is_upgradable
+    )
+}
+
+/// The suffix of the named key that holds a child's access URef in the factory.
+const ACCESS_TOKEN_SUFFIX: &str = "_access_token";
+
+/// Installs a child of the factory being executed, under the factory's named key `contract_name`.
+///
+/// Unlike [install_new_contract], it ignores the `odra_cfg_*` arguments of the call, which anyone
+/// calling `new_contract` can set: the child is always upgradable, its key is its name, and a name
+/// is never reused. Reverts with [ExecutionError::CannotOverrideKeys] when the name, or the key of
+/// its access URef, is already a named key of the factory (another child, or the factory's own
+/// `state` and `__events*` keys), or when the name is reserved: it starts with `__` or ends with
+/// `_access_token`.
+pub fn install_child_contract(
+    entry_points: EntryPoints,
+    events: Schemas,
+    init_args: Option<RuntimeArgs>
+) -> (ContractPackageHash, URef) {
+    let name: String = runtime::get_named_arg("contract_name");
+    if name.is_empty()
+        || name.starts_with("__")
+        || name.ends_with(ACCESS_TOKEN_SUFFIX)
+        || runtime::has_key(&name)
+        || runtime::has_key(&format!("{name}{ACCESS_TOKEN_SUFFIX}"))
+    {
+        revert(ExecutionError::CannotOverrideKeys);
+    }
+    install(entry_points, events, None, init_args, name, false, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install(
+    entry_points: EntryPoints,
+    events: Schemas,
+    contract_schema: Option<&str>,
+    init_args: Option<RuntimeArgs>,
+    package_hash_key_name: String,
+    allow_key_override: bool,
+    is_upgradable: bool
+) -> (ContractPackageHash, URef) {
+    let package_hash_key = runtime::get_key(&package_hash_key_name);
     if package_hash_key.is_some() && !allow_key_override {
         revert(ExecutionError::CannotOverrideKeys);
     }
-    let is_upgradable: bool = runtime::get_named_arg(IS_UPGRADABLE_ARG);
     let has_init = entry_points
         .get("init")
         .map(|ep| *ep.access() != EntryPointAccess::Template)

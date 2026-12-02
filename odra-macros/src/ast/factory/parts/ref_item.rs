@@ -98,7 +98,7 @@ mod test {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
                                 odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_is_upgradable", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_is_upgrade", &mut __odra_named_args);
-                                odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_allow_key_override", &mut __odra_named_args);
+                                odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_allow_key_override", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(contract_name.clone(), "odra_cfg_package_hash_key_name", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(contract_name, "contract_name", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(value, "value", &mut __odra_named_args);

@@ -379,10 +379,10 @@ impl ToTokens for NoMangleFactoryFnItem {
                 let mut #ident_args = #new_runtime_args;
                 #(#insert_args)*
         
-                let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_new_contract(
+                let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_child_contract(
                     #ident_entry_points(),
                     #ident_schemas,
-                    None,
+                    
                     Some(#ident_args)
                 );
                 let address: #address_ty = contract_package_hash.into();
@@ -660,10 +660,10 @@ mod test {
                         &mut __odra_named_args
                     );
 
-                    let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_new_contract(
+                    let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_child_contract(
                         child_contract_entry_points(),
                         schemas,
-                        None,
+                        
                         Some(__odra_named_args)
                     );
                     let address: odra::prelude::Address = contract_package_hash.into();
