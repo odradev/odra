@@ -1,5 +1,6 @@
 //! Transaction building and deployment methods.
 
+use crate::casper_client::multisig::SigningPlan;
 use crate::casper_client::rpc;
 use crate::casper_client::transaction_watcher::ProcessedTransaction;
 use crate::casper_client::Result;
@@ -11,8 +12,8 @@ use casper_client::rpcs::results::PutTransactionResult;
 use casper_types::bytesrepr::{Bytes, ToBytes};
 use casper_types::execution::ExecutionResultV1::{Failure, Success};
 use casper_types::{
-    execution::ExecutionResult, runtime_args, PricingMode, RuntimeArgs, Timestamp, Transaction,
-    TransactionHash, TransactionRuntimeParams, TransferTarget, U512
+    execution::ExecutionResult, runtime_args, PricingMode, RuntimeArgs, TimeDiff, Timestamp,
+    Transaction, TransactionHash, TransactionRuntimeParams, TransferTarget, U512
 };
 use odra_core::consts::{
     AMOUNT_ARG, ARGS_ARG, ATTACHED_VALUE_ARG, ENTRY_POINT_ARG, PACKAGE_HASH_ARG,
@@ -20,11 +21,18 @@ use odra_core::consts::{
 };
 use odra_core::prelude::*;
 use odra_core::{CallDef, DeployReport};
+use std::time::Duration;
 
 /// Gas amount used for native transfers.
 const NATIVE_TRANSFER_GAS: u64 = 100_000_000u64;
 
 /// Transaction methods implementation for CasperClient.
+///
+/// Every transaction is built unsigned with [Self::initiator] as its initiator, signed by the
+/// keys of the [SigningPlan] (the active key, or the loaded associated keys of the account set by
+/// `ODRA_CASPER_LIVENET_ACCOUNT`), and submitted: sent to the node, or, when those keys do not
+/// reach the account's `deployment` threshold, handed to the signing transport to collect the
+/// other signatures. Either way the client waits until the node has executed it.
 impl super::CasperClient {
     /// Transfers the specified number of tokens to the given address.
     pub fn transfer(
@@ -43,9 +51,13 @@ impl super::CasperClient {
         amount: U512,
         timestamp: Timestamp
     ) -> Result<TransactionHash> {
-        let transaction = self.new_transfer_transaction(to, amount, timestamp)?;
+        let plan = self.signing_plan_async().await?;
+        let unsigned =
+            self.new_transfer_transaction(to, amount, timestamp, self.ttl_for(plan.as_ref()))?;
+        let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
-        self.put_transaction(transaction, GasEntry::Transfer).await
+        self.submit(transaction, plan.as_ref(), GasEntry::Transfer)
+            .await
     }
 
     /// Deploy the contract.
@@ -90,11 +102,17 @@ impl super::CasperClient {
             return Err(LivenetError::GasNotSet);
         }
 
-        let transaction =
-            self.new_wasm_deploy_transaction(Bytes::from(wasm_bytes), args, timestamp)?;
+        let plan = self.signing_plan_async().await?;
+        let unsigned = self.new_wasm_deploy_transaction(
+            Bytes::from(wasm_bytes),
+            args,
+            timestamp,
+            self.ttl_for(plan.as_ref())
+        )?;
+        let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
         let entry = GasEntry::WasmDeploy(format!("{}.wasm", contract_name));
-        self.put_transaction(transaction, entry).await?;
+        self.submit(transaction, plan.as_ref(), entry).await?;
 
         let address = self.get_contract_address(&package_hash_key_name).await?;
         log::info(format!(
@@ -156,21 +174,17 @@ impl super::CasperClient {
             .to_vec()
             .into();
 
-        let transaction = self.new_wasm_deploy_transaction(module_bytes, args, timestamp)?;
+        let plan = self.signing_plan_async().await?;
+        let unsigned = self.new_wasm_deploy_transaction(
+            module_bytes,
+            args,
+            timestamp,
+            self.ttl_for(plan.as_ref())
+        )?;
+        let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
-        self.ensure_not_pinned()?;
-        let watch = self.watcher.start_watching().await?;
-
-        let response = self
-            .rpc_call::<PutTransactionResult>(
-                rpc::PUT_TRANSACTION,
-                rpc::params::put_transaction(&transaction)
-            )
-            .await
-            .map_err(put_transaction_error)?;
-        let transaction_hash = response.result.transaction_hash;
-        let result = watch.wait_for_transaction_hash(&transaction_hash).await?;
-        self.process_transaction(result, transaction_hash, entry)?;
+        self.submit(transaction, plan.as_ref(), entry).await?;
+        // The proxy stores the result under the account the transaction ran as.
         Ok(self.get_proxy_result().await)
     }
 
@@ -197,47 +211,73 @@ impl super::CasperClient {
             call_def.entry_point()
         ));
 
+        check_direct_call(&call_def)?;
         let entry = GasEntry::ContractCall(addr, call_def.clone());
-        let transaction = self.new_call_transaction(addr, call_def, timestamp)?;
+        let plan = self.signing_plan_async().await?;
+        let unsigned =
+            self.new_call_transaction(addr, call_def, timestamp, self.ttl_for(plan.as_ref()))?;
+        let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
-        self.ensure_not_pinned()?;
-        let watch = self.watcher.start_watching().await?;
-
-        let response = self
-            .rpc_call::<PutTransactionResult>(
-                rpc::PUT_TRANSACTION,
-                rpc::params::put_transaction(&transaction)
-            )
-            .await;
-        let transaction_hash = response
-            .map_err(put_transaction_error)?
-            .result
-            .transaction_hash;
-        let result = watch.wait_for_transaction_hash(&transaction_hash).await?;
-        self.process_transaction(result, transaction_hash, entry)
-            .map(|_| ().to_bytes().expect("Couldn't serialize (). This shouldn't happen.").into())
+        self.submit(transaction, plan.as_ref(), entry).await?;
+        Ok(
+            ().to_bytes()
+                .expect("Couldn't serialize (). This shouldn't happen.")
+                .into()
+        )
     }
 
-    async fn put_transaction(
+    /// Sends a signed transaction, or hands it to the signing transport when its signers do not
+    /// reach the account's `deployment` threshold, and waits until the node has executed it.
+    async fn submit(
         &self,
         transaction: Transaction,
+        plan: Option<&SigningPlan>,
         entry: GasEntry
     ) -> Result<TransactionHash> {
-        log::debug("[TX] Starting event watcher before sending transaction...");
         self.ensure_not_pinned()?;
-        let watch = self.watcher.start_watching().await?;
-        log::debug("[TX] Event watcher ready, now sending transaction...");
+        let collect = plan.filter(|plan| !plan.reaches_deployment());
+        if let Some(plan) = collect {
+            if self.signing_transport.is_none() {
+                return Err(not_enough_weight(plan));
+            }
+        }
 
-        let response = self
-            .rpc_call::<PutTransactionResult>(
-                rpc::PUT_TRANSACTION,
-                rpc::params::put_transaction(&transaction)
-            )
-            .await
-            .map_err(put_transaction_error)?;
-        let transaction_hash = response.result.transaction_hash;
+        log::debug("[TX] Starting event watcher before sending transaction...");
+        let watch = self.watcher.start_watching().await?;
+        let (transaction_hash, watch) = match (collect, &self.signing_transport) {
+            (Some(plan), Some(transport)) => {
+                transport.publish(&transaction).map_err(|e| {
+                    LivenetError::ExecutionError(format!(
+                        "Couldn't hand the transaction to the signing transport: {e}"
+                    ))
+                })?;
+                let transaction_hash = transaction.hash();
+                let ttl = self.ttl_for(Some(plan));
+                log::info(format!(
+                    "Transaction {} waits for {} more weight from the other associated keys of {}; \
+                     it expires in {}.",
+                    transaction_hash.to_hex_string(),
+                    plan.missing_weight(),
+                    plan.account.to_formatted_string(),
+                    ttl
+                ));
+                let wait = Duration::from_millis(ttl.millis());
+                (transaction_hash, watch.with_timeout(wait))
+            }
+            _ => {
+                log::debug("[TX] Event watcher ready, now sending transaction...");
+                let response = self
+                    .rpc_call::<PutTransactionResult>(
+                        rpc::PUT_TRANSACTION,
+                        rpc::params::put_transaction(&transaction)
+                    )
+                    .await
+                    .map_err(put_transaction_error)?;
+                (response.result.transaction_hash, watch)
+            }
+        };
         log::debug(format!(
-            "[TX] Transaction sent with hash: {}",
+            "[TX] Waiting for transaction {}",
             transaction_hash.to_hex_string()
         ));
         let result = watch.wait_for_transaction_hash(&transaction_hash).await?;
@@ -301,11 +341,13 @@ impl super::CasperClient {
         }
     }
 
-    fn new_wasm_deploy_transaction(
+    /// An unsigned session transaction running `transaction_bytes`.
+    pub(crate) fn new_wasm_deploy_transaction(
         &self,
         transaction_bytes: Bytes,
         args: RuntimeArgs,
-        timestamp: Timestamp
+        timestamp: Timestamp,
+        ttl: TimeDiff
     ) -> Result<Transaction> {
         let transaction_builder = TransactionV1Builder::new_session(
             true,
@@ -315,21 +357,23 @@ impl super::CasperClient {
         Ok(Transaction::V1(
             transaction_builder
                 .with_runtime_args(args)
-                .with_ttl(self.configuration.ttl())
+                .with_ttl(ttl)
                 .with_chain_name(self.configuration.chain_name())
                 .with_pricing_mode(self.pricing_mode())
-                .with_secret_key(self.secret_key())
+                .with_initiator_addr(self.initiator())
                 .with_timestamp(timestamp)
                 .build()
                 .map_err(|_| LivenetError::InvalidTransaction)?
         ))
     }
 
-    fn new_transfer_transaction(
+    /// An unsigned native transfer.
+    pub(crate) fn new_transfer_transaction(
         &self,
         to: Address,
         amount: U512,
-        timestamp: Timestamp
+        timestamp: Timestamp,
+        ttl: TimeDiff
     ) -> Result<Transaction> {
         let target = TransferTarget::AccountHash(
             *to.as_account_hash()
@@ -339,33 +383,29 @@ impl super::CasperClient {
             .map_err(|_| LivenetError::SerializationError)?;
         Ok(Transaction::V1(
             transaction_builder
-                .with_ttl(self.configuration.ttl())
+                .with_ttl(ttl)
                 .with_chain_name(self.configuration.chain_name())
                 .with_pricing_mode(PricingMode::PaymentLimited {
                     payment_amount: NATIVE_TRANSFER_GAS,
                     gas_price_tolerance: self.configuration.gas_price_tolerance(),
                     standard_payment: true
                 })
-                .with_secret_key(self.secret_key())
+                .with_initiator_addr(self.initiator())
                 .with_timestamp(timestamp)
                 .build()
                 .map_err(|_| LivenetError::InvalidTransaction)?
         ))
     }
 
-    fn new_call_transaction(
+    /// An unsigned call of a stored contract's entry point.
+    pub(crate) fn new_call_transaction(
         &self,
         to: Address,
         call_def: CallDef,
-        timestamp: Timestamp
+        timestamp: Timestamp,
+        ttl: TimeDiff
     ) -> Result<Transaction> {
-        // A stored contract call has no way to carry a value: only the proxy, a session, moves
-        // tokens to the called contract. The payment is the gas, never the value.
-        if !call_def.amount().is_zero() {
-            return Err(LivenetError::ExecutionError(String::from(
-                "A direct contract call cannot attach a value, call through the proxy instead"
-            )));
-        }
+        check_direct_call(&call_def)?;
         let package_hash = to
             .as_package_hash()
             .ok_or(LivenetError::InvalidTransferTarget(to))?;
@@ -376,10 +416,10 @@ impl super::CasperClient {
             TransactionRuntimeParams::VmCasperV1
         );
         let transaction_v1 = transaction_builder
-            .with_ttl(self.configuration.ttl())
+            .with_ttl(ttl)
             .with_chain_name(self.configuration.chain_name())
             .with_pricing_mode(self.pricing_mode())
-            .with_secret_key(self.secret_key())
+            .with_initiator_addr(self.initiator())
             .with_timestamp(timestamp)
             .with_runtime_args(call_def.args().clone())
             .build()
@@ -394,6 +434,31 @@ impl super::CasperClient {
             standard_payment: true
         }
     }
+}
+
+/// A stored contract call has no way to carry a value: only the proxy, a session, moves tokens
+/// to the called contract. The payment is the gas, never the value.
+fn check_direct_call(call_def: &CallDef) -> Result<()> {
+    if call_def.amount().is_zero() {
+        Ok(())
+    } else {
+        Err(LivenetError::ExecutionError(String::from(
+            "A direct contract call cannot attach a value, call through the proxy instead"
+        )))
+    }
+}
+
+/// The error for a transaction the loaded keys cannot send alone, without a signing transport.
+fn not_enough_weight(plan: &SigningPlan) -> LivenetError {
+    LivenetError::ExecutionError(format!(
+        "The loaded keys weigh {} of the {} that account {} needs to send a transaction \
+         (its deployment threshold); {} more weight must sign. Collect the other signatures \
+         through a signing transport.",
+        plan.weight,
+        plan.deployment,
+        plan.account.to_formatted_string(),
+        plan.missing_weight()
+    ))
 }
 
 /// What a transaction did, to name it in the gas report.
@@ -462,12 +527,14 @@ fn put_transaction_error(e: casper_client::Error) -> LivenetError {
 mod tests {
     use super::{GasEntry, ProcessedTransaction};
     use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::casper_client::multisig::SigningPlan;
     use crate::casper_client::transaction_watcher::TransactionWatcher;
     use crate::casper_client::CasperClient;
     use crate::error::LivenetError;
     use casper_types::execution::{Effects, ExecutionResult, ExecutionResultV2};
     use casper_types::{account::AccountHash, Gas, InitiatorAddr, TransactionHash, U512};
     use casper_types::{contracts::ContractPackageHash, RuntimeArgs, SecretKey, Timestamp};
+    use casper_types::{PublicKey, TimeDiff, Transaction};
     use odra_core::prelude::*;
     use odra_core::{CallDef, DeployReport};
     use std::io::{BufRead, BufReader, Read, Write};
@@ -487,7 +554,8 @@ mod tests {
             cspr_cloud_auth_token: None,
             gas_price_tolerance: 1,
             ttl: 300,
-            state_root_hash: None
+            state_root_hash: None,
+            account: None
         })
     }
 
@@ -606,7 +674,12 @@ mod tests {
         let client = direct_call_client();
         let call_def = CallDef::new("inc", true, RuntimeArgs::new());
         let transaction = client
-            .new_call_transaction(CONTRACT, call_def, casper_types::Timestamp::from(1_000))
+            .new_call_transaction(
+                CONTRACT,
+                call_def,
+                casper_types::Timestamp::from(1_000),
+                casper_types::TimeDiff::from_seconds(300)
+            )
             .unwrap();
         assert_eq!(payment_of(&transaction), 5);
     }
@@ -628,7 +701,8 @@ mod tests {
         assert_value_rejected(client.new_call_transaction(
             CONTRACT,
             call_def,
-            casper_types::Timestamp::from(1_000)
+            casper_types::Timestamp::from(1_000),
+            casper_types::TimeDiff::from_seconds(300)
         ));
     }
 
@@ -751,7 +825,8 @@ mod tests {
             cspr_cloud_auth_token: None,
             gas_price_tolerance: 1,
             ttl: 300,
-            state_root_hash: None
+            state_root_hash: None,
+            account: None
         });
         client.watcher = TransactionWatcher::new(&client.configuration, timeout);
         client
@@ -770,6 +845,217 @@ mod tests {
         assert_eq!(requests[0], "GET /events", "{requests:?}");
         assert!(requests[1].starts_with("POST "), "{requests:?}");
         assert!(result.is_ok(), "{result:?}");
+        assert_eq!(client.last_transaction_gas(), U512::from(100));
+    }
+
+    /// A multisig account: key 1 owns it, keys 1, 2 and 3 weigh 1 each, deployment is 2.
+    fn multisig_plan(signers: &[u8], weight: u32) -> SigningPlan {
+        SigningPlan {
+            account: PublicKey::from(&key(1)).to_account_hash(),
+            signers: signers.iter().map(|n| PublicKey::from(&key(*n))).collect(),
+            weight,
+            deployment: 2,
+            key_management: 2
+        }
+    }
+
+    fn key(n: u8) -> SecretKey {
+        SecretKey::ed25519_from_bytes([n; 32]).unwrap()
+    }
+
+    /// A client of `node_url` running as key 1's account with keys 2 and 3 loaded.
+    fn account_client(node_url: &str) -> CasperClient {
+        let mut client = CasperClient::new(CasperClientConfiguration {
+            node_address: node_url.to_string(),
+            events_url: format!("{node_url}/events"),
+            secret_keys: vec![key(2), key(3)],
+            account: Some(PublicKey::from(&key(1)).to_account_hash()),
+            ..client().configuration
+        });
+        client.watcher = TransactionWatcher::new(&client.configuration, Duration::from_secs(2));
+        client
+    }
+
+    #[test]
+    fn a_transaction_of_the_account_is_built_unsigned_and_signed_by_its_associated_keys() {
+        let client = account_client("http://localhost:1");
+        let account = PublicKey::from(&key(1)).to_account_hash();
+        assert_eq!(client.initiator(), InitiatorAddr::AccountHash(account));
+        assert_eq!(client.caller(), Address::Account(account));
+        let to = Address::Account(AccountHash::new([2; 32]));
+        let unsigned = client
+            .new_transfer_transaction(
+                to,
+                U512::from(1),
+                Timestamp::from(1_000),
+                TimeDiff::from_seconds(60)
+            )
+            .unwrap();
+        assert!(unsigned.approvals().is_empty());
+        let Transaction::V1(v1) = &unsigned else {
+            panic!("not a V1")
+        };
+        assert_eq!(v1.initiator_addr(), &InitiatorAddr::AccountHash(account));
+
+        // Only key 3 is in the plan: key 2 does not sign.
+        let one = client.sign_transaction(unsigned.clone(), Some(&multisig_plan(&[3], 1)));
+        assert_eq!(
+            one.signers(),
+            [PublicKey::from(&key(3)).to_account_hash()].into()
+        );
+        let both = client.sign_transaction(unsigned.clone(), Some(&multisig_plan(&[2, 3], 2)));
+        assert_eq!(both.approvals().len(), 2);
+        assert_eq!(both.hash(), unsigned.hash());
+        both.verify().unwrap();
+    }
+
+    #[test]
+    fn without_an_account_the_transaction_is_what_the_builder_signed_before() {
+        let client = direct_call_client();
+        let to = Address::Account(AccountHash::new([2; 32]));
+        let timestamp = Timestamp::from(1_000);
+        let ttl = TimeDiff::from_seconds(300);
+        let unsigned = client
+            .new_transfer_transaction(to, U512::from(1), timestamp, ttl)
+            .unwrap();
+        let signed = client.sign_transaction(unsigned, None);
+        // What new_transfer_transaction built before: initiator and signature from the key.
+        let before = casper_client::cli::TransactionV1Builder::new_transfer(
+            U512::from(1),
+            None,
+            casper_types::TransferTarget::AccountHash(AccountHash::new([2; 32])),
+            None
+        )
+        .unwrap()
+        .with_ttl(ttl)
+        .with_chain_name("casper-net-1")
+        .with_pricing_mode(casper_types::PricingMode::PaymentLimited {
+            payment_amount: super::NATIVE_TRANSFER_GAS,
+            gas_price_tolerance: 1,
+            standard_payment: true
+        })
+        .with_secret_key(client.secret_key())
+        .with_timestamp(timestamp)
+        .build()
+        .unwrap();
+        assert_eq!(signed, Transaction::V1(before));
+        assert_eq!(client.ttl_for(None), ttl);
+    }
+
+    #[test]
+    fn keys_below_deployment_without_a_transport_are_refused_before_sending() {
+        // Nothing listens at localhost:1: the refusal comes before any request.
+        let client = account_client("http://localhost:1");
+        let plan = multisig_plan(&[2], 1);
+        assert_eq!(client.ttl_for(Some(&plan)), super::super::multisig::MAX_TTL);
+        let unsigned = client
+            .new_transfer_transaction(
+                Address::Account(AccountHash::new([2; 32])),
+                U512::from(1),
+                Timestamp::now(),
+                client.ttl_for(Some(&plan))
+            )
+            .unwrap();
+        let transaction = client.sign_transaction(unsigned, Some(&plan));
+        let result =
+            crate::utils::block_on(client.submit(transaction, Some(&plan), GasEntry::Transfer));
+        match result {
+            Err(LivenetError::ExecutionError(message)) => {
+                assert!(message.contains("weigh 1 of the 2"), "{message}");
+                assert!(message.contains("1 more weight"), "{message}");
+            }
+            other => panic!("unexpected {other:?}")
+        }
+    }
+
+    /// A signing transport that plays CSPR.cloud: on publish, the second signer adds its
+    /// approval and the transaction goes to the node.
+    struct AutoSubmit {
+        node_url: String,
+        second_signer: SecretKey,
+        published: Arc<Mutex<Vec<casper_types::Transaction>>>
+    }
+
+    impl odra_casper_signing::SigningTransport for AutoSubmit {
+        fn publish(
+            &self,
+            transaction: &casper_types::Transaction
+        ) -> Result<(), odra_casper_signing::Error> {
+            self.published.lock().unwrap().push(transaction.clone());
+            let mut transaction = transaction.clone();
+            transaction.sign(&self.second_signer);
+            let body = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "account_put_transaction",
+                "params": { "transaction": transaction }
+            })
+            .to_string();
+            let address = self.node_url.trim_start_matches("http://");
+            let mut stream = TcpStream::connect(address).unwrap();
+            write!(
+                stream,
+                "POST /rpc HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            Ok(())
+        }
+
+        fn add_approval(
+            &self,
+            _: &TransactionHash,
+            _: casper_types::Approval
+        ) -> Result<(), odra_casper_signing::Error> {
+            unreachable!()
+        }
+
+        fn fetch(
+            &self,
+            _: &TransactionHash
+        ) -> Result<casper_types::Transaction, odra_casper_signing::Error> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn keys_below_deployment_hand_the_transaction_to_the_transport_and_wait_for_it() {
+        let node = FastNode::start(processed(100, None).execution_result);
+        let mut client = account_client(&node.url);
+        let published = Arc::new(Mutex::new(Vec::new()));
+        client.set_signing_transport(Box::new(AutoSubmit {
+            node_url: node.url.clone(),
+            second_signer: key(1),
+            published: published.clone()
+        }));
+        let plan = multisig_plan(&[2], 1);
+        let unsigned = client
+            .new_transfer_transaction(
+                Address::Account(AccountHash::new([2; 32])),
+                U512::from(1),
+                Timestamp::now(),
+                client.ttl_for(Some(&plan))
+            )
+            .unwrap();
+        let transaction = client.sign_transaction(unsigned, Some(&plan));
+        let hash = crate::utils::block_on(client.submit(
+            transaction.clone(),
+            Some(&plan),
+            GasEntry::Transfer
+        ))
+        .unwrap();
+
+        assert_eq!(hash, transaction.hash());
+        // The client did not send it itself: the node got the events stream request and the
+        // transport's put.
+        let requests = node.requests();
+        assert_eq!(requests, vec!["GET /events", "POST /rpc"], "{requests:?}");
+        let published = published.lock().unwrap();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].approvals().len(), 1);
         assert_eq!(client.last_transaction_gas(), U512::from(100));
     }
 }

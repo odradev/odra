@@ -80,6 +80,13 @@ pub struct TransactionWatch {
 }
 
 impl TransactionWatch {
+    /// Waits up to `timeout` instead of the watcher's default, e.g. for a transaction whose
+    /// other signatures are still being collected.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
     /// Waits for a transaction to be processed in the connected event stream.
     pub async fn wait_for_transaction_hash(
         self,
@@ -167,7 +174,8 @@ mod tests {
             cspr_cloud_auth_token: None,
             gas_price_tolerance: 1,
             ttl: 300,
-            state_root_hash: None
+            state_root_hash: None,
+            account: None
         };
         let mut watcher = TransactionWatcher::new(&configuration, Duration::from_secs(60));
         watcher.connect_timeout = connect_timeout;

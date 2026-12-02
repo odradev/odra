@@ -46,9 +46,13 @@ impl super::CasperClient {
         Ok(Bytes::from(signature))
     }
 
-    /// Address of the client account.
+    /// Address of the client account: the account set by `ODRA_CASPER_LIVENET_ACCOUNT`, or the
+    /// active key's own account.
     pub fn caller(&self) -> Address {
-        Address::from(self.public_key())
+        match self.configuration.account {
+            Some(account) => Address::Account(account),
+            None => Address::from(self.public_key())
+        }
     }
 
     /// Address of the account loaded to the client.

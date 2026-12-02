@@ -1,6 +1,6 @@
 use crate::casper_client::rpc::auth_headers;
 use crate::casper_client::{
-    ENV_ACCOUNT_PREFIX, ENV_CHAIN_NAME, ENV_CSPR_CLOUD_AUTH_TOKEN, ENV_EVENTS_ADDRESS,
+    ENV_ACCOUNT, ENV_ACCOUNT_PREFIX, ENV_CHAIN_NAME, ENV_CSPR_CLOUD_AUTH_TOKEN, ENV_EVENTS_ADDRESS,
     ENV_GAS_PRICE_TOLERANCE, ENV_LIVENET_ENV_FILE, ENV_NODE_ADDRESS, ENV_SECRET_KEY,
     ENV_STATE_ROOT_HASH, ENV_TTL
 };
@@ -8,6 +8,7 @@ use crate::error::LivenetError;
 use crate::log;
 use crate::utils::{get_env_variable, get_optional_env_variable};
 use casper_client::Verbosity;
+use casper_types::account::AccountHash;
 use casper_types::Digest;
 use casper_types::TimeDiff;
 use odra_core::casper_types::SecretKey;
@@ -27,7 +28,10 @@ pub struct CasperClientConfiguration {
     pub gas_price_tolerance: u8,
     pub ttl: u32,
     /// Pins every read to this state root hash and disables transactions.
-    pub state_root_hash: Option<Digest>
+    pub state_root_hash: Option<Digest>,
+    /// The account the transactions run as (`ODRA_CASPER_LIVENET_ACCOUNT`); the loaded keys are
+    /// its associated keys and sign for it. `None`: the active key's own account.
+    pub account: Option<AccountHash>
 }
 
 impl CasperClientConfiguration {
@@ -65,6 +69,10 @@ impl CasperClientConfiguration {
             })?)
         };
 
+        let account = get_optional_env_variable(ENV_ACCOUNT)
+            .map(|value| parse_account_hash(&value))
+            .transpose()?;
+
         let cspr_cloud_auth_token = get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN);
         // Refused here rather than when the client builds its HTTP clients.
         auth_headers(cspr_cloud_auth_token.as_deref())?;
@@ -79,7 +87,8 @@ impl CasperClientConfiguration {
             events_url,
             gas_price_tolerance,
             ttl,
-            state_root_hash
+            state_root_hash,
+            account
         })
     }
 
@@ -137,6 +146,7 @@ impl CasperClientConfiguration {
         self.gas_price_tolerance
     }
 
+    /// The block explorer page of a transaction, on the public networks.
     pub fn transaction_url(&self, transaction_id: &str) -> Option<String> {
         match self.chain_name.as_str() {
             "casper-test" => Some(format!(
@@ -146,5 +156,39 @@ impl CasperClientConfiguration {
             "casper" => Some(format!("https://cspr.live/transaction/{}", transaction_id)),
             _ => None
         }
+    }
+}
+
+/// An account hash as `account-hash-<hex>` or bare hex (64 characters).
+pub fn parse_account_hash(value: &str) -> Result<AccountHash, LivenetError> {
+    let value = value.trim();
+    let formatted = if value.starts_with("account-hash-") {
+        value.to_string()
+    } else {
+        format!("account-hash-{value}")
+    };
+    AccountHash::from_formatted_str(&formatted).map_err(|e| {
+        LivenetError::ClientError(format!(
+            "{ENV_ACCOUNT} is not an account hash (account-hash-<64 hex> or <64 hex>): {e:?}"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_account_hash;
+    use casper_types::account::AccountHash;
+
+    #[test]
+    fn an_account_hash_is_read_with_or_without_its_prefix() {
+        let hash = AccountHash::new([0xab; 32]);
+        let hex = "ab".repeat(32);
+        assert_eq!(parse_account_hash(&hex).unwrap(), hash);
+        assert_eq!(
+            parse_account_hash(&format!(" account-hash-{hex}\n")).unwrap(),
+            hash
+        );
+        assert!(parse_account_hash("ab").is_err());
+        assert!(parse_account_hash(&format!("hash-{hex}")).is_err());
     }
 }

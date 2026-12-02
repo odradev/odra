@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 pub mod accounts;
 pub mod configuration;
+pub mod multisig;
 mod node;
 mod queries;
 mod rpc;
@@ -30,6 +31,9 @@ pub const ENV_NODE_ADDRESS: &str = "ODRA_CASPER_LIVENET_NODE_ADDRESS";
 pub const ENV_EVENTS_ADDRESS: &str = "ODRA_CASPER_LIVENET_EVENTS_URL";
 /// Environment variable holding a name of the chain.
 pub const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
+/// Environment variable holding the account hash the transactions run as, when it is not the
+/// account of the signing key (a multisig account): `account-hash-<hex>` or `<hex>`.
+pub const ENV_ACCOUNT: &str = "ODRA_CASPER_LIVENET_ACCOUNT";
 /// Environment variable holding a filename prefix for additional accounts.
 pub const ENV_ACCOUNT_PREFIX: &str = "ODRA_CASPER_LIVENET_KEY_";
 /// Environment variable holding cspr.cloud auth token.
@@ -85,7 +89,9 @@ pub struct CasperClient {
     /// included, in sending order.
     gas_report: RefCell<GasReport>,
     /// The gas consumed by the last transaction this client sent, a transfer included.
-    last_transaction_gas: RefCell<U512>
+    last_transaction_gas: RefCell<U512>,
+    /// Where a transaction the loaded keys cannot send alone waits for the other signatures.
+    signing_transport: Option<Box<dyn odra_casper_signing::SigningTransport>>
 }
 
 /// Responses of global state and dictionary queries, keyed by the state root hash they were
@@ -140,7 +146,8 @@ impl CasperClient {
             query_cache: RefCell::new(QueryCache::default()),
             native_events: RefCell::new(BTreeMap::new()),
             gas_report: RefCell::new(GasReport::new()),
-            last_transaction_gas: RefCell::new(U512::zero())
+            last_transaction_gas: RefCell::new(U512::zero()),
+            signing_transport: None
         }
     }
 
@@ -304,7 +311,8 @@ mod tests {
             cspr_cloud_auth_token: None,
             gas_price_tolerance: 1,
             ttl: 300,
-            state_root_hash
+            state_root_hash,
+            account: None
         }
     }
 

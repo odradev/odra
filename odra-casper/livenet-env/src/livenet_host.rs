@@ -677,7 +677,8 @@ mod tests {
             cspr_cloud_auth_token: None,
             gas_price_tolerance: 1,
             ttl: 60,
-            state_root_hash: None
+            state_root_hash: None,
+            account: None
         };
         let host = Rc::new(LivenetHost::with_configuration(configuration));
         let env = HostEnv::new(host.clone());
