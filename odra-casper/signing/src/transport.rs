@@ -29,11 +29,7 @@ impl FileTransport {
 
     /// The file of a transaction.
     pub fn path(&self, hash: &TransactionHash) -> PathBuf {
-        let hex = match hash {
-            TransactionHash::V1(hash) => format!("{:?}", hash.inner()),
-            TransactionHash::Deploy(hash) => format!("{:?}", hash.inner())
-        };
-        self.dir.join(format!("{hex}.json"))
+        self.dir.join(format!("{}.json", hash_hex(hash)))
     }
 
     /// The directory.
@@ -67,5 +63,13 @@ impl SigningTransport for FileTransport {
             return Err(Error::UnknownTransaction(*hash));
         }
         read_transaction(&path)
+    }
+}
+
+/// The hash as plain hex, without the `transaction-v1-hash(...)` decoration of its `Display`.
+pub(crate) fn hash_hex(hash: &TransactionHash) -> String {
+    match hash {
+        TransactionHash::V1(hash) => format!("{:?}", hash.inner()),
+        TransactionHash::Deploy(hash) => format!("{:?}", hash.inner())
     }
 }

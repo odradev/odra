@@ -43,5 +43,37 @@ pub enum Error {
     BadSignatureString(String),
     /// The transport has no transaction with this hash.
     #[error("no transaction {0} here")]
-    UnknownTransaction(TransactionHash)
+    UnknownTransaction(TransactionHash),
+    /// A request to CSPR.cloud or a node did not get an answer.
+    #[error("no answer from {url}: {reason}")]
+    Network {
+        /// Where it went (never holds the access token).
+        url: String,
+        /// The cause.
+        reason: String
+    },
+    /// CSPR.cloud or a node answered with an error status.
+    #[error("{url} answered {status}: {body}")]
+    Http {
+        /// Where the request went.
+        url: String,
+        /// The HTTP status.
+        status: u16,
+        /// The start of the answer.
+        body: String
+    },
+    /// An answer could not be read, or does not hold what was asked for.
+    #[error("unexpected answer from {url}: {reason}")]
+    UnexpectedResponse {
+        /// Where the request went.
+        url: String,
+        /// What is wrong with it.
+        reason: String
+    },
+    /// The transport does not know the chain.
+    #[error("no CSPR.cloud API for chain {0}; use casper-test or casper")]
+    UnsupportedChain(String),
+    /// The transaction was not executed within the time given.
+    #[error("transaction {0} was not executed in time")]
+    Timeout(TransactionHash)
 }

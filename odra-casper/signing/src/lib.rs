@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 
 pub mod build;
+#[cfg(feature = "cspr-cloud")]
+pub mod cspr_cloud;
 mod decode;
 mod error;
 mod file;
