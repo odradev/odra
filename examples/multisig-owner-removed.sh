@@ -44,6 +44,7 @@ setting() {
     local name="$1" value=""
     if [ -n "${!name:-}" ]; then
         echo "$name from the environment"
+        SOURCES="$SOURCES $name=env"
         return
     fi
     if [ -f .env ]; then
@@ -53,16 +54,32 @@ setting() {
     if [ -n "$value" ]; then
         export "$name=$value"
         echo "$name from examples/.env"
+        SOURCES="$SOURCES $name=.env"
     else
         echo "$name is not set"
     fi
 }
+SOURCES=""
 setting ODRA_CASPER_LIVENET_NODE_ADDRESS
 setting ODRA_CASPER_LIVENET_EVENTS_URL
 setting ODRA_CASPER_LIVENET_CHAIN_NAME
 setting CSPR_CLOUD_AUTH_TOKEN
 : "${ODRA_CASPER_LIVENET_NODE_ADDRESS:?}" "${ODRA_CASPER_LIVENET_EVENTS_URL:?}" "${ODRA_CASPER_LIVENET_CHAIN_NAME:?}"
 echo "node $ODRA_CASPER_LIVENET_NODE_ADDRESS, events $ODRA_CASPER_LIVENET_EVENTS_URL"
+# The node and its event stream must be the same network: a transaction sent to one node and
+# watched for on another's stream is never seen, and every step ends in a 120 s timeout.
+case "$SOURCES" in
+    *"ODRA_CASPER_LIVENET_NODE_ADDRESS=env"*"ODRA_CASPER_LIVENET_EVENTS_URL=.env"* | \
+    *"ODRA_CASPER_LIVENET_NODE_ADDRESS=.env"*"ODRA_CASPER_LIVENET_EVENTS_URL=env"*)
+        echo "The node address and the events URL come from different places (environment and"
+        echo "examples/.env): set ODRA_CASPER_LIVENET_EVENTS_URL next to ODRA_CASPER_LIVENET_NODE_ADDRESS. Stopping."
+        exit 1 ;;
+esac
+host_of() { printf '%s' "$1" | sed -E 's#^[a-z]+://##; s#[:/].*$##'; }
+if [ "$(host_of "$ODRA_CASPER_LIVENET_NODE_ADDRESS")" != "$(host_of "$ODRA_CASPER_LIVENET_EVENTS_URL")" ]; then
+    echo "warning: the node ($(host_of "$ODRA_CASPER_LIVENET_NODE_ADDRESS")) and the events URL"
+    echo "($(host_of "$ODRA_CASPER_LIVENET_EVENTS_URL")) are different hosts: make sure the stream is that node's network."
+fi
 if [ "$ODRA_CASPER_LIVENET_CHAIN_NAME" != "$CHAIN" ]; then
     echo "ODRA_CASPER_LIVENET_CHAIN_NAME is $ODRA_CASPER_LIVENET_CHAIN_NAME, not CHAIN=$CHAIN. Stopping."; exit 1
 fi
