@@ -3,13 +3,15 @@
 # The account is the owner's; after step 0 the owner key is no longer one of its keys, and two
 # co-signers (weight 1 each, deployment 2, key_management 2) send everything for it.
 #
-#   KEY_OWNER=owner.pem KEY_A=a.pem KEY_B=b.pem ./multisig-owner-removed.sh
+#   CHAIN=casper-test KEY_OWNER=owner.pem KEY_A=a.pem KEY_B=b.pem ./multisig-owner-removed.sh
 #
 # Use a FRESH, funded owner account: after step 0 the owner key alone can no longer use or change
 # it, only KEY_A and KEY_B together. Run from examples/. Needs bash, cargo, cargo-odra >= 0.2.1
-# (`cargo odra account`) and the usual livenet variables, from .env or the environment:
-# ODRA_CASPER_LIVENET_NODE_ADDRESS, ODRA_CASPER_LIVENET_EVENTS_URL, ODRA_CASPER_LIVENET_CHAIN_NAME
-# (casper-test; casper-net-1 for a local NCTL), and CSPR_CLOUD_AUTH_TOKEN for a CSPR.cloud node.
+# (`cargo odra account`), curl, and the usual livenet variables: ODRA_CASPER_LIVENET_NODE_ADDRESS,
+# ODRA_CASPER_LIVENET_EVENTS_URL, ODRA_CASPER_LIVENET_CHAIN_NAME and, for a CSPR.cloud node,
+# CSPR_CLOUD_AUTH_TOKEN, from the environment or else from examples/.env (it prints which). CHAIN
+# says which chain you mean: the script stops unless ODRA_CASPER_LIVENET_CHAIN_NAME and the node's
+# own chain name (info_get_status) are that chain.
 #
 # Steps, each printing EXPECTED and the RESULT line it got:
 #   0. the owner adds KEY_A and KEY_B (weight 1), sets deployment 2 and key_management 2 and
@@ -27,17 +29,58 @@
 set -euo pipefail
 
 : "${KEY_OWNER:?set KEY_OWNER to the owner key file}" "${KEY_A:?set KEY_A}" "${KEY_B:?set KEY_B}"
-for tool in cargo sed; do command -v "$tool" >/dev/null || { echo "needs $tool"; exit 1; }; done
-if [ -f .env ]; then
+: "${CHAIN:?set CHAIN to the chain you mean, casper-test (or casper-net-1 for a local NCTL)}"
+case "$CHAIN" in casper-test|casper-net-1) ;; *) echo "CHAIN=$CHAIN: only casper-test or casper-net-1"; exit 1 ;; esac
+for tool in cargo sed curl; do command -v "$tool" >/dev/null || { echo "needs $tool"; exit 1; }; done
+if [ -f .env ] && grep -qE '^[[:space:]]*(export[[:space:]]+)?ODRA_CASPER_LIVENET_KEY_[0-9]+=' .env; then
     # Odra reads .env as well and would add its extra keys to the ones each step loads.
-    if grep -qE '^[[:space:]]*(export[[:space:]]+)?ODRA_CASPER_LIVENET_KEY_[0-9]+=' .env; then
-        echo ".env sets ODRA_CASPER_LIVENET_KEY_n: comment those lines out for this run"; exit 1
-    fi
-    set -a; . ./.env; set +a
+    echo "examples/.env sets ODRA_CASPER_LIVENET_KEY_n: comment those lines out for this run"; exit 1
 fi
-: "${ODRA_CASPER_LIVENET_NODE_ADDRESS:?}" "${ODRA_CASPER_LIVENET_EVENTS_URL:?}"
-CHAIN="${ODRA_CASPER_LIVENET_CHAIN_NAME:?}"
-case "$CHAIN" in casper-test|casper-net-1) ;; *) echo "chain $CHAIN: only casper-test or casper-net-1"; exit 1 ;; esac
+
+# Each setting comes from the environment; only when it is not set there, from examples/.env
+# (Odra and cargo-odra read .env the same way: it never overrides the environment). The value is
+# exported, so every step uses the same one, and where it came from is printed.
+setting() {
+    local name="$1" value=""
+    if [ -n "${!name:-}" ]; then
+        echo "$name from the environment"
+        return
+    fi
+    if [ -f .env ]; then
+        value="$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$name=//p" .env | tail -n 1)"
+        value="${value%\"}"; value="${value#\"}"; value="${value%\'}"; value="${value#\'}"
+    fi
+    if [ -n "$value" ]; then
+        export "$name=$value"
+        echo "$name from examples/.env"
+    else
+        echo "$name is not set"
+    fi
+}
+setting ODRA_CASPER_LIVENET_NODE_ADDRESS
+setting ODRA_CASPER_LIVENET_EVENTS_URL
+setting ODRA_CASPER_LIVENET_CHAIN_NAME
+setting CSPR_CLOUD_AUTH_TOKEN
+: "${ODRA_CASPER_LIVENET_NODE_ADDRESS:?}" "${ODRA_CASPER_LIVENET_EVENTS_URL:?}" "${ODRA_CASPER_LIVENET_CHAIN_NAME:?}"
+echo "node $ODRA_CASPER_LIVENET_NODE_ADDRESS, events $ODRA_CASPER_LIVENET_EVENTS_URL"
+if [ "$ODRA_CASPER_LIVENET_CHAIN_NAME" != "$CHAIN" ]; then
+    echo "ODRA_CASPER_LIVENET_CHAIN_NAME is $ODRA_CASPER_LIVENET_CHAIN_NAME, not CHAIN=$CHAIN. Stopping."; exit 1
+fi
+# The node must say the same: a wrong node address with the right chain name would still be wrong.
+STATUS_BODY='{"jsonrpc":"2.0","id":1,"method":"info_get_status","params":[]}'
+if [ -n "${CSPR_CLOUD_AUTH_TOKEN:-}" ]; then
+    STATUS="$(curl -sS -H 'Content-Type: application/json' \
+        -H @<(printf 'Authorization: %s\n' "$CSPR_CLOUD_AUTH_TOKEN") \
+        --data "$STATUS_BODY" "$ODRA_CASPER_LIVENET_NODE_ADDRESS/rpc" || true)"
+else
+    STATUS="$(curl -sS -H 'Content-Type: application/json' --data "$STATUS_BODY" \
+        "$ODRA_CASPER_LIVENET_NODE_ADDRESS/rpc" || true)"
+fi
+NODE_CHAIN="$(printf '%s' "$STATUS" | sed -n 's/.*"chainspec_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+if [ "$NODE_CHAIN" != "$CHAIN" ]; then
+    echo "the node at $ODRA_CASPER_LIVENET_NODE_ADDRESS says its chain is '${NODE_CHAIN:-?}', not $CHAIN. Stopping."; exit 1
+fi
+echo "chain $CHAIN (CHAIN, ODRA_CASPER_LIVENET_CHAIN_NAME and the node agree)"
 cargo odra account --help >/dev/null 2>&1 || { echo "needs cargo-odra >= 0.2.1 (cargo odra account)"; exit 1; }
 
 DEPLOY_GAS="${DEPLOY_GAS:-300000000000}"
@@ -52,7 +95,7 @@ read -r PK_OWNER ACCOUNT < <("$BIN" key "$KEY_OWNER")
 read -r PK_A HASH_A < <("$BIN" key "$KEY_A")
 read -r PK_B _ < <("$BIN" key "$KEY_B")
 TARGET="${TARGET:-$HASH_A}"
-echo "chain $CHAIN, account $ACCOUNT"
+echo "account $ACCOUNT"
 
 # Runs the example as ACCOUNT with the given keys loaded (the first is the main one).
 as_account() {
