@@ -23,6 +23,10 @@ serde_json = { workspace = true, features = ["std"] }
 thiserror = { workspace = true }
 ureq = { workspace = true, optional = true }
 
+[[example]]
+name = "awaiting_unsigned"
+required-features = ["cspr-cloud"]
+
 [lints.rust]
 missing_docs = "warn"
 
