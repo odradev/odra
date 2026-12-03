@@ -9,6 +9,7 @@
 use crate::casper_client::rpc;
 use crate::casper_client::Result;
 use crate::error::LivenetError;
+use crate::log;
 use crate::utils::{block_on, retry_on_rate_limit};
 use casper_client::rpcs::results::GetAccountResult;
 use casper_client::rpcs::AccountIdentifier;
@@ -16,9 +17,10 @@ use casper_types::account::{Account, AccountHash};
 use casper_types::{InitiatorAddr, PublicKey, SecretKey, TimeDiff, Transaction};
 use odra_casper_signing::SigningTransport;
 
-/// The longest TTL a Casper 2.x node accepts. A transaction handed to a [SigningTransport] gets
-/// it, so the other signers have as much time as possible.
-pub const MAX_TTL: TimeDiff = TimeDiff::from_seconds(2 * 60 * 60);
+/// The longest TTL a node accepts when its chainspec cannot be read: `transactions.max_ttl` of the
+/// Casper 2.x chainspec. A transaction handed to a [SigningTransport] gets the node's `max_ttl`,
+/// so the other signers have as much time as possible.
+pub const DEFAULT_MAX_TTL: TimeDiff = TimeDiff::from_seconds(2 * 60 * 60);
 
 /// Which of the loaded keys sign for the account, and whether their weight is enough.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,13 +128,41 @@ impl super::CasperClient {
         Ok(result.result.account)
     }
 
-    /// The TTL of the next transaction: the configured one when it is sent directly, the maximum
-    /// when it goes to a signing transport.
-    pub(crate) fn ttl_for(&self, plan: Option<&SigningPlan>) -> TimeDiff {
+    /// The TTL of the next transaction: the configured one when it is sent directly, the node's
+    /// `max_ttl` when it goes to the signing transport. Without a transport such a transaction is
+    /// refused anyway, so the chainspec is not read for it.
+    pub(crate) async fn ttl_for(&self, plan: Option<&SigningPlan>) -> TimeDiff {
         match plan {
-            Some(plan) if !plan.reaches_deployment() => MAX_TTL,
+            Some(plan) if !plan.reaches_deployment() && self.signing_transport.is_some() => {
+                self.max_ttl().await
+            }
             _ => self.configuration.ttl()
         }
+    }
+
+    /// The longest TTL the node accepts, `transactions.max_ttl` of its chainspec, read once per
+    /// client; [DEFAULT_MAX_TTL] with a warning when the node does not tell.
+    pub(crate) async fn max_ttl(&self) -> TimeDiff {
+        if let Some(max_ttl) = *self.max_ttl.borrow() {
+            return max_ttl;
+        }
+        let max_ttl = match self
+            .chainspec_value()
+            .await
+            .and_then(|chainspec| Self::chainspec_max_ttl(&chainspec))
+        {
+            Ok(max_ttl) => max_ttl,
+            Err(e) => {
+                log::warn(format!(
+                    "Couldn't read transactions.max_ttl from the node's chainspec ({}); using {}.",
+                    e.error_message(),
+                    DEFAULT_MAX_TTL
+                ));
+                DEFAULT_MAX_TTL
+            }
+        };
+        *self.max_ttl.borrow_mut() = Some(max_ttl);
+        max_ttl
     }
 
     /// Signs an unsigned transaction: with the active key, or, for the configured account, with
@@ -208,5 +238,128 @@ mod tests {
         assert!(none.signers.is_empty());
         assert_eq!(none.weight, 0);
         assert!(!none.reaches_deployment());
+    }
+
+    /// A node that answers every `info_get_chainspec` with `chainspec_toml` and counts them.
+    fn chainspec_node(
+        chainspec_toml: &str
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = count.clone();
+        let raw = casper_types::ChainspecRawBytes::new(
+            casper_types::bytesrepr::Bytes::from(chainspec_toml.as_bytes().to_vec()),
+            None,
+            None
+        );
+        let result = serde_json::json!({ "api_version": "2.0.0", "chainspec_bytes": raw });
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().unwrap();
+                        }
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                let answer = serde_json::json!({
+                    "jsonrpc": "2.0", "id": request["id"], "result": result
+                })
+                .to_string();
+                let mut stream = stream;
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{answer}",
+                    answer.len()
+                )
+                .unwrap();
+            }
+        });
+        (url, count)
+    }
+
+    fn client_of(node: &str) -> crate::casper_client::CasperClient {
+        use crate::casper_client::configuration::CasperClientConfiguration;
+        let mut client = crate::casper_client::CasperClient::new(CasperClientConfiguration {
+            node_address: node.to_string(),
+            events_url: format!("{node}/events"),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![key(2)],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: None,
+            account: Some(hash(&key(1)))
+        });
+        client.set_signing_transport(Box::new(odra_casper_signing::FileTransport::new(
+            std::env::temp_dir()
+        )));
+        client
+    }
+
+    fn below_deployment() -> SigningPlan {
+        signing_plan(&account(3, 4), &[key(2)])
+    }
+
+    #[test]
+    fn max_ttl_is_read_from_the_chainspec() {
+        let toml: toml::Value = toml::from_str("[transactions]\nmax_ttl = '90 minutes'\n").unwrap();
+        assert_eq!(
+            crate::casper_client::CasperClient::chainspec_max_ttl(&toml).unwrap(),
+            TimeDiff::from_seconds(5400)
+        );
+        let none: toml::Value = toml::from_str("[core]\nera_duration = '2 hours'\n").unwrap();
+        assert!(crate::casper_client::CasperClient::chainspec_max_ttl(&none).is_err());
+    }
+
+    #[test]
+    fn a_transaction_for_the_transport_gets_the_node_max_ttl_read_once() {
+        let (node, requests) = chainspec_node("[transactions]\nmax_ttl = '90 minutes'\n");
+        let client = client_of(&node);
+        let plan = below_deployment();
+        assert_eq!(
+            block_on(client.ttl_for(Some(&plan))),
+            TimeDiff::from_seconds(5400)
+        );
+        assert_eq!(
+            block_on(client.ttl_for(Some(&plan))),
+            TimeDiff::from_seconds(5400)
+        );
+        assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // A direct send keeps the configured TTL.
+        let direct = signing_plan(&account(1, 1), &[key(2)]);
+        assert_eq!(
+            block_on(client.ttl_for(Some(&direct))),
+            TimeDiff::from_seconds(300)
+        );
+    }
+
+    #[test]
+    fn without_a_max_ttl_from_the_node_it_is_two_hours() {
+        // A chainspec without transactions.max_ttl, then no node at all.
+        let (node, _) = chainspec_node("[core]\nera_duration = '2 hours'\n");
+        assert_eq!(
+            block_on(client_of(&node).ttl_for(Some(&below_deployment()))),
+            DEFAULT_MAX_TTL
+        );
+        assert_eq!(
+            block_on(client_of("http://127.0.0.1:9").ttl_for(Some(&below_deployment()))),
+            DEFAULT_MAX_TTL
+        );
     }
 }

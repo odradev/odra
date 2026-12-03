@@ -91,7 +91,10 @@ pub struct CasperClient {
     /// The gas consumed by the last transaction this client sent, a transfer included.
     last_transaction_gas: RefCell<U512>,
     /// Where a transaction the loaded keys cannot send alone waits for the other signatures.
-    signing_transport: Option<Box<dyn odra_casper_signing::SigningTransport>>
+    signing_transport: Option<Box<dyn odra_casper_signing::SigningTransport>>,
+    /// The node's `transactions.max_ttl`, read the first time a transaction goes to the signing
+    /// transport.
+    max_ttl: RefCell<Option<casper_types::TimeDiff>>
 }
 
 /// Responses of global state and dictionary queries, keyed by the state root hash they were
@@ -147,7 +150,8 @@ impl CasperClient {
             native_events: RefCell::new(BTreeMap::new()),
             gas_report: RefCell::new(GasReport::new()),
             last_transaction_gas: RefCell::new(U512::zero()),
-            signing_transport: None
+            signing_transport: None,
+            max_ttl: RefCell::new(None)
         }
     }
 

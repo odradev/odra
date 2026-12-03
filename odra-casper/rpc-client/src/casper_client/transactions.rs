@@ -52,8 +52,12 @@ impl super::CasperClient {
         timestamp: Timestamp
     ) -> Result<TransactionHash> {
         let plan = self.signing_plan_async().await?;
-        let unsigned =
-            self.new_transfer_transaction(to, amount, timestamp, self.ttl_for(plan.as_ref()))?;
+        let unsigned = self.new_transfer_transaction(
+            to,
+            amount,
+            timestamp,
+            self.ttl_for(plan.as_ref()).await
+        )?;
         let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
         self.submit(transaction, plan.as_ref(), GasEntry::Transfer)
@@ -107,7 +111,7 @@ impl super::CasperClient {
             Bytes::from(wasm_bytes),
             args,
             timestamp,
-            self.ttl_for(plan.as_ref())
+            self.ttl_for(plan.as_ref()).await
         )?;
         let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
@@ -179,7 +183,7 @@ impl super::CasperClient {
             module_bytes,
             args,
             timestamp,
-            self.ttl_for(plan.as_ref())
+            self.ttl_for(plan.as_ref()).await
         )?;
         let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
@@ -214,8 +218,12 @@ impl super::CasperClient {
         check_direct_call(&call_def)?;
         let entry = GasEntry::ContractCall(addr, call_def.clone());
         let plan = self.signing_plan_async().await?;
-        let unsigned =
-            self.new_call_transaction(addr, call_def, timestamp, self.ttl_for(plan.as_ref()))?;
+        let unsigned = self.new_call_transaction(
+            addr,
+            call_def,
+            timestamp,
+            self.ttl_for(plan.as_ref()).await
+        )?;
         let transaction = self.sign_transaction(unsigned, plan.as_ref());
         log::debug(serde_json::to_string_pretty(&transaction).unwrap());
         self.submit(transaction, plan.as_ref(), entry).await?;
@@ -252,7 +260,7 @@ impl super::CasperClient {
                     ))
                 })?;
                 let transaction_hash = transaction.hash();
-                let ttl = self.ttl_for(Some(plan));
+                let ttl = self.ttl_for(Some(plan)).await;
                 log::info(format!(
                     "Transaction {} waits for {} more weight from the other associated keys of {}; \
                      it expires in {}.",
@@ -939,7 +947,7 @@ mod tests {
         .build()
         .unwrap();
         assert_eq!(signed, Transaction::V1(before));
-        assert_eq!(client.ttl_for(None), ttl);
+        assert_eq!(crate::utils::block_on(client.ttl_for(None)), ttl);
     }
 
     #[test]
@@ -947,13 +955,17 @@ mod tests {
         // Nothing listens at localhost:1: the refusal comes before any request.
         let client = account_client("http://localhost:1");
         let plan = multisig_plan(&[2], 1);
-        assert_eq!(client.ttl_for(Some(&plan)), super::super::multisig::MAX_TTL);
+        // Without a transport the transaction is refused, so the chainspec is not read for it.
+        assert_eq!(
+            crate::utils::block_on(client.ttl_for(Some(&plan))),
+            TimeDiff::from_seconds(300)
+        );
         let unsigned = client
             .new_transfer_transaction(
                 Address::Account(AccountHash::new([2; 32])),
                 U512::from(1),
                 Timestamp::now(),
-                client.ttl_for(Some(&plan))
+                crate::utils::block_on(client.ttl_for(Some(&plan)))
             )
             .unwrap();
         let transaction = client.sign_transaction(unsigned, Some(&plan));
@@ -1031,13 +1043,17 @@ mod tests {
             second_signer: key(1),
             published: published.clone()
         }));
+        // The node's max_ttl, as if read from its chainspec (the fast node only takes puts).
+        *client.max_ttl.borrow_mut() = Some(TimeDiff::from_seconds(5400));
         let plan = multisig_plan(&[2], 1);
+        let ttl = crate::utils::block_on(client.ttl_for(Some(&plan)));
+        assert_eq!(ttl, TimeDiff::from_seconds(5400));
         let unsigned = client
             .new_transfer_transaction(
                 Address::Account(AccountHash::new([2; 32])),
                 U512::from(1),
                 Timestamp::now(),
-                client.ttl_for(Some(&plan))
+                ttl
             )
             .unwrap();
         let transaction = client.sign_transaction(unsigned, Some(&plan));
