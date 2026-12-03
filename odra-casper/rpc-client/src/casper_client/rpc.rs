@@ -340,7 +340,8 @@ mod tests {
                 cspr_cloud_auth_token: token.map(String::from),
                 gas_price_tolerance: 1,
                 ttl: 300,
-                state_root_hash: None
+                state_root_hash: None,
+                account: None
             }
         }
 

@@ -12,6 +12,7 @@ version = { workspace = true }
 
 [dependencies]
 odra-core = { workspace = true }
+odra-casper-signing = { workspace = true }
 
 casper-client = { workspace = true }
 casper-types = { workspace = true, features = ["std-fs-io"] }

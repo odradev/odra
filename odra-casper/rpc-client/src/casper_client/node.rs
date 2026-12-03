@@ -2,7 +2,7 @@
 
 use crate::casper_client::rpc;
 use crate::casper_client::Result;
-use crate::error::LivenetError::BlockTimeError;
+use crate::error::LivenetError::{BlockTimeError, ClientError};
 use crate::utils::block_on;
 use crate::utils::retry_on_rate_limit;
 use casper_client::rpcs::results::{
@@ -72,20 +72,43 @@ impl super::CasperClient {
 
     /// Gets the chainspec from the node.
     pub(crate) async fn chainspec(&self) -> Value {
+        self.chainspec_value()
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.error_message()))
+    }
+
+    /// The node's chainspec, parsed; an error instead of a panic when it cannot be read.
+    pub(crate) async fn chainspec_value(&self) -> Result<Value> {
         let chainspec = self
             .rpc_call::<GetChainspecResult>(rpc::GET_CHAINSPEC, None)
             .await
-            .unwrap_or_else(|e| {
-                panic!(
+            .map_err(|e| {
+                ClientError(format!(
                     "Couldn't get chainspec from node: {:?}, reason: {:?}",
                     self.configuration.node_address(),
                     e
-                )
-            })
+                ))
+            })?
             .result;
         let toml_bytes: &[u8] = chainspec.chainspec_bytes.chainspec_bytes();
-        let toml = String::from_utf8(toml_bytes.to_vec()).unwrap();
-        toml::from_str(&toml).unwrap_or_else(|e| panic!("Couldn't parse chainspec bytes: {:?}", e))
+        let toml = String::from_utf8(toml_bytes.to_vec())
+            .map_err(|e| ClientError(format!("The chainspec is not UTF-8: {e}")))?;
+        toml::from_str(&toml)
+            .map_err(|e| ClientError(format!("Couldn't parse chainspec bytes: {e:?}")))
+    }
+
+    /// `transactions.max_ttl` of a chainspec.
+    pub(crate) fn chainspec_max_ttl(chainspec: &Value) -> Result<TimeDiff> {
+        let max_ttl = chainspec
+            .get("transactions")
+            .and_then(|transactions| transactions.get("max_ttl"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| ClientError(String::from("No transactions.max_ttl in the chainspec")))?;
+        TimeDiff::from_str(max_ttl).map_err(|e| {
+            ClientError(format!(
+                "Couldn't parse transactions.max_ttl {max_ttl:?}: {e}"
+            ))
+        })
     }
 
     /// Extracts era duration from chainspec.

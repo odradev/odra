@@ -7,8 +7,8 @@ use crate::log;
 use crate::utils::block_on;
 use crate::utils::{extract_stored_value, retry_on_rate_limit, RateLimited};
 use casper_client::rpcs::results::{
-    GetAccountResult, GetBalanceResult, GetDeployResult, GetDictionaryItemResult,
-    GetTransactionResult, QueryGlobalStateResult
+    GetBalanceResult, GetDeployResult, GetDictionaryItemResult, GetTransactionResult,
+    QueryGlobalStateResult
 };
 use casper_client::rpcs::{AccountIdentifier, DictionaryItemIdentifier, GlobalStateIdentifier};
 use casper_types::bytesrepr::{deserialize_from_slice, Bytes};
@@ -348,37 +348,33 @@ impl super::CasperClient {
         Ok(t.result)
     }
 
-    /// Discover the contract address by name.
+    /// Discover the contract address by name: the named key the installation put under the
+    /// account the transaction ran as.
     pub(crate) async fn get_contract_address(&self, key_name: &str) -> Result<Address> {
-        let account_identifier = AccountIdentifier::PublicKey(self.public_key());
-        let result = retry_on_rate_limit("state_get_account_info", || {
-            self.rpc_call::<GetAccountResult>(
-                rpc::GET_ACCOUNT,
-                rpc::params::get_account(&account_identifier)
-            )
-        })
-        .await
-        .map_err(|e| {
+        let account_identifier = match self.account() {
+            Some(account) => AccountIdentifier::AccountHash(account),
+            None => AccountIdentifier::PublicKey(self.public_key())
+        };
+        let account_name = self.caller().to_formatted_string();
+        let account = self.account_info(account_identifier).await.map_err(|e| {
             ClientError(format!(
                 "Couldn't get entity for key: {:?}, reason: {}",
-                key_name, e
+                key_name,
+                e.error_message()
             ))
         })?;
-        let account = result.result.account;
 
         let key = account.named_keys().get(key_name).ok_or_else(|| {
             ClientError(format!(
                 "Couldn't get named key {:?} for account: {:?}",
-                key_name,
-                self.public_key().to_hex_string()
+                key_name, account_name
             ))
         })?;
 
         let package_hash = key.into_package_hash().ok_or_else(|| {
             ClientError(format!(
                 "Couldn't get package hash from key {:?} for account: {:?}",
-                key_name,
-                self.public_key().to_hex_string()
+                key_name, account_name
             ))
         })?;
 
