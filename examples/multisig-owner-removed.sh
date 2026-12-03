@@ -15,7 +15,8 @@
 #
 # Steps, each printing EXPECTED and the RESULT line it got:
 #   0. the owner adds KEY_A and KEY_B (weight 1), sets deployment 2 and key_management 2 and
-#      removes its own key, in one transaction (SKIP_SETUP=1 skips it on a second run);
+#      removes its own key, in one transaction; skipped when the account is already in that state
+#      (SKIP_SETUP=1 skips it without looking);
 #   a. only KEY_OWNER loaded: refused before anything is sent (weight 0 of 2);
 #   b. KEY_A and KEY_B loaded: a contract is deployed and called, the owner does not sign;
 #   c. KEY_OWNER, KEY_A and KEY_B loaded: the owner key is left out, the transfer executes;
@@ -110,7 +111,7 @@ TARGET_DIR="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_
 BIN="$TARGET_DIR/debug/multisig_owner_removed"
 read -r PK_OWNER ACCOUNT < <("$BIN" key "$KEY_OWNER")
 read -r PK_A HASH_A < <("$BIN" key "$KEY_A")
-read -r PK_B _ < <("$BIN" key "$KEY_B")
+read -r PK_B HASH_B < <("$BIN" key "$KEY_B")
 TARGET="${TARGET:-$HASH_A}"
 echo "account $ACCOUNT"
 
@@ -128,12 +129,32 @@ as_account() {
 # STEPS picks the steps to run (default "a b c"), e.g. STEPS=c SKIP_SETUP=1 for one more transfer.
 step() { case " ${STEPS:-a b c} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
+# The account's keys and thresholds, as `cargo odra account info` prints them.
+account_info() { cargo odra account info "$ACCOUNT" --secret-key "$KEY_A" 2>&1; }
+# Weight of an account hash among the associated keys, empty when it is not one.
+weight_of() {
+    printf '%s\n' "$INFO" | sed -n "s/^[[:space:]]*$1[[:space:]]\{1,\}weight[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p" | head -n 1
+}
+
 if [ -z "${SKIP_SETUP:-}" ]; then
     echo; echo "=== 0. owner: add A and B (weight 1), deployment 2, key_management 2, remove own key"
-    cargo odra account configure --set-key "$PK_A:1" --set-key "$PK_B:1" --remove-key "$PK_OWNER" \
-        --deployment 2 --key-management 2 --secret-key "$KEY_OWNER" --yes
+    INFO="$(account_info)"
+    OWNER_W="$(weight_of "$ACCOUNT")"; A_W="$(weight_of "$HASH_A")"; B_W="$(weight_of "$HASH_B")"
+    if printf '%s' "$INFO" | grep -q "Thresholds: deployment 2, key_management 2" \
+        && [ -z "$OWNER_W" ] && [ "$A_W" = 1 ] && [ "$B_W" = 1 ]; then
+        echo "already set up: A and B weigh 1, thresholds 2/2, the owner key is removed; skipping step 0"
+    elif [ -n "$OWNER_W" ] && [ -z "$A_W" ] && [ -z "$B_W" ]; then
+        cargo odra account configure --set-key "$PK_A:1" --set-key "$PK_B:1" --remove-key "$PK_OWNER" \
+            --deployment 2 --key-management 2 --secret-key "$KEY_OWNER" --yes
+    else
+        echo "$INFO"
+        echo "The account is neither fresh (only the owner key) nor already set up (A and B weigh 1,"
+        echo "thresholds 2/2, no owner key). Use a fresh owner account, or SKIP_SETUP=1 to run the steps"
+        echo "on it as it is. Stopping."
+        exit 1
+    fi
 fi
-cargo odra account info "$ACCOUNT" --secret-key "$KEY_A"
+account_info
 
 echo "Each transaction prints '[TX] Waiting for transaction <hash>' once the node has taken it; look"
 echo "the hash up on testnet.cspr.live if a step times out."
