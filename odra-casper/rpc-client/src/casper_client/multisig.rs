@@ -230,6 +230,30 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_owner_key_is_left_out() {
+        // Key 1's own account, with key 1 removed: keys 2 and 3 alone are its associated keys.
+        let mut keys = AssociatedKeys::new(hash(&key(2)), Weight::new(1));
+        keys.add_key(hash(&key(3)), Weight::new(1)).unwrap();
+        let account = Account::new(
+            hash(&key(1)),
+            NamedKeys::new(),
+            URef::new([9; 32], AccessRights::READ_ADD_WRITE),
+            keys,
+            ActionThresholds::new(Weight::new(2), Weight::new(2)).unwrap()
+        );
+        let plan = signing_plan(&account, &[key(1), key(2), key(3)]);
+        assert_eq!(plan.account, hash(&key(1)));
+        assert_eq!(
+            plan.signers,
+            vec![PublicKey::from(&key(2)), PublicKey::from(&key(3))]
+        );
+        assert!(plan.reaches_deployment());
+        let owner_only = signing_plan(&account, &[key(1)]);
+        assert!(owner_only.signers.is_empty());
+        assert_eq!(owner_only.missing_weight(), 2);
+    }
+
+    #[test]
     fn keys_below_deployment_are_a_multisig() {
         let plan = signing_plan(&account(3, 4), &[key(2)]);
         assert!(!plan.reaches_deployment());

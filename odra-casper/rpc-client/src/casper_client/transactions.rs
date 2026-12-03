@@ -984,7 +984,7 @@ mod tests {
     /// approval and the transaction goes to the node.
     struct AutoSubmit {
         node_url: String,
-        second_signer: SecretKey,
+        other_signers: Vec<SecretKey>,
         published: Arc<Mutex<Vec<casper_types::Transaction>>>
     }
 
@@ -995,7 +995,9 @@ mod tests {
         ) -> Result<(), odra_casper_signing::Error> {
             self.published.lock().unwrap().push(transaction.clone());
             let mut transaction = transaction.clone();
-            transaction.sign(&self.second_signer);
+            for signer in &self.other_signers {
+                transaction.sign(signer);
+            }
             let body = serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -1040,7 +1042,7 @@ mod tests {
         let published = Arc::new(Mutex::new(Vec::new()));
         client.set_signing_transport(Box::new(AutoSubmit {
             node_url: node.url.clone(),
-            second_signer: key(1),
+            other_signers: vec![key(1)],
             published: published.clone()
         }));
         // The node's max_ttl, as if read from its chainspec (the fast node only takes puts).
@@ -1072,6 +1074,45 @@ mod tests {
         let published = published.lock().unwrap();
         assert_eq!(published.len(), 1);
         assert_eq!(published[0].approvals().len(), 1);
+        assert_eq!(client.last_transaction_gas(), U512::from(100));
+    }
+
+    #[test]
+    fn with_no_local_weight_every_signature_comes_through_the_transport() {
+        // The account's own key was removed: key 1 is loaded but signs nothing, and the
+        // transaction reaches the transport unsigned; keys 2 and 3 sign it there.
+        let node = FastNode::start(processed(100, None).execution_result);
+        let mut client = account_client(&node.url);
+        let published = Arc::new(Mutex::new(Vec::new()));
+        client.set_signing_transport(Box::new(AutoSubmit {
+            node_url: node.url.clone(),
+            other_signers: vec![key(2), key(3)],
+            published: published.clone()
+        }));
+        *client.max_ttl.borrow_mut() = Some(TimeDiff::from_seconds(5400));
+        let plan = multisig_plan(&[], 0);
+        assert_eq!(plan.missing_weight(), 2);
+        let unsigned = client
+            .new_transfer_transaction(
+                Address::Account(AccountHash::new([2; 32])),
+                U512::from(1),
+                Timestamp::now(),
+                crate::utils::block_on(client.ttl_for(Some(&plan)))
+            )
+            .unwrap();
+        let transaction = client.sign_transaction(unsigned, Some(&plan));
+        assert!(transaction.approvals().is_empty());
+
+        let hash = crate::utils::block_on(client.submit(
+            transaction.clone(),
+            Some(&plan),
+            GasEntry::Transfer
+        ))
+        .unwrap();
+
+        assert_eq!(hash, transaction.hash());
+        assert_eq!(node.requests(), vec!["GET /events", "POST /rpc"]);
+        assert!(published.lock().unwrap()[0].approvals().is_empty());
         assert_eq!(client.last_transaction_gas(), U512::from(100));
     }
 }
