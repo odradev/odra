@@ -21,7 +21,7 @@
 #   c. KEY_OWNER, KEY_A and KEY_B loaded: the owner key is left out, the transfer executes;
 #   d. only with STEP_D=1 and CSPR_CLOUD_AUTH_TOKEN: CSPR.cloud gets the transfer with no signature
 #      at all, then KEY_A and KEY_B add theirs (examples/awaiting_unsigned.rs in odra-casper-signing).
-# Optional: DEPLOY_GAS (motes, default 300 CSPR), CALL_GAS (default 5 CSPR), TARGET (default
+# Optional: STEPS (default "a b c"), DEPLOY_GAS (motes, default 300 CSPR), CALL_GAS (default 5 CSPR), TARGET (default
 # KEY_A's account), AMOUNT (motes, default 2.5 CSPR).
 #
 # Safety: keys are read only by the example binaries and never printed; nothing is sent to a
@@ -104,8 +104,12 @@ as_account() {
     env -u ODRA_CASPER_LIVENET_KEY_1 -u ODRA_CASPER_LIVENET_KEY_2 \
         ODRA_CASPER_LIVENET_ACCOUNT="$ACCOUNT" ODRA_CASPER_LIVENET_SECRET_KEY_PATH="$first" \
         ${second:+ODRA_CASPER_LIVENET_KEY_1="$second"} ${third:+ODRA_CASPER_LIVENET_KEY_2="$third"} \
-        "$BIN" "$@" 2>&1 | grep -E "RESULT|deployed|caller|ERROR" || true
+        ODRA_LOG_LEVEL=debug "$BIN" "$@" 2>&1 \
+        | grep -E "RESULT|deployed|caller|ERROR|\[TX\] Waiting for transaction|\[WATCHER\]" || true
 }
+
+# STEPS picks the steps to run (default "a b c"), e.g. STEPS=c SKIP_SETUP=1 for one more transfer.
+step() { case " ${STEPS:-a b c} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 if [ -z "${SKIP_SETUP:-}" ]; then
     echo; echo "=== 0. owner: add A and B (weight 1), deployment 2, key_management 2, remove own key"
@@ -114,17 +118,25 @@ if [ -z "${SKIP_SETUP:-}" ]; then
 fi
 cargo odra account info "$ACCOUNT" --secret-key "$KEY_A"
 
+echo "Each transaction prints '[TX] Waiting for transaction <hash>' once the node has taken it; look"
+echo "the hash up on testnet.cspr.live if a step times out."
+if step a; then
 echo; echo "=== a. only the owner key loaded"
 echo "EXPECTED: refused before sending, the loaded keys weigh 0 of the 2"
 as_account "$KEY_OWNER" "" "" transfer "$TARGET" "$AMOUNT"
+fi
 
+if step b; then
 echo; echo "=== b. KEY_A and KEY_B loaded: deploy and call"
 echo "EXPECTED: deployed, call executed; the owner does not sign"
 as_account "$KEY_A" "$KEY_B" "" deploy-and-call "$DEPLOY_GAS" "$CALL_GAS"
+fi
 
+if step c; then
 echo; echo "=== c. owner, KEY_A and KEY_B loaded: transfer"
 echo "EXPECTED: transfer executed; the owner key is left out (its signature would be rejected)"
 as_account "$KEY_OWNER" "$KEY_A" "$KEY_B" transfer "$TARGET" "$AMOUNT"
+fi
 
 if [ -n "${STEP_D:-}" ]; then
     echo; echo "=== d. CSPR.cloud: create with no signature, then A and B sign"
