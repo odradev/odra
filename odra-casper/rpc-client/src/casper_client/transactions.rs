@@ -863,7 +863,8 @@ mod tests {
             signers: signers.iter().map(|n| PublicKey::from(&key(*n))).collect(),
             weight,
             deployment: 2,
-            key_management: 2
+            key_management: 2,
+            skipped: vec![]
         }
     }
 

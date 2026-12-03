@@ -34,10 +34,28 @@ pub struct SigningPlan {
     /// The account's `deployment` threshold.
     pub deployment: u8,
     /// The account's `key_management` threshold.
-    pub key_management: u8
+    pub key_management: u8,
+    /// The account hashes of the loaded keys that are not associated keys of the account; they
+    /// do not sign.
+    pub skipped: Vec<AccountHash>
 }
 
 impl SigningPlan {
+    /// One warning per loaded key that does not sign, naming its account hash.
+    pub fn skipped_key_warnings(&self) -> Vec<String> {
+        self.skipped
+            .iter()
+            .map(|key| {
+                format!(
+                    "The loaded key {} is not an associated key of account {}: it does not sign \
+                     (its signature would make the node reject the transaction).",
+                    key.to_formatted_string(),
+                    self.account.to_formatted_string()
+                )
+            })
+            .collect()
+    }
+
     /// The loaded keys alone can send a transaction from the account.
     pub fn reaches_deployment(&self) -> bool {
         self.weight >= u32::from(self.deployment)
@@ -53,15 +71,20 @@ impl SigningPlan {
 /// account signs (a signature by any other key would make the node reject the transaction).
 pub fn signing_plan(account: &Account, keys: &[SecretKey]) -> SigningPlan {
     let mut signers = Vec::new();
+    let mut skipped = Vec::new();
     let mut weight = 0u32;
     for key in keys {
         let public_key = PublicKey::from(key);
-        if signers.contains(&public_key) {
+        let account_hash = public_key.to_account_hash();
+        if signers.contains(&public_key) || skipped.contains(&account_hash) {
             continue;
         }
-        if let Some(key_weight) = account.associated_keys().get(&public_key.to_account_hash()) {
-            weight += u32::from(key_weight.value());
-            signers.push(public_key);
+        match account.associated_keys().get(&account_hash) {
+            Some(key_weight) => {
+                weight += u32::from(key_weight.value());
+                signers.push(public_key);
+            }
+            None => skipped.push(account_hash)
         }
     }
     SigningPlan {
@@ -69,7 +92,8 @@ pub fn signing_plan(account: &Account, keys: &[SecretKey]) -> SigningPlan {
         signers,
         weight,
         deployment: account.action_thresholds().deployment().value(),
-        key_management: account.action_thresholds().key_management().value()
+        key_management: account.action_thresholds().key_management().value(),
+        skipped
     }
 }
 
@@ -109,10 +133,11 @@ impl super::CasperClient {
         let account = self
             .account_info(AccountIdentifier::AccountHash(account_hash))
             .await?;
-        Ok(Some(signing_plan(
-            &account,
-            &self.configuration.secret_keys
-        )))
+        let plan = signing_plan(&account, &self.configuration.secret_keys);
+        for warning in plan.skipped_key_warnings() {
+            log::warn(warning);
+        }
+        Ok(Some(plan))
     }
 
     /// The account behind `identifier`, read from the node.
@@ -227,6 +252,7 @@ mod tests {
         assert_eq!((plan.deployment, plan.key_management), (3, 4));
         assert!(plan.reaches_deployment());
         assert_eq!(plan.missing_weight(), 0);
+        assert_eq!(plan.skipped, vec![hash(&key(4))]);
     }
 
     #[test]
@@ -248,6 +274,11 @@ mod tests {
             vec![PublicKey::from(&key(2)), PublicKey::from(&key(3))]
         );
         assert!(plan.reaches_deployment());
+        assert_eq!(plan.skipped, vec![hash(&key(1))]);
+        let warnings = plan.skipped_key_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains(&hash(&key(1)).to_formatted_string()));
+        assert!(warnings[0].contains("is not an associated key of account"));
         let owner_only = signing_plan(&account, &[key(1)]);
         assert!(owner_only.signers.is_empty());
         assert_eq!(owner_only.missing_weight(), 2);
