@@ -722,6 +722,58 @@ mod tests {
     }
 
     #[test]
+    fn a_burned_token_does_not_exist() {
+        let mut e = setup();
+        let id = U256::from(2);
+        e.token.mint(&e.bob, &id);
+        e.env.set_caller(e.bob);
+        e.token.approve(&Some(e.carol), &id);
+        e.env.set_caller(e.env.get_account(0));
+        e.token.burn(&id);
+
+        // Every call on a burned id reverts as on an id that was never minted.
+        assert_eq!(e.token.try_owner_of(&id), Err(InvalidTokenId.into()));
+        assert_eq!(e.token.try_get_approved(&id), Err(InvalidTokenId.into()));
+        assert_eq!(e.token.try_burn(&id), Err(InvalidTokenId.into()));
+        e.env.set_caller(e.bob);
+        assert_eq!(
+            e.token.try_approve(&Some(e.carol), &id),
+            Err(InvalidTokenId.into())
+        );
+        e.env.set_caller(e.carol);
+        assert_eq!(
+            e.token.try_transfer_from(&e.bob, &e.carol, &id),
+            Err(InvalidTokenId.into())
+        );
+    }
+
+    #[test]
+    fn a_burned_token_can_be_minted_again() {
+        let mut e = setup();
+        let id = U256::from(2);
+        e.token.mint(&e.bob, &id);
+        e.env.set_caller(e.bob);
+        e.token.approve(&Some(e.carol), &id);
+        e.env.set_caller(e.env.get_account(0));
+        e.token.burn(&id);
+
+        // The id is free again: minting it gives a new token with no approval left from before.
+        e.token.mint(&e.alice, &id);
+        assert_eq!(e.token.owner_of(&id), e.alice);
+        assert_eq!(e.token.balance_of(&e.alice), U256::one());
+        assert_eq!(e.token.balance_of(&e.bob), U256::zero());
+        assert_eq!(e.token.get_approved(&id), None);
+
+        // And it is a live token again: it can be minted once only and burned once more.
+        assert_eq!(
+            e.token.try_mint(&e.carol, &id),
+            Err(TokenAlreadyExists.into())
+        );
+        e.token.burn(&id);
+        assert_eq!(e.token.balance_of(&e.alice), U256::zero());
+    }
+
+    #[test]
     fn metadata() {
         // When deploy a contract with the initial supply.
         let erc721 = setup();

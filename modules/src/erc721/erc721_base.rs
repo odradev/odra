@@ -175,9 +175,9 @@ impl Erc721Base {
         }
     }
 
-    /// Returns true if the `token_id` token exists.
+    /// Returns true if the `token_id` token exists: it was minted and not burned.
     pub fn exists(&self, token_id: &U256) -> bool {
-        self.owners.get(token_id).is_some()
+        self.owners.get(token_id).flatten().is_some()
     }
 
     /// Reverts with [Error::InvalidTokenId] if the `token_id` token does not exist.
