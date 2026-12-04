@@ -407,6 +407,40 @@ mod tests {
         }
     }
 
+    /// Explorers and SDKs read the dapp data by these names, written out here.
+    #[test]
+    fn dapp_dictionary_item_names() {
+        use crate::test_utils::dictionary_value;
+
+        let (env, mut registry) = setup();
+        registry.set_dapp_metadata(metadata());
+        let registrar = member(&env, registry.address());
+        registry.add_dapp_contract(&registrar.address(), true);
+
+        let item = |key: &str| dictionary_value::<String, _>(&env, &registry, "__dapp", key);
+        assert_eq!(item("name"), Some("Dapp".to_string()));
+        assert_eq!(item("description"), Some("A dapp".to_string()));
+        assert_eq!(
+            item("website_url"),
+            Some("https://dapp.example".to_string())
+        );
+        assert_eq!(
+            item("icon_url"),
+            Some("https://dapp.example/icon.png".to_string())
+        );
+        for key in ["contracts", "registrars"] {
+            assert_eq!(
+                dictionary_value::<Vec<Address>, _>(&env, &registry, "__dapp", key),
+                Some(vec![registrar.address()]),
+                "{key}"
+            );
+        }
+        assert_eq!(
+            dictionary_value(&env, &registrar, "__dapp", "registry"),
+            Some(registry.address())
+        );
+    }
+
     #[test]
     fn member_registry() {
         let (env, registry) = setup();

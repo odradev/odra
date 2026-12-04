@@ -177,10 +177,46 @@ pub mod events {
     }
 }
 
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
+    use super::*;
+
+    /// A contract that wraps and unwraps CSPR, and takes CSPR back through `deposit`.
+    #[odra::module]
+    pub struct WcsprHolder;
+
+    #[odra::module]
+    impl WcsprHolder {
+        #[odra(payable)]
+        pub fn deposit(&self) {
+            self.env().emit_event(OnCsprDeposit {
+                account: self.env().caller(),
+                value: self.env().attached_value()
+            });
+        }
+
+        #[odra(payable)]
+        pub fn wrap(&mut self, token: Address) {
+            WrappedNativeTokenContractRef::new(self.env(), token)
+                .with_tokens(self.env().attached_value())
+                .deposit();
+        }
+
+        pub fn unwrap(&mut self, token: Address, amount: U256) {
+            WrappedNativeTokenContractRef::new(self.env(), token).withdraw(&amount);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::utils::*;
     use crate::cep18::errors::Error::InsufficientBalance;
     use crate::cep18::events::{Burn, Mint};
+    use crate::test_utils::last_event_is;
     use crate::wrapped_native::events::{Deposit, Withdrawal};
     use crate::wrapped_native::WrappedNativeTokenHostRef;
     use odra::casper_event_standard::EventInstance;
@@ -190,7 +226,7 @@ mod tests {
     use odra::uints::{ToU256, ToU512};
     use odra::VmError::BalanceExceeded;
 
-    use super::WrappedNativeToken;
+    use super::{CsprDeposit, OnCsprDeposit, WrappedNativeToken};
 
     fn setup() -> (
         HostEnv,
@@ -351,5 +387,118 @@ mod tests {
             token.try_withdraw(&U256::one()),
             Err(InsufficientBalance.into())
         );
+    }
+
+    #[test]
+    fn a_contract_withdraws_through_its_deposit_entry_point() {
+        let (env, token, ..) = setup();
+        let mut holder = WcsprHolder::deploy(&env, NoArgs);
+        holder.with_tokens(1_000.into()).wrap(token.address());
+        assert_eq!(token.balance_of(&holder.address()), 1_000.into());
+
+        holder.unwrap(token.address(), 400.into());
+
+        assert_eq!(token.balance_of(&holder.address()), 600.into());
+        assert_eq!(env.balance_of(&holder), U512::from(400));
+        assert!(last_event_is(
+            &env,
+            &holder,
+            OnCsprDeposit {
+                account: token.address(),
+                value: 400.into()
+            }
+        ));
+        assert!(last_event_is(
+            &env,
+            &token,
+            Withdrawal {
+                account: holder.address(),
+                value: 400.into()
+            }
+        ));
+    }
+
+    #[test]
+    fn withdraw_to_sends_the_callers_cspr_to_an_account() {
+        let (env, mut token, account, _, recipient, recipient_balance) = setup();
+        token.with_tokens(3_000.into()).deposit();
+        let account_balance = env.balance_of(&account);
+
+        token.withdraw_to(&recipient, &1_000.into());
+
+        assert_eq!(token.balance_of(&account), 2_000.into());
+        assert_eq!(token.total_supply(), 2_000.into());
+        assert_eq!(env.balance_of(&account), account_balance);
+        assert_eq!(env.balance_of(&recipient), recipient_balance + 1_000);
+        assert!(last_event_is(
+            &env,
+            &token,
+            Withdrawal {
+                account,
+                value: 1_000.into()
+            }
+        ));
+        assert_eq!(
+            token.try_withdraw_to(&recipient, &2_001.into()),
+            Err(InsufficientBalance.into())
+        );
+    }
+
+    #[test]
+    fn withdraw_to_a_contract_calls_its_deposit() {
+        let (env, mut token, account, ..) = setup();
+        let holder = WcsprHolder::deploy(&env, NoArgs);
+        token.with_tokens(3_000.into()).deposit();
+
+        token.withdraw_to(&holder.address(), &1_000.into());
+
+        assert_eq!(token.balance_of(&account), 2_000.into());
+        assert_eq!(env.balance_of(&holder), U512::from(1_000));
+        assert!(last_event_is(
+            &env,
+            &holder,
+            OnCsprDeposit {
+                account: token.address(),
+                value: 1_000.into()
+            }
+        ));
+    }
+
+    #[test]
+    fn transfers_and_allowances_go_to_the_token() {
+        let (env, mut token, account_1, _, account_2, _) = setup();
+        let account_3 = env.get_account(2);
+        token.with_tokens(1_000.into()).deposit();
+
+        token.transfer(&account_2, &100.into());
+        token.approve(&account_3, &50.into());
+        assert_eq!(token.allowance(&account_1, &account_3), 50.into());
+        assert_eq!(token.allowance(&account_3, &account_1), U256::zero());
+
+        env.set_caller(account_3);
+        token.transfer_from(&account_1, &account_3, &30.into());
+
+        assert_eq!(token.balance_of(&account_1), 870.into());
+        assert_eq!(token.balance_of(&account_2), 100.into());
+        assert_eq!(token.balance_of(&account_3), 30.into());
+        assert_eq!(token.allowance(&account_1, &account_3), 20.into());
+    }
+
+    #[test]
+    fn cspr_deposit_reports_the_attached_value() {
+        let env = odra_test::env();
+        let deposit = CsprDeposit::deploy(&env, NoArgs);
+
+        deposit.with_tokens(500.into()).deposit();
+
+        assert_eq!(env.balance_of(&deposit), U512::from(500));
+        assert!(last_event_is(
+            &env,
+            &deposit,
+            OnCsprDeposit {
+                account: env.get_account(0),
+                value: 500.into()
+            }
+        ));
     }
 }

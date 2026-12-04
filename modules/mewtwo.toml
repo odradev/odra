@@ -1,0 +1,2853 @@
+[mewtwo]
+build-command = "cargo build -p odra-modules --lib"
+test-all-command = "cargo test -p odra-modules --lib"
+test-one-command = "cargo test -p odra-modules --lib -- --exact TEST_NAME"
+
+[[mutations]]
+name = "own_init_no_event"
+file = "src/access/ownable.rs"
+pattern = """
+        self.owner.set(new_owner);
+
+        self.env().emit_event(OwnershipTransferred {
+            previous_owner,
+            new_owner
+        });
+"""
+change = """
+        self.owner.set(new_owner);
+"""
+
+[[mutations]]
+name = "own_transfer_no_owner_check"
+file = "src/access/ownable.rs"
+pattern = """
+    pub fn transfer_ownership(&mut self, new_owner: &Address) {
+        self.assert_owner(&self.env().caller());
+"""
+change = """
+    pub fn transfer_ownership(&mut self, new_owner: &Address) {
+"""
+
+[[mutations]]
+name = "own_assert_owner_inverted"
+file = "src/access/ownable.rs"
+pattern = "if Some(address) != self.get_optional_owner().as_ref() {"
+change = "if Some(address) == self.get_optional_owner().as_ref() {"
+
+[[mutations]]
+name = "own_event_previous_owner_is_new"
+file = "src/access/ownable.rs"
+pattern = """
+        let previous_owner = self.get_optional_owner();
+        self.owner.set(new_owner);
+"""
+change = """
+        self.owner.set(new_owner);
+        let previous_owner = self.get_optional_owner();
+"""
+
+[[mutations]]
+name = "own2_transfer_no_owner_check"
+file = "src/access/ownable.rs"
+pattern = """
+        self.ownable.assert_owner(&self.env().caller());
+
+        let previous_owner"""
+change = """
+
+        let previous_owner"""
+
+[[mutations]]
+name = "own2_transfer_started_no_event"
+file = "src/access/ownable.rs"
+pattern = """
+        self.env().emit_event(OwnershipTransferStarted {
+            previous_owner,
+            new_owner
+        });
+"""
+change = ""
+
+[[mutations]]
+name = "own2_accept_pending_not_cleared"
+file = "src/access/ownable.rs"
+pattern = """
+        self.pending_owner.set(None);
+        self.ownable.unchecked_transfer_ownership(caller);
+"""
+change = """
+        self.ownable.unchecked_transfer_ownership(caller);
+"""
+
+[[mutations]]
+name = "own2_transfer_sets_owner_directly"
+file = "src/access/ownable.rs"
+pattern = """
+        self.pending_owner.set(new_owner);
+        self.env().emit_event(OwnershipTransferStarted {"""
+change = """
+        self.pending_owner.set(new_owner);
+        self.ownable.unchecked_transfer_ownership(new_owner);
+        self.env().emit_event(OwnershipTransferStarted {"""
+
+[[mutations]]
+name = "ac_role_admin_default_wrong"
+file = "src/access/access_control.rs"
+pattern = """
+        } else {
+            DEFAULT_ADMIN_ROLE
+        }"""
+change = """
+        } else {
+            *role
+        }"""
+
+[[mutations]]
+name = "ac_grant_no_check"
+file = "src/access/access_control.rs"
+pattern = """
+        self.check_role(&self.get_role_admin(role), &self.env().caller());
+        self.unchecked_grant_role(role, address);"""
+change = "        self.unchecked_grant_role(role, address);"
+
+[[mutations]]
+name = "ac_revoke_no_check"
+file = "src/access/access_control.rs"
+pattern = """
+        self.check_role(&self.get_role_admin(role), &self.env().caller());
+        self.unchecked_revoke_role(role, address);"""
+change = "        self.unchecked_revoke_role(role, address);"
+
+[[mutations]]
+name = "ac_grant_checks_role_not_admin"
+file = "src/access/access_control.rs"
+pattern = """
+        self.check_role(&self.get_role_admin(role), &self.env().caller());
+        self.unchecked_grant_role(role, address);"""
+change = """
+        self.check_role(role, &self.env().caller());
+        self.unchecked_grant_role(role, address);"""
+
+[[mutations]]
+name = "ac_renounce_any_address"
+file = "src/access/access_control.rs"
+pattern = """
+        if address != &self.env().caller() {
+            self.env().revert(Error::RoleRenounceForAnotherAddress);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "ac_check_role_inverted"
+file = "src/access/access_control.rs"
+pattern = """
+        if !self.has_role(role, address) {
+            self.env().revert(Error::MissingRole);"""
+change = """
+        if self.has_role(role, address) {
+            self.env().revert(Error::MissingRole);"""
+
+[[mutations]]
+name = "ac_set_admin_no_event"
+file = "src/access/access_control.rs"
+pattern = """
+        self.env().emit_event(RoleAdminChanged {
+            role: *role,
+            previous_admin_role,
+            new_admin_role: *admin_role
+        });"""
+change = ""
+
+[[mutations]]
+name = "ac_set_admin_previous_is_new"
+file = "src/access/access_control.rs"
+pattern = """
+        let previous_admin_role = self.get_role_admin(role);
+        self.role_admin.set(role, *admin_role);"""
+change = """
+        self.role_admin.set(role, *admin_role);
+        let previous_admin_role = self.get_role_admin(role);"""
+
+[[mutations]]
+name = "ac_grant_emits_when_already_granted"
+file = "src/access/access_control.rs"
+pattern = """
+        if !self.has_role(role, address) {
+            self.roles.set(&(*role, *address), true);"""
+change = """
+        if true {
+            self.roles.set(&(*role, *address), true);"""
+
+[[mutations]]
+name = "ac_revoke_emits_when_not_granted"
+file = "src/access/access_control.rs"
+pattern = """
+        if self.has_role(role, address) {
+            self.roles.set(&(*role, *address), false);"""
+change = """
+        if true {
+            self.roles.set(&(*role, *address), false);"""
+
+[[mutations]]
+name = "ac_grant_event_sender_is_address"
+file = "src/access/access_control.rs"
+pattern = """
+            self.env().emit_event(RoleGranted {
+                role: *role,
+                address: *address,
+                sender: self.env().caller()"""
+change = """
+            self.env().emit_event(RoleGranted {
+                role: *role,
+                address: *address,
+                sender: *address"""
+
+[[mutations]]
+name = "ac_revoke_keeps_role"
+file = "src/access/access_control.rs"
+pattern = "self.roles.set(&(*role, *address), false);"
+change = "self.roles.set(&(*role, *address), true);"
+
+[[mutations]]
+name = "pause_require_not_paused_noop"
+file = "src/security/pauseable.rs"
+pattern = """
+        if self.is_paused() {
+            self.env().revert(Error::UnpausedRequired);"""
+change = """
+        if false {
+            self.env().revert(Error::UnpausedRequired);"""
+
+[[mutations]]
+name = "pause_require_paused_noop"
+file = "src/security/pauseable.rs"
+pattern = """
+        if !self.is_paused() {
+            self.env().revert(Error::PausedRequired);"""
+change = """
+        if false {
+            self.env().revert(Error::PausedRequired);"""
+
+[[mutations]]
+name = "pause_no_event"
+file = "src/security/pauseable.rs"
+pattern = """
+        self.env().emit_event(Paused {
+            account: self.env().caller()
+        });"""
+change = ""
+
+[[mutations]]
+name = "pause_unpause_stays_paused"
+file = "src/security/pauseable.rs"
+pattern = "self.is_paused.set(false);"
+change = "self.is_paused.set(true);"
+
+[[mutations]]
+name = "pause_unpause_no_event"
+file = "src/security/pauseable.rs"
+pattern = """
+        self.env().emit_event(Unpaused {
+            account: self.env().caller()
+        });"""
+change = ""
+
+[[mutations]]
+name = "own2_renounce_clears_pending"
+file = "src/access/ownable.rs"
+pattern = """
+        self.ownable.renounce_ownership()
+"""
+change = """
+        self.ownable.renounce_ownership();
+        self.pending_owner.set(None);
+"""
+
+[[mutations]]
+name = "cep18_init_zero_supply_emits_mint"
+file = "src/cep18_token.rs"
+pattern = """
+        if !initial_supply.is_zero() {
+            // If the initial supply is not zero:"""
+change = """
+        if true {
+            // If the initial supply is not zero:"""
+
+[[mutations]]
+name = "cep18_init_no_mint_event"
+file = "src/cep18_token.rs"
+pattern = """
+            self.env().emit_event(Mint {
+                recipient: caller,
+                amount: initial_supply
+            });
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_init_total_supply_not_set"
+file = "src/cep18_token.rs"
+pattern = """
+        self.total_supply.set(initial_supply);
+"""
+change = """
+        self.total_supply.set(U256::zero());
+"""
+
+[[mutations]]
+name = "cep18_approve_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        let owner = self.env().caller();
+        if owner == *spender {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+        self.raw_approve(&owner, spender, amount);"""
+change = """
+        let owner = self.env().caller();
+        self.raw_approve(&owner, spender, amount);"""
+
+[[mutations]]
+name = "cep18_decrease_not_saturating"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_sub(*decr_by)"
+change = "allowance - *decr_by"
+
+[[mutations]]
+name = "cep18_decrease_adds"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_sub(*decr_by)"
+change = "allowance.saturating_add(*decr_by)"
+
+[[mutations]]
+name = "cep18_decrease_event_new_allowance"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(DecreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance,"""
+change = """
+        self.env().emit_event(DecreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance: allowance.saturating_sub(*decr_by),"""
+
+[[mutations]]
+name = "cep18_decrease_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(DecreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance,
+            decr_by: *decr_by
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_increase_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        if owner == *spender {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+        let allowance = self.allowances.get_or_default(&owner, spender);"""
+change = "        let allowance = self.allowances.get_or_default(&owner, spender);"
+
+[[mutations]]
+name = "cep18_increase_not_saturating"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_add(*inc_by)"
+change = "allowance + *inc_by"
+
+[[mutations]]
+name = "cep18_increase_replaces"
+file = "src/cep18_token.rs"
+pattern = "allowance.saturating_add(*inc_by)"
+change = "*inc_by"
+
+[[mutations]]
+name = "cep18_increase_event_new_allowance"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(IncreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance,"""
+change = """
+        self.env().emit_event(IncreaseAllowance {
+            owner,
+            spender: *spender,
+            allowance: allowance.saturating_add(*inc_by),"""
+
+[[mutations]]
+name = "cep18_transfer_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        if caller == *recipient {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            sender: caller,
+            recipient: *recipient,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_from_self_allowed"
+file = "src/cep18_token.rs"
+pattern = """
+        if owner == recipient {
+            self.env().revert(Error::CannotTargetSelfUser);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_from_zero_not_early"
+file = "src/cep18_token.rs"
+pattern = """
+        if amount.is_zero() {
+            return;
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep18_transfer_from_allowance_not_spent"
+file = "src/cep18_token.rs"
+pattern = """
+            allowance
+                .checked_sub(*amount)
+                .unwrap_or_revert_with(self, Error::InsufficientAllowance)
+        );"""
+change = """
+            allowance
+                .checked_sub(*amount)
+                .map(|_| allowance)
+                .unwrap_or_revert_with(self, Error::InsufficientAllowance)
+        );"""
+
+[[mutations]]
+name = "cep18_transfer_from_allowance_of_owner_owner"
+file = "src/cep18_token.rs"
+pattern = """
+        let allowance = self.allowance(owner, &spender);
+"""
+change = """
+        let allowance = self.allowance(owner, recipient);
+"""
+
+[[mutations]]
+name = "cep18_transfer_from_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(TransferFrom {
+            spender,
+            owner: *owner,
+            recipient: *recipient,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_raw_transfer_balance_check_off_by_one"
+file = "src/cep18_token.rs"
+pattern = "        if amount > &self.balance_of(sender) {"
+change = "        if amount >= &self.balance_of(sender) {"
+
+[[mutations]]
+name = "cep18_raw_mint_no_supply"
+file = "src/cep18_token.rs"
+pattern = """
+        self.total_supply.add(*amount);
+        self.balances.add(owner, *amount);
+"""
+change = """
+        self.balances.add(owner, *amount);
+"""
+
+[[mutations]]
+name = "cep18_raw_burn_no_supply"
+file = "src/cep18_token.rs"
+pattern = """
+        self.total_supply.subtract(*amount);
+        self.balances.subtract(owner, *amount);
+"""
+change = """
+        self.balances.subtract(owner, *amount);
+"""
+
+[[mutations]]
+name = "cep18_raw_burn_no_event"
+file = "src/cep18_token.rs"
+pattern = """
+        self.env().emit_event(Burn {
+            owner: *owner,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep18_raw_burn_check_off_by_one"
+file = "src/cep18_token.rs"
+pattern = "        if &self.balance_of(owner) < amount {"
+change = "        if &self.balance_of(owner) <= amount {"
+
+[[mutations]]
+name = "cep18_set_name_noop"
+file = "src/cep18_token.rs"
+pattern = """
+    pub fn set_name(&mut self, name: String) {
+        self.name.set(name);"""
+change = """
+    pub fn set_name(&mut self, name: String) {
+        let _ = name;"""
+
+[[mutations]]
+name = "cep18_set_symbol_noop"
+file = "src/cep18_token.rs"
+pattern = """
+    pub fn set_symbol(&mut self, symbol: String) {
+        self.symbol.set(symbol);"""
+change = """
+    pub fn set_symbol(&mut self, symbol: String) {
+        let _ = symbol;"""
+
+[[mutations]]
+name = "cep18_set_decimals_noop"
+file = "src/cep18_token.rs"
+pattern = """
+    pub fn set_decimals(&mut self, decimals: u8) {
+        self.decimals.set(decimals);"""
+change = """
+    pub fn set_decimals(&mut self, decimals: u8) {
+        let _ = decimals;"""
+
+[[mutations]]
+name = "cep18_storage_balance_sub_wrong_error"
+file = "src/cep18/storage.rs"
+pattern = """
+        let new_balance = balance
+            .checked_sub(amount)
+            .unwrap_or_revert_with(self, ExecutionError::SubtractionOverflow);"""
+change = """
+        let new_balance = balance
+            .checked_sub(amount)
+            .unwrap_or_revert_with(self, ExecutionError::AdditionOverflow);"""
+
+[[mutations]]
+name = "cep18_storage_supply_sub_wrong_error"
+file = "src/cep18/storage.rs"
+pattern = """
+            .checked_sub(amount)
+            .unwrap_or_revert_with(&self.env(), ExecutionError::SubtractionOverflow);
+        self.set(new_total_supply);"""
+change = """
+            .checked_sub(amount)
+            .unwrap_or_revert_with(&self.env(), ExecutionError::AdditionOverflow);
+        self.set(new_total_supply);"""
+
+[[mutations]]
+name = "erc20_init_zero_supply_emits"
+file = "src/erc20.rs"
+pattern = "            if !initial_supply.is_zero() {"
+change = "            if true {"
+
+[[mutations]]
+name = "erc20_init_balance_not_set"
+file = "src/erc20.rs"
+pattern = """
+            self.balances.set(&caller, initial_supply);
+"""
+change = ""
+
+[[mutations]]
+name = "erc20_mint_no_event"
+file = "src/erc20.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: None,
+            to: Some(*address),
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc20_mint_no_supply"
+file = "src/erc20.rs"
+pattern = """
+        self.total_supply.add(*amount);
+        self.balances.add(address, *amount);"""
+change = "        self.balances.add(address, *amount);"
+
+[[mutations]]
+name = "erc20_burn_check_removed"
+file = "src/erc20.rs"
+pattern = """
+        if self.balance_of(address) < *amount {
+            self.env().revert(Error::InsufficientBalance);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc20_burn_no_supply"
+file = "src/erc20.rs"
+pattern = """
+        self.total_supply.subtract(*amount);
+        self.balances.subtract(address, *amount);"""
+change = "        self.balances.subtract(address, *amount);"
+
+[[mutations]]
+name = "erc20_burn_no_event"
+file = "src/erc20.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: Some(*address),
+            to: None,
+            amount: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc20_transfer_check_off_by_one"
+file = "src/erc20.rs"
+pattern = "        if *amount > self.balances.get_or_default(owner) {"
+change = "        if *amount >= self.balances.get_or_default(owner) {"
+
+[[mutations]]
+name = "erc20_transfer_error_variant"
+file = "src/erc20.rs"
+pattern = """
+        if *amount > self.balances.get_or_default(owner) {
+            self.env().revert(Error::InsufficientBalance)"""
+change = """
+        if *amount > self.balances.get_or_default(owner) {
+            self.env().revert(Error::InsufficientAllowance)"""
+
+[[mutations]]
+name = "erc20_allowance_check_off_by_one"
+file = "src/erc20.rs"
+pattern = "        if allowance < *amount {"
+change = "        if allowance <= *amount {"
+
+[[mutations]]
+name = "erc20_allowance_not_spent"
+file = "src/erc20.rs"
+pattern = """
+        self.allowances.subtract(&(*owner, *spender), *amount);
+"""
+change = ""
+
+[[mutations]]
+name = "erc20_transfer_from_spender_is_owner"
+file = "src/erc20.rs"
+pattern = "        self.spend_allowance(owner, &spender, amount);"
+change = "        self.spend_allowance(&spender, owner, amount);"
+
+[[mutations]]
+name = "erc20_name_error_variant"
+file = "src/erc20.rs"
+pattern = "self.name.get_or_revert_with(Error::NameNotSet)"
+change = "self.name.get_or_revert_with(Error::SymbolNotSet)"
+
+[[mutations]]
+name = "erc20_no_initial_supply_sets_zero_balance_event"
+file = "src/erc20.rs"
+pattern = "        if let Some(initial_supply) = initial_supply {"
+change = "        if let Some(initial_supply) = initial_supply.or(Some(U256::zero())) {"
+skip = "equivalent: None and Some(0) both leave the total supply and the caller balance reading 0 through get_or_default, and a zero supply emits no event"
+
+[[mutations]]
+name = "erc721_safe_transfer_no_auth"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.is_approved_or_owner(&self.env().caller(), token_id) {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.safe_transfer(from, to, token_id, &None);"""
+change = "        self.safe_transfer(from, to, token_id, &None);"
+
+[[mutations]]
+name = "erc721_safe_transfer_data_no_auth"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.is_approved_or_owner(&self.env().caller(), token_id) {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.safe_transfer(from, to, token_id, &Some(data.clone()));"""
+change = "        self.safe_transfer(from, to, token_id, &Some(data.clone()));"
+
+[[mutations]]
+name = "erc721_safe_transfer_data_dropped"
+file = "src/erc721/erc721_base.rs"
+pattern = "self.safe_transfer(from, to, token_id, &Some(data.clone()));"
+change = "self.safe_transfer(from, to, token_id, &None);"
+
+[[mutations]]
+name = "erc721_transfer_from_no_auth"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.is_approved_or_owner(&self.env().caller(), token_id) {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+        self.transfer(from, to, token_id);"""
+change = "        self.transfer(from, to, token_id);"
+
+[[mutations]]
+name = "erc721_approve_to_owner_allowed"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if &Some(owner) == approved {
+            self.env().revert(Error::ApprovalToCurrentOwner);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_approve_operator_cannot"
+file = "src/erc721/erc721_base.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(&owner, &caller) {"
+change = "        if caller != owner {"
+
+[[mutations]]
+name = "erc721_approve_anyone"
+file = "src/erc721/erc721_base.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(&owner, &caller) {"
+change = "        if caller != owner && false {"
+
+[[mutations]]
+name = "erc721_approve_no_event"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(Approval {
+            owner,
+            approved: *approved,
+            token_id: *token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_approve_event_owner_is_caller"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(Approval {
+            owner,"""
+change = """
+        self.env().emit_event(Approval {
+            owner: caller,"""
+
+[[mutations]]
+name = "erc721_approval_for_all_self_allowed"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if &caller == operator {
+            self.env().revert(Error::ApproveToCaller)
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_approval_for_all_always_true"
+file = "src/erc721/erc721_base.rs"
+pattern = "self.operator_approvals.set(&(caller, *operator), approved);"
+change = "self.operator_approvals.set(&(caller, *operator), true);"
+
+[[mutations]]
+name = "erc721_approval_for_all_no_event"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(ApprovalForAll {
+            owner: caller,
+            operator: *operator,
+            approved
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_get_approved_no_exists_check"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.assert_exists(token_id);
+        self.token_approvals.get(token_id).unwrap_or_default()"""
+change = "        self.token_approvals.get(token_id).unwrap_or_default()"
+
+[[mutations]]
+name = "erc721_is_approved_or_owner_no_token_approval"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            || self.get_approved(token_id) == Some(*spender)
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_is_approved_or_owner_no_operator"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            || self.is_approved_for_all(owner, spender)
+"""
+change = """
+
+"""
+
+[[mutations]]
+name = "erc721_safe_transfer_no_receiver_call"
+file = "src/erc721/erc721_base.rs"
+pattern = "        if to.is_contract() {"
+change = "        if false {"
+
+[[mutations]]
+name = "erc721_safe_transfer_ignores_response"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            if !response {
+                self.env().revert(Error::TransferFailed)
+            }"""
+change = "            let _ = response;"
+
+[[mutations]]
+name = "erc721_safe_transfer_operator_is_from"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            let response = Erc721ReceiverContractRef::new(self.env(), *to).on_erc721_received(
+                &self.env().caller(),
+                from,"""
+change = """
+            let response = Erc721ReceiverContractRef::new(self.env(), *to).on_erc721_received(
+                from,
+                from,"""
+
+[[mutations]]
+name = "erc721_transfer_no_clear_approval"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.clear_approval(token_id);
+        self.balances.set(from, self.balance_of(from) - 1);"""
+change = "        self.balances.set(from, self.balance_of(from) - 1);"
+
+[[mutations]]
+name = "erc721_transfer_from_balance_kept"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.balances.set(from, self.balance_of(from) - 1);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_transfer_to_balance_kept"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.balances.set(to, self.balance_of(to) + 1);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721_transfer_no_event"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: Some(*from),
+            to: Some(*to),
+            token_id: *token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_clear_approval_noop"
+file = "src/erc721/erc721_base.rs"
+pattern = "            self.token_approvals.set(token_id, None);"
+change = "            let _ = token_id;"
+
+[[mutations]]
+name = "erc721_assert_exists_noop"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+        if !self.exists(token_id) {
+            self.env().revert(Error::InvalidTokenId);"""
+change = """
+        if false {
+            self.env().revert(Error::InvalidTokenId);"""
+
+[[mutations]]
+name = "erc721t_mint_no_owner_check"
+file = "src/erc721_token.rs"
+pattern = """
+        self.ownable.assert_owner(&self.env().caller());
+
+        if self.core.exists(token_id) {"""
+change = """
+
+        if self.core.exists(token_id) {"""
+
+[[mutations]]
+name = "erc721t_burn_no_owner_check"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.assert_exists(token_id);
+        self.ownable.assert_owner(&self.env().caller());
+"""
+change = """
+        self.core.assert_exists(token_id);
+"""
+
+[[mutations]]
+name = "erc721t_burn_balance_kept"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.balances.set(&owner, balance - U256::from(1));
+"""
+change = ""
+
+[[mutations]]
+name = "erc721t_burn_owner_kept"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.owners.set(token_id, None);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721t_burn_approval_kept"
+file = "src/erc721_token.rs"
+pattern = """
+        self.core.clear_approval(token_id);
+"""
+change = ""
+
+[[mutations]]
+name = "erc721t_burn_no_event"
+file = "src/erc721_token.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            from: Some(owner),
+            to: None,
+            token_id: *token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721t_transfer_ownership_noop"
+file = "src/erc721_token.rs"
+pattern = "        self.ownable.transfer_ownership(new_owner);"
+change = "        let _ = new_owner;"
+
+[[mutations]]
+name = "erc721t_renounce_noop"
+file = "src/erc721_token.rs"
+pattern = "        self.ownable.renounce_ownership();"
+change = ""
+
+[[mutations]]
+name = "erc721t_symbol_is_name"
+file = "src/erc721_token.rs"
+pattern = """
+    fn symbol(&self) -> String {
+        self.metadata.symbol()"""
+change = """
+    fn symbol(&self) -> String {
+        self.metadata.name()"""
+
+[[mutations]]
+name = "erc721_meta_base_uri_error"
+file = "src/erc721/extensions/erc721_metadata.rs"
+pattern = ".unwrap_or_revert_with(&self.env(), Error::BaseUriNotSet)"
+change = ".unwrap_or_revert_with(&self.env(), Error::NameNotSet)"
+
+[[mutations]]
+name = "erc721_receiver_no_event"
+file = "src/erc721_receiver.rs"
+pattern = """
+        self.env().emit_event(Received {
+            operator: Some(*operator),
+            from: Some(*from),
+            token_id: *token_id,
+            data: data.clone()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc721_receiver_always_true"
+file = "src/erc721_receiver.rs"
+pattern = """
+        Erc721TokenContractRef::new(self.env(), self.env().caller()).owner_of(token_id)
+            == self.env().self_address()"""
+change = "        true"
+
+[[mutations]]
+name = "erc721_receiver_operator_from_swapped"
+file = "src/erc721_receiver.rs"
+pattern = """
+            operator: Some(*operator),
+            from: Some(*from),"""
+change = """
+            operator: Some(*from),
+            from: Some(*operator),"""
+
+[[mutations]]
+name = "erc1155_balance_of_batch_no_len_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        if owners.len() != ids.len() {
+            self.env().revert(Error::AccountsAndIdsLengthMismatch);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_balance_of_batch_first_owner"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "            let balance = self.balance_of(&owners[i], &ids[i]);"
+change = "            let balance = self.balance_of(&owners[0], &ids[i]);"
+
+[[mutations]]
+name = "erc1155_approval_self_allowed"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        if owner == *operator {
+            self.env().revert(Error::ApprovalForSelf);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_approval_always_true"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "        self.approvals.set(&(owner, *operator), approved);"
+change = "        self.approvals.set(&(owner, *operator), true);"
+
+[[mutations]]
+name = "erc1155_approval_no_event"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(ApprovalForAll {
+            owner,
+            operator: *operator,
+            approved
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155_transfer_no_auth"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        let caller = self.env().caller();
+        self.assert_approved_or_owner(&caller, from);
+
+        let from_balance = self.balance_of(from, id);"""
+change = """
+        let caller = self.env().caller();
+
+        let from_balance = self.balance_of(from, id);"""
+
+[[mutations]]
+name = "erc1155_transfer_balance_check_off_by_one"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        let from_balance = self.balance_of(from, id);
+        if from_balance < *amount {"""
+change = """
+        let from_balance = self.balance_of(from, id);
+        if from_balance <= *amount {"""
+
+[[mutations]]
+name = "erc1155_transfer_from_not_debited"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.balances.set(&(*from, *id), from_balance - *amount);
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_transfer_to_replaced"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.balances
+            .set(&(*to, *id), self.balance_of(to, id) + *amount);"""
+change = "        self.balances.set(&(*to, *id), *amount);"
+
+[[mutations]]
+name = "erc1155_transfer_no_event"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: Some(*from),
+            to: Some(*to),
+            id: *id,
+            value: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155_transfer_event_operator_is_from"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: Some(*from),"""
+change = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(*from),
+            from: Some(*from),"""
+
+[[mutations]]
+name = "erc1155_transfer_no_acceptance_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.safe_transfer_acceptance_check(&caller, from, to, id, amount, data);
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_batch_no_auth"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.assert_approved_or_owner(&caller, from);
+
+        if ids.len() != amounts.len() {"""
+change = """
+
+        if ids.len() != amounts.len() {"""
+
+[[mutations]]
+name = "erc1155_batch_no_len_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.assert_approved_or_owner(&caller, from);
+
+        if ids.len() != amounts.len() {
+            self.env().revert(Error::IdsAndAmountsLengthMismatch);
+        }
+"""
+change = """
+        self.assert_approved_or_owner(&caller, from);
+"""
+
+[[mutations]]
+name = "erc1155_batch_balance_check_removed"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+            if from_balance < amount {
+                self.env().revert(Error::InsufficientBalance);
+            }
+"""
+change = """
+            if from_balance < amount {
+                break;
+            }
+"""
+
+[[mutations]]
+name = "erc1155_batch_only_first"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "        for i in 0..ids.len() {"
+change = "        for i in 0..ids.len().min(1) {"
+
+[[mutations]]
+name = "erc1155_batch_to_replaced"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+            self.balances
+                .set(&(*to, id), self.balance_of(to, &id) + amount);"""
+change = "            self.balances.set(&(*to, id), amount);"
+
+[[mutations]]
+name = "erc1155_batch_no_event"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.env().emit_event(TransferBatch {
+            operator: Some(caller),
+            from: Some(*from),
+            to: Some(*to),
+            ids: ids.to_vec(),
+            values: amounts.to_vec()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155_batch_no_acceptance_check"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+        self.safe_batch_transfer_acceptance_check(&caller, from, to, ids, amounts, data);
+"""
+change = ""
+
+[[mutations]]
+name = "erc1155_operator_ignored"
+file = "src/erc1155/erc1155_base.rs"
+pattern = "        spender_is_owner || spender_is_approved"
+change = "        spender_is_owner"
+
+[[mutations]]
+name = "erc1155_acceptance_ignores_response"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+                .on_erc1155_received(operator, from, id, amount, data);
+            if !response {"""
+change = """
+                .on_erc1155_received(operator, from, id, amount, data);
+            if !response && false {"""
+
+[[mutations]]
+name = "erc1155_batch_acceptance_ignores_response"
+file = "src/erc1155/erc1155_base.rs"
+pattern = """
+                .on_erc1155_batch_received(operator, from, ids.to_vec(), amounts.to_vec(), data);
+            if !response {"""
+change = """
+                .on_erc1155_batch_received(operator, from, ids.to_vec(), amounts.to_vec(), data);
+            if !response && false {"""
+
+[[mutations]]
+name = "erc1155_acceptance_operator_from_swapped"
+file = "src/erc1155/erc1155_base.rs"
+pattern = ".on_erc1155_received(operator, from, id, amount, data);"
+change = ".on_erc1155_received(from, operator, id, amount, data);"
+
+[[mutations]]
+name = "erc1155t_mint_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+change = """
+        let caller = self.env().caller();
+
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+
+[[mutations]]
+name = "erc1155t_mint_replaces_balance"
+file = "src/erc1155_token.rs"
+pattern = """
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));
+        self.core
+            .balances
+            .set(&(*to, *id), *amount + current_balance);
+
+        self.env().emit_event(TransferSingle {"""
+change = """
+        let current_balance = self.core.balances.get_or_default(&(*to, *id));
+        self.core.balances.set(&(*to, *id), *amount);
+        let _ = current_balance;
+
+        self.env().emit_event(TransferSingle {"""
+
+[[mutations]]
+name = "erc1155t_mint_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: None,
+            to: Some(*to),
+            id: *id,
+            value: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_mint_no_acceptance_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.core
+            .safe_transfer_acceptance_check(&caller, &caller, to, id, amount, data);"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_len_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        if ids.len() != amounts.len() {
+            self.env().revert(Error::IdsAndAmountsLengthMismatch)
+        }
+
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+change = """
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        let caller = self.env().caller();
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+change = """
+        let caller = self.env().caller();
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));"""
+
+[[mutations]]
+name = "erc1155t_mint_batch_replaces_balance"
+file = "src/erc1155_token.rs"
+pattern = """
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));
+            self.core
+                .balances
+                .set(&(*to, *id), *amount + current_balance);
+        }"""
+change = """
+            let current_balance = self.core.balances.get_or_default(&(*to, *id));
+            self.core.balances.set(&(*to, *id), *amount);
+            let _ = current_balance;
+        }"""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferBatch {
+            operator: Some(caller),
+            from: None,
+            to: Some(*to),
+            ids: ids.to_vec(),
+            values: amounts.to_vec()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_mint_batch_no_acceptance_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.core
+            .safe_batch_transfer_acceptance_check(&caller, &caller, to, ids, amounts, data);"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_burn_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.ownable.assert_owner(&caller);
+
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+change = """
+
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+
+[[mutations]]
+name = "erc1155t_burn_check_off_by_one"
+file = "src/erc1155_token.rs"
+pattern = """
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));
+
+        if current_balance < *amount {"""
+change = """
+        let current_balance = self.core.balances.get_or_default(&(*from, *id));
+
+        if current_balance <= *amount {"""
+
+[[mutations]]
+name = "erc1155t_burn_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferSingle {
+            operator: Some(caller),
+            from: Some(*from),
+            to: None,
+            id: *id,
+            value: *amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_burn_batch_no_owner_check"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.ownable.assert_owner(&caller);
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+change = """
+
+        for (id, amount) in ids.iter().zip(amounts.iter()) {
+            let current_balance = self.core.balances.get_or_default(&(*from, *id));"""
+
+[[mutations]]
+name = "erc1155t_burn_batch_check_removed"
+file = "src/erc1155_token.rs"
+pattern = """
+            if current_balance < *amount {
+                self.env().revert(Error::InsufficientBalance)
+            }
+            self.core"""
+change = """
+            if current_balance < *amount {
+                continue;
+            }
+            self.core"""
+
+[[mutations]]
+name = "erc1155t_burn_batch_no_event"
+file = "src/erc1155_token.rs"
+pattern = """
+        self.env().emit_event(TransferBatch {
+            operator: Some(caller),
+            from: Some(*from),
+            to: None,
+            ids: ids.to_vec(),
+            values: amounts.to_vec()
+        });"""
+change = ""
+
+[[mutations]]
+name = "erc1155t_transfer_ownership_noop"
+file = "src/erc1155_token.rs"
+pattern = "        self.ownable.transfer_ownership(new_owner);"
+change = "        let _ = new_owner;"
+
+[[mutations]]
+name = "erc1155t_renounce_noop"
+file = "src/erc1155_token.rs"
+pattern = "        self.ownable.renounce_ownership();"
+change = ""
+
+[[mutations]]
+name = "erc1155_receiver_single_no_event"
+file = "src/erc1155_receiver.rs"
+pattern = """
+        self.env().emit_event(SingleReceived {
+            operator: Some(*operator),
+            from: Some(*from),
+            token_id: *token_id,
+            amount: *amount,
+            data: data.clone()
+        });"""
+change = "        let _ = (operator, from, token_id, amount, data);"
+
+[[mutations]]
+name = "erc1155_receiver_batch_from_is_operator"
+file = "src/erc1155_receiver.rs"
+pattern = """
+        self.env().emit_event(BatchReceived {
+            operator: Some(*operator),
+            from: Some(*from),"""
+change = """
+        self.env().emit_event(BatchReceived {
+            operator: Some(*operator),
+            from: Some(*operator),"""
+
+[[mutations]]
+name = "cep95_safe_transfer_no_receiver_call"
+file = "src/cep95.rs"
+pattern = """
+        self.transfer_from(from, to, token_id);
+        if to.is_contract() {"""
+change = """
+        self.transfer_from(from, to, token_id);
+        if false {"""
+
+[[mutations]]
+name = "cep95_safe_transfer_ignores_result"
+file = "src/cep95.rs"
+pattern = """
+            if !result {
+                self.env().revert(Error::TransferFailed);
+            }"""
+change = "            let _ = result;"
+
+[[mutations]]
+name = "cep95_safe_transfer_operator_is_from"
+file = "src/cep95.rs"
+pattern = "receiver.on_cep95_received(&caller, &from, &token_id, &data);"
+change = "receiver.on_cep95_received(&from, &from, &token_id, &data);"
+
+[[mutations]]
+name = "cep95_safe_transfer_data_dropped"
+file = "src/cep95.rs"
+pattern = "receiver.on_cep95_received(&caller, &from, &token_id, &data);"
+change = "receiver.on_cep95_received(&caller, &from, &token_id, &None);"
+
+[[mutations]]
+name = "cep95_transfer_from_not_owner_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if owner != from {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_transfer_no_operator"
+file = "src/cep95.rs"
+pattern = """
+            || self.is_approved_for_all(from, caller)
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_transfer_no_spender"
+file = "src/cep95.rs"
+pattern = "            || self.is_spender(token_id, caller);"
+change = ";"
+
+[[mutations]]
+name = "cep95_transfer_anyone"
+file = "src/cep95.rs"
+pattern = """
+        if !is_authorized {
+            self.env().revert(Error::NotAnOwnerOrApproved);
+        }"""
+change = "        let _ = is_authorized;"
+
+[[mutations]]
+name = "cep95_approve_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(Approval {
+            owner,
+            spender,
+            token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_revoke_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(RevokeApproval {
+            owner,
+            spender,
+            token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_revoke_keeps_approval"
+file = "src/cep95.rs"
+pattern = "        self.set_approve(token_id, owner, None);"
+change = "        self.set_approve(token_id, owner, Some(spender));"
+
+[[mutations]]
+name = "cep95_approved_for_no_exists_check"
+file = "src/cep95.rs"
+pattern = """
+        self.assert_exists(&token_id);
+        self.approvals.get(&token_id).flatten()"""
+change = "        self.approvals.get(&token_id).flatten()"
+
+[[mutations]]
+name = "cep95_approve_for_all_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(ApprovalForAll {
+            owner: caller,
+            operator
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_revoke_for_all_keeps"
+file = "src/cep95.rs"
+pattern = "        self.set_approval_for_all(caller, operator, false);"
+change = "        self.set_approval_for_all(caller, operator, true);"
+
+[[mutations]]
+name = "cep95_revoke_for_all_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(RevokeApprovalForAll {
+            owner: caller,
+            operator
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_token_metadata_no_exists_check"
+file = "src/cep95.rs"
+pattern = """
+        self.assert_exists(&token_id);
+        self.metadata
+            .get(&token_id)"""
+change = """
+        self.metadata
+            .get(&token_id)"""
+
+[[mutations]]
+name = "cep95_init_symbol_is_name"
+file = "src/cep95.rs"
+pattern = """
+        self.name.set(name);
+        self.symbol.set(symbol);"""
+change = """
+        self.name.set(symbol);
+        self.symbol.set(name);"""
+
+[[mutations]]
+name = "cep95_exists_ignores_none"
+file = "src/cep95.rs"
+pattern = "        self.owners.get(token_id).flatten().is_some()"
+change = "        self.owners.get(token_id).is_some()"
+
+[[mutations]]
+name = "cep95_mint_existing_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if self.exists(&token_id) {
+            self.env().revert(Error::TokenAlreadyExists);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_mint_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&to, self.balance_of(to) + 1);
+        self.owners.set(&token_id, Some(to));
+        self.metadata"""
+change = """
+        self.owners.set(&token_id, Some(to));
+        self.metadata"""
+
+[[mutations]]
+name = "cep95_mint_no_metadata"
+file = "src/cep95.rs"
+pattern = "        self.metadata.set(&token_id, BTreeMap::from_iter(metadata));"
+change = """
+        self.metadata.set(&token_id, BTreeMap::new());
+        let _ = metadata;"""
+
+[[mutations]]
+name = "cep95_mint_no_event"
+file = "src/cep95.rs"
+pattern = "        self.env().emit_event(Mint { to, token_id });"
+change = ""
+
+[[mutations]]
+name = "cep95_burn_approval_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.clear_approval(&token_id);
+        self.balances.set(&owner, self.balance_of(owner) - 1);"""
+change = "        self.balances.set(&owner, self.balance_of(owner) - 1);"
+
+[[mutations]]
+name = "cep95_burn_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&owner, self.balance_of(owner) - 1);
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_burn_metadata_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.metadata.set(&token_id, Default::default());
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_burn_no_event"
+file = "src/cep95.rs"
+pattern = """
+        self.env().emit_event(Burn {
+            from: owner,
+            token_id
+        });"""
+change = ""
+
+[[mutations]]
+name = "cep95_set_metadata_merges"
+file = "src/cep95.rs"
+pattern = "        self.raw_update_metadata(token_id, metadata, BTreeMap::new());"
+change = """
+        let current_metadata = self.metadata.get(&token_id).unwrap_or_default();
+        self.raw_update_metadata(token_id, metadata, current_metadata);"""
+
+[[mutations]]
+name = "cep95_update_metadata_replaces"
+file = "src/cep95.rs"
+pattern = """
+        let current_metadata = self.metadata.get(&token_id).unwrap_or_default();
+        self.raw_update_metadata(token_id, metadata, current_metadata);"""
+change = "        self.raw_update_metadata(token_id, metadata, BTreeMap::new());"
+
+[[mutations]]
+name = "cep95_transfer_approval_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.clear_approval(&token_id);
+        let from = self"""
+change = "        let from = self"
+
+[[mutations]]
+name = "cep95_transfer_from_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&from, self.balance_of(from) - 1);
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_transfer_to_balance_kept"
+file = "src/cep95.rs"
+pattern = """
+        self.balances.set(&to, self.balance_of(to) + 1);
+        self.owners.set(&token_id, Some(to));
+
+"""
+change = """
+        self.owners.set(&token_id, Some(to));
+
+"""
+
+[[mutations]]
+name = "cep95_transfer_no_event"
+file = "src/cep95.rs"
+pattern = "        self.env().emit_event(Transfer { from, to, token_id });"
+change = ""
+
+[[mutations]]
+name = "cep95_update_metadata_no_exists_check"
+file = "src/cep95.rs"
+pattern = """
+        self.assert_exists(&token_id);
+        for (k, v) in new_metadata {"""
+change = "        for (k, v) in new_metadata {"
+
+[[mutations]]
+name = "cep95_update_metadata_no_event"
+file = "src/cep95.rs"
+pattern = "        self.env().emit_event(MetadataUpdate { token_id });"
+change = ""
+
+[[mutations]]
+name = "cep95_approve_to_owner_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if Some(owner) == spender {
+            self.env().revert(Error::ApprovalToCurrentOwner);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep95_approve_operator_cannot"
+file = "src/cep95.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(owner, caller) {"
+change = "        if caller != owner {"
+
+[[mutations]]
+name = "cep95_approve_anyone"
+file = "src/cep95.rs"
+pattern = "        if caller != owner && !self.is_approved_for_all(owner, caller) {"
+change = "        if false {"
+
+[[mutations]]
+name = "cep95_approve_for_all_self_allowed"
+file = "src/cep95.rs"
+pattern = """
+        if caller == operator {
+            self.env().revert(Error::ApproveToCaller)
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "cep96_init_name_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(name) = name {
+            self.contract_name.set(name);
+        }"""
+change = "        let _ = name;"
+
+[[mutations]]
+name = "cep96_init_description_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(description) = description {
+            self.contract_description.set(description);
+        }"""
+change = "        let _ = description;"
+
+[[mutations]]
+name = "cep96_init_icon_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(icon_uri) = icon_uri {
+            self.contract_icon_uri.set(icon_uri);
+        }"""
+change = "        let _ = icon_uri;"
+
+[[mutations]]
+name = "cep96_init_project_skipped"
+file = "src/cep96.rs"
+pattern = """
+        if let Some(project_uri) = project_uri {
+            self.contract_project_uri.set(project_uri);
+        }"""
+change = "        let _ = project_uri;"
+
+[[mutations]]
+name = "cep96_name_overwritable"
+file = "src/cep96/storage.rs"
+pattern = """
+        if self.get().is_none() {
+            self.env().set_named_value(KEY_CONTRACT_NAME, value);
+        }"""
+change = "        self.env().set_named_value(KEY_CONTRACT_NAME, value);"
+
+[[mutations]]
+name = "cep96_description_key_wrong"
+file = "src/cep96/storage.rs"
+pattern = 'const KEY_CONTRACT_DESCRIPTION: &str = "contract_description";'
+change = 'const KEY_CONTRACT_DESCRIPTION: &str = "description";'
+
+[[mutations]]
+name = "cep96_icon_overwritable"
+file = "src/cep96/storage.rs"
+pattern = """
+        if self.get().is_none() {
+            self.env().set_named_value(KEY_CONTRACT_ICON_URI, value);
+        }"""
+change = "        self.env().set_named_value(KEY_CONTRACT_ICON_URI, value);"
+
+[[mutations]]
+name = "cep96_project_reads_icon"
+file = "src/cep96/storage.rs"
+pattern = "        self.env().get_named_value(KEY_CONTRACT_PROJECT_URI)"
+change = "        self.env().get_named_value(KEY_CONTRACT_ICON_URI)"
+
+[[mutations]]
+name = "wcspr_deposit_no_mint"
+file = "src/wrapped_native.rs"
+pattern = """
+        self.token.raw_mint(&caller, &amount);
+"""
+change = ""
+
+[[mutations]]
+name = "wcspr_deposit_no_event"
+file = "src/wrapped_native.rs"
+pattern = """
+        self.env().emit_event(Deposit {
+            account: caller,
+            value: amount
+        });"""
+change = ""
+
+[[mutations]]
+name = "wcspr_withdraw_no_burn"
+file = "src/wrapped_native.rs"
+pattern = """
+        let caller = self.env().caller();
+
+        self.token.raw_burn(&caller, amount);
+        if caller.is_contract() {"""
+change = """
+        let caller = self.env().caller();
+
+        if caller.is_contract() {"""
+
+[[mutations]]
+name = "wcspr_withdraw_contract_as_account"
+file = "src/wrapped_native.rs"
+pattern = "        if caller.is_contract() {"
+change = "        if false {"
+
+[[mutations]]
+name = "wcspr_withdraw_account_as_contract"
+file = "src/wrapped_native.rs"
+pattern = "        if caller.is_contract() {"
+change = "        if true {"
+
+[[mutations]]
+name = "wcspr_withdraw_no_event"
+file = "src/wrapped_native.rs"
+pattern = """
+        } else {
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: caller,
+            value: *amount
+        });"""
+change = """
+        } else {
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }"""
+
+[[mutations]]
+name = "wcspr_withdraw_to_no_burn"
+file = "src/wrapped_native.rs"
+pattern = """
+        // Burn tokens from caller
+        self.token.raw_burn(&caller, amount);
+"""
+change = ""
+
+[[mutations]]
+name = "wcspr_withdraw_to_burns_recipient"
+file = "src/wrapped_native.rs"
+pattern = """
+        // Burn tokens from caller
+        self.token.raw_burn(&caller, amount);
+"""
+change = """
+        // Burn tokens from caller
+        self.token.raw_burn(recipient, amount);
+"""
+
+[[mutations]]
+name = "wcspr_withdraw_to_sends_to_caller"
+file = "src/wrapped_native.rs"
+pattern = "            self.env().transfer_tokens(recipient, &amount.to_u512());"
+change = "            self.env().transfer_tokens(&caller, &amount.to_u512());"
+
+[[mutations]]
+name = "wcspr_withdraw_to_contract_as_account"
+file = "src/wrapped_native.rs"
+pattern = "        if recipient.is_contract() {"
+change = "        if false {"
+
+[[mutations]]
+name = "wcspr_withdraw_to_contract_gets_caller"
+file = "src/wrapped_native.rs"
+pattern = "            CsprDepositContractRef::new(self.env(), *recipient)"
+change = "            CsprDepositContractRef::new(self.env(), caller)"
+
+[[mutations]]
+name = "wcspr_withdraw_to_no_event"
+file = "src/wrapped_native.rs"
+pattern = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: caller,
+            value: *amount
+        });"""
+change = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }"""
+
+[[mutations]]
+name = "wcspr_withdraw_to_event_account_recipient"
+file = "src/wrapped_native.rs"
+pattern = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: caller,"""
+change = """
+            self.env().transfer_tokens(recipient, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {
+            account: *recipient,"""
+
+[[mutations]]
+name = "wcspr_approve_noop"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.approve(spender, amount)"
+change = "        let _ = (spender, amount);"
+
+[[mutations]]
+name = "wcspr_transfer_from_noop"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.transfer_from(owner, recipient, amount)"
+change = "        let _ = (owner, recipient, amount);"
+
+[[mutations]]
+name = "wcspr_transfer_noop"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.transfer(recipient, amount)"
+change = "        let _ = (recipient, amount);"
+
+[[mutations]]
+name = "wcspr_allowance_swapped"
+file = "src/wrapped_native.rs"
+pattern = "        self.token.allowance(owner, spender)"
+change = "        self.token.allowance(spender, owner)"
+
+[[mutations]]
+name = "wcspr_cspr_deposit_event_value_zero"
+file = "src/wrapped_native.rs"
+pattern = """
+impl CsprDeposit {
+    /// Deposits native tokens into the contract.
+    #[odra(payable)]
+    pub fn deposit(&self) {
+        self.env().emit_event(OnCsprDeposit {
+            account: self.env().caller(),
+            value: self.env().attached_value()"""
+change = """
+impl CsprDeposit {
+    /// Deposits native tokens into the contract.
+    #[odra(payable)]
+    pub fn deposit(&self) {
+        self.env().emit_event(OnCsprDeposit {
+            account: self.env().caller(),
+            value: U512::zero()"""
+
+[[mutations]]
+name = "ac_revoke_emits_granted"
+file = "src/access/access_control.rs"
+pattern = """
+            self.roles.set(&(*role, *address), false);
+            self.env().emit_event(RoleRevoked {"""
+change = """
+            self.roles.set(&(*role, *address), false);
+            self.env().emit_event(RoleGranted {"""
+
+[[mutations]]
+name = "pause_unpause_emits_paused"
+file = "src/security/pauseable.rs"
+pattern = """
+        self.env().emit_event(Unpaused {
+            account: self.env().caller()"""
+change = """
+        self.env().emit_event(Paused {
+            account: self.env().caller()"""
+
+[[mutations]]
+name = "wcspr_withdraw_emits_deposit"
+file = "src/wrapped_native.rs"
+pattern = """
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }
+
+        self.env().emit_event(Withdrawal {"""
+change = """
+            self.env().transfer_tokens(&caller, &amount.to_u512());
+        }
+
+        self.env().emit_event(Deposit {"""
+
+[[mutations]]
+name = "erc721_transfer_event_from_to_swapped"
+file = "src/erc721/erc721_base.rs"
+pattern = """
+            from: Some(*from),
+            to: Some(*to),
+            token_id: *token_id"""
+change = """
+            from: Some(*to),
+            to: Some(*from),
+            token_id: *token_id"""
+
+[[mutations]]
+name = "dapp_init_no_registrars_list"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if self.registrars.get().is_none() {
+            self.registrars.set(Vec::new());
+        }"""
+change = ""
+
+[[mutations]]
+name = "dapp_init_no_contracts_list"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if self.contracts.get().is_none() {
+            self.contracts.set(Vec::new());
+        }"""
+change = ""
+
+[[mutations]]
+name = "dapp_init_resets_contracts"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if self.contracts.get().is_none() {
+            self.contracts.set(Vec::new());
+        }"""
+change = "        self.contracts.set(Vec::new());"
+
+[[mutations]]
+name = "dapp_metadata_icon_is_website"
+file = "src/dapp/dapp_registry.rs"
+pattern = "            icon_url: self.icon_url.get().unwrap_or_default()"
+change = "            icon_url: self.website_url.get().unwrap_or_default()"
+
+[[mutations]]
+name = "dapp_contracts_without_self"
+file = "src/dapp/dapp_registry.rs"
+pattern = "        let mut result = vec![self.env().self_address()];"
+change = "        let mut result = vec![];"
+
+[[mutations]]
+name = "dapp_is_contract_not_self"
+file = "src/dapp/dapp_registry.rs"
+pattern = "        *dapp_contract == self.env().self_address() || self.contracts().contains(dapp_contract)"
+change = "        self.contracts().contains(dapp_contract)"
+
+[[mutations]]
+name = "dapp_is_registrar_uses_contracts"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        self.registrars().contains(dapp_contract)
+    }
+
+    /// Returns the registry"""
+change = """
+        self.contracts().contains(dapp_contract)
+    }
+
+    /// Returns the registry"""
+
+[[mutations]]
+name = "dapp_set_metadata_no_event"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        self.env().emit_event(DappMetadataChanged {
+            name,
+            description,
+            website_url,
+            icon_url
+        });"""
+change = "        let _ = (name, description, website_url, icon_url);"
+
+[[mutations]]
+name = "dapp_set_metadata_description_kept"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        self.description.set(description.clone());
+"""
+change = ""
+
+[[mutations]]
+name = "dapp_add_account_allowed"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if !dapp_contract.is_contract() {
+            self.env().revert(Error::NotAContract);
+        }
+        if self.is_dapp_contract(dapp_contract) {"""
+change = "        if self.is_dapp_contract(dapp_contract) {"
+
+[[mutations]]
+name = "dapp_add_twice_allowed"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if self.is_dapp_contract(dapp_contract) {
+            self.env().revert(Error::DappContractAlreadyRegistered);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "dapp_add_registrar_not_stored"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+            registrars.push(*dapp_contract);
+            self.registrars.set(registrars);
+        }
+
+        let reported"""
+change = """
+            registrars.push(*dapp_contract);
+        }
+
+        let reported"""
+
+[[mutations]]
+name = "dapp_add_everyone_registrar"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if is_registrar {
+            let mut registrars = self.registrars();"""
+change = """
+        if true {
+            let mut registrars = self.registrars();"""
+
+[[mutations]]
+name = "dapp_add_no_registry_check"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if reported != self.env().self_address() {
+            self.env().revert(Error::DappRegistryMismatch);
+        }"""
+change = "        let _ = reported;"
+
+[[mutations]]
+name = "dapp_add_no_event"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        self.env().emit_event(DappContractAdded {
+            contract: *dapp_contract,
+            is_registrar,
+            registrar: self.env().caller()
+        });"""
+change = ""
+
+[[mutations]]
+name = "dapp_add_event_registrar_is_contract"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+            is_registrar,
+            registrar: self.env().caller()"""
+change = """
+            is_registrar,
+            registrar: *dapp_contract"""
+
+[[mutations]]
+name = "dapp_remove_self_allowed"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if *dapp_contract == self.env().self_address() {
+            self.env().revert(Error::CannotRemoveDappRegistry);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "dapp_remove_not_stored"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        contracts.remove(position);
+        self.contracts.set(contracts);"""
+change = "        contracts.remove(position);"
+
+[[mutations]]
+name = "dapp_remove_keeps_registrar"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+            registrars.remove(position);
+            self.registrars.set(registrars);"""
+change = "            registrars.remove(position);"
+
+[[mutations]]
+name = "dapp_remove_no_event"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        self.env().emit_event(DappContractRemoved {
+            contract: *dapp_contract,
+            registrar: self.env().caller()
+        });"""
+change = ""
+
+[[mutations]]
+name = "dapp_assert_registrar_noop"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if !self.is_dapp_registrar(address) {
+            self.env().revert(Error::CallerNotDappRegistrar);
+        }"""
+change = "        let _ = address;"
+
+[[mutations]]
+name = "owned_dapp_metadata_no_owner_check"
+file = "src/dapp/owned_dapp_registry.rs"
+pattern = """
+        self.assert_owner();
+        self.dapp.set_dapp_metadata(metadata);"""
+change = "        self.dapp.set_dapp_metadata(metadata);"
+
+[[mutations]]
+name = "owned_dapp_registrar_may_add_registrar"
+file = "src/dapp/owned_dapp_registry.rs"
+pattern = "            if is_registrar || !caller.is_contract() {"
+change = "            if !caller.is_contract() {"
+
+[[mutations]]
+name = "owned_dapp_account_may_add"
+file = "src/dapp/owned_dapp_registry.rs"
+pattern = "            if is_registrar || !caller.is_contract() {"
+change = "            if is_registrar {"
+
+[[mutations]]
+name = "owned_dapp_no_registrar_check"
+file = "src/dapp/owned_dapp_registry.rs"
+pattern = """
+            self.dapp.assert_dapp_registrar(&caller);
+"""
+change = ""
+
+[[mutations]]
+name = "owned_dapp_remove_no_owner_check"
+file = "src/dapp/owned_dapp_registry.rs"
+pattern = """
+        self.assert_owner();
+        self.dapp.remove_dapp_contract(dapp_contract);"""
+change = "        self.dapp.remove_dapp_contract(dapp_contract);"
+
+[[mutations]]
+name = "dapp_contract_set_registry_account_allowed"
+file = "src/dapp/dapp_contract.rs"
+pattern = """
+        if !registry.is_contract() {
+            self.env().revert(Error::NotAContract);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "dapp_contract_set_registry_no_event"
+file = "src/dapp/dapp_contract.rs"
+pattern = """
+        self.env().emit_event(DappRegistryChanged {
+            previous_registry,
+            new_registry: *registry
+        });"""
+change = ""
+
+[[mutations]]
+name = "dapp_contract_event_previous_is_new"
+file = "src/dapp/dapp_contract.rs"
+pattern = """
+        let previous_registry = self.registry.get();
+        self.registry.set(*registry);"""
+change = """
+        self.registry.set(*registry);
+        let previous_registry = self.registry.get();"""
+
+[[mutations]]
+name = "dapp_contract_register_as_registrar"
+file = "src/dapp/dapp_contract.rs"
+pattern = "            .add_dapp_contract(&dapp_contract, false);"
+change = "            .add_dapp_contract(&dapp_contract, true);"
+
+[[mutations]]
+name = "dapp_init_resets_registrars"
+file = "src/dapp/dapp_registry.rs"
+pattern = """
+        if self.registrars.get().is_none() {
+            self.registrars.set(Vec::new());
+        }"""
+change = "        self.registrars.set(Vec::new());"
+
+[[mutations]]
+name = "permit_deadline_inclusive"
+file = "src/cep2612.rs"
+pattern = "        if deadline != u64::MAX && self.env().get_block_time_secs() > deadline {"
+change = "        if deadline != u64::MAX && self.env().get_block_time_secs() >= deadline {"
+
+[[mutations]]
+name = "permit_no_expiry"
+file = "src/cep2612.rs"
+pattern = "        if deadline != u64::MAX && self.env().get_block_time_secs() > deadline {"
+change = "        if false {"
+
+[[mutations]]
+name = "permit_max_deadline_expires"
+file = "src/cep2612.rs"
+pattern = "        if deadline != u64::MAX && self.env().get_block_time_secs() > deadline {"
+change = "        if self.env().get_block_time_secs() > deadline {"
+skip = "equivalent: a u64 block time is never greater than u64::MAX, so a u64::MAX deadline never expires with or without the explicit check"
+
+[[mutations]]
+name = "permit_no_pubkey_check"
+file = "src/cep2612.rs"
+pattern = """
+        if Address::from(public_key.clone()) != owner {
+            self.revert(Error::InvalidPublicKey);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "permit_no_signature_check"
+file = "src/cep2612.rs"
+pattern = """
+        if !is_valid {
+            self.revert(Error::InvalidSignature);
+        }"""
+change = "        let _ = is_valid;"
+
+[[mutations]]
+name = "permit_nonce_not_incremented"
+file = "src/cep2612.rs"
+pattern = """
+        self.permit_nonces.set(&owner, nonce + U256::from(1));
+"""
+change = ""
+
+[[mutations]]
+name = "permit_nonce_by_two"
+file = "src/cep2612.rs"
+pattern = "        self.permit_nonces.set(&owner, nonce + U256::from(1));"
+change = "        self.permit_nonces.set(&owner, nonce + U256::from(2));"
+
+[[mutations]]
+name = "permit_nonce_per_spender"
+file = "src/cep2612.rs"
+pattern = "        let nonce = self.permit_nonces.get(&owner).unwrap_or_default();"
+change = "        let nonce = self.permit_nonces.get(&spender).unwrap_or_default();"
+
+[[mutations]]
+name = "permit_approves_spender_owner_swapped"
+file = "src/cep2612.rs"
+pattern = "        self.token.raw_approve(&owner, &spender, &value);"
+change = "        self.token.raw_approve(&spender, &owner, &value);"
+
+[[mutations]]
+name = "permit_domain_symbol"
+file = "src/cep2612.rs"
+pattern = """
+        let name = self.token.name();
+        let chain_name = self.chain_name.get();
+        crate::eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+change = """
+        let name = self.token.symbol();
+        let chain_name = self.chain_name.get();
+        crate::eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+
+[[mutations]]
+name = "permit_domain_version"
+file = "src/cep2612.rs"
+pattern = 'const DOMAIN_VERSION: &str = "1";'
+change = 'const DOMAIN_VERSION: &str = "2";'
+
+[[mutations]]
+name = "permit_message_value_nonce_swapped"
+file = "src/cep2612.rs"
+pattern = """
+        encoded_data.extend(casper_eip_712::encode_uint256(value_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint256(nonce_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint64(deadline));
+
+        let domain = self.domain_separator();"""
+change = """
+        encoded_data.extend(casper_eip_712::encode_uint256(nonce_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint256(value_bytes));
+        encoded_data.extend(casper_eip_712::encode_uint64(deadline));
+
+        let domain = self.domain_separator();"""
+
+[[mutations]]
+name = "permit_typehash_byte"
+file = "src/cep2612.rs"
+pattern = "    0x6e, 0x71, 0xed, 0xae,"
+change = "    0x6e, 0x71, 0xed, 0xaf,"
+
+[[mutations]]
+name = "eip712_domain_chain_field_name"
+file = "src/eip712/domain.rs"
+pattern = '            "chain_name",'
+change = '            "chainName",'
+
+[[mutations]]
+name = "eip712_domain_no_version"
+file = "src/eip712/domain.rs"
+pattern = """
+        .version(version)
+"""
+change = ""
+
+[[mutations]]
+name = "eip712_hash_prefix"
+file = "src/eip712/hash.rs"
+pattern = "    data[1] = 0x01;"
+change = "    data[1] = 0x00;"
+
+[[mutations]]
+name = "eip712_hash_no_typehash"
+file = "src/eip712/hash.rs"
+pattern = """
+        struct_data.extend_from_slice(&typehash);
+"""
+change = ""
+
+[[mutations]]
+name = "eip712_encode_same_tag"
+file = "src/eip712/encode.rs"
+pattern = "        Address::Contract(_) => bytes[0] = KeyTag::Hash as u8"
+change = "        Address::Contract(_) => bytes[0] = KeyTag::Account as u8"
+
+[[mutations]]
+name = "auth_valid_after_inclusive"
+file = "src/cep3009.rs"
+pattern = "        if now_secs <= valid_after {"
+change = "        if now_secs < valid_after {"
+
+[[mutations]]
+name = "auth_valid_before_inclusive"
+file = "src/cep3009.rs"
+pattern = "        if now_secs >= valid_before {"
+change = "        if now_secs > valid_before {"
+
+[[mutations]]
+name = "auth_no_replay_check"
+file = "src/cep3009.rs"
+pattern = """
+        if self.used_nonces.get_or_default(&from, &nonce) {
+            self.env().revert(Error::NonceAlreadyUsed);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "auth_nonce_not_marked"
+file = "src/cep3009.rs"
+pattern = """
+        // 8. Mark nonce as used
+        self.used_nonces.set(&from, &nonce, true);
+"""
+change = ""
+
+[[mutations]]
+name = "auth_nonce_marked_for_to"
+file = "src/cep3009.rs"
+pattern = """
+        // 8. Mark nonce as used
+        self.used_nonces.set(&from, &nonce, true);"""
+change = """
+        // 8. Mark nonce as used
+        self.used_nonces.set(&to, &nonce, true);"""
+
+[[mutations]]
+name = "auth_used_no_event"
+file = "src/cep3009.rs"
+pattern = """
+        self.env().emit_event(AuthorizationUsed {
+            authorizer: from,
+            nonce
+        });"""
+change = "        let _ = nonce;"
+
+[[mutations]]
+name = "auth_no_transfer"
+file = "src/cep3009.rs"
+pattern = """
+        self.token.raw_transfer(&from, &to, &value);
+"""
+change = ""
+
+[[mutations]]
+name = "auth_transfer_no_event"
+file = "src/cep3009.rs"
+pattern = """
+        self.env().emit_event(Transfer {
+            sender: from,
+            recipient: to,
+            amount: value
+        });"""
+change = ""
+
+[[mutations]]
+name = "auth_message_valid_window_swapped"
+file = "src/cep3009.rs"
+pattern = """
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_after));
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_before));
+        encoded_data.extend(casper_eip_712::encode_bytes32(nonce));
+        let domain = self.domain_separator();"""
+change = """
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_before));
+        encoded_data.extend(casper_eip_712::encode_uint64(valid_after));
+        encoded_data.extend(casper_eip_712::encode_bytes32(nonce));
+        let domain = self.domain_separator();"""
+
+[[mutations]]
+name = "auth_message_to_is_from"
+file = "src/cep3009.rs"
+pattern = """
+        encoded_data.extend(eip712::encode_address(from));
+        encoded_data.extend(eip712::encode_address(to));"""
+change = """
+        encoded_data.extend(eip712::encode_address(from));
+        encoded_data.extend(eip712::encode_address(from));"""
+
+[[mutations]]
+name = "auth_receive_uses_transfer_typehash"
+file = "src/cep3009.rs"
+pattern = """
+        self.raw_transfer_with_authorization(
+            RECEIVE_WITH_AUTHORIZATION_TYPEHASH,"""
+change = """
+        self.raw_transfer_with_authorization(
+            TRANSFER_WITH_AUTHORIZATION_TYPEHASH,"""
+
+[[mutations]]
+name = "auth_receive_any_caller"
+file = "src/cep3009.rs"
+pattern = """
+        if caller != to {
+            self.env().revert(Error::InvalidCaller);
+        }"""
+change = "        let _ = caller;"
+
+[[mutations]]
+name = "auth_transfer_typehash_byte"
+file = "src/cep3009.rs"
+pattern = "    0x7c, 0x7c, 0x6c, 0xdb,"
+change = "    0x7c, 0x7c, 0x6c, 0xdc,"
+
+[[mutations]]
+name = "auth_receive_typehash_byte"
+file = "src/cep3009.rs"
+pattern = "    0xd0, 0x99, 0xcc, 0x98,"
+change = "    0xd0, 0x99, 0xcc, 0x99,"
+
+[[mutations]]
+name = "auth_cancel_typehash_byte"
+file = "src/cep3009.rs"
+pattern = "    0x15, 0x8b, 0x0a, 0x9e,"
+change = "    0x15, 0x8b, 0x0a, 0x9f,"
+
+[[mutations]]
+name = "auth_domain_version"
+file = "src/cep3009.rs"
+pattern = 'const DOMAIN_VERSION: &str = "1";'
+change = 'const DOMAIN_VERSION: &str = "2";'
+
+[[mutations]]
+name = "auth_domain_symbol"
+file = "src/cep3009.rs"
+pattern = """
+        let name = self.token.name();
+        let chain_name = self.chain_name.get();
+        eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+change = """
+        let name = self.token.symbol();
+        let chain_name = self.chain_name.get();
+        eip712::domain_separator(&name, DOMAIN_VERSION, chain_name, self_address)"""
+
+[[mutations]]
+name = "auth_cancel_no_used_check"
+file = "src/cep3009.rs"
+pattern = """
+        if self.authorization_state(authorizer, nonce.clone()) {
+            self.env().revert(Error::AuthorizationUsed);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "auth_cancel_no_pubkey_check"
+file = "src/cep3009.rs"
+pattern = """
+        if Address::from(public_key.clone()) != authorizer {
+            self.env().revert(Error::InvalidPublicKey);
+        }
+"""
+change = ""
+
+[[mutations]]
+name = "auth_cancel_no_signature_check"
+file = "src/cep3009.rs"
+pattern = """
+        let message = self.build_cancel_message(authorizer, nonce_bytes);
+        if !self"""
+change = """
+        let message = self.build_cancel_message(authorizer, nonce_bytes);
+        if false && !self"""
+
+[[mutations]]
+name = "auth_cancel_not_marked"
+file = "src/cep3009.rs"
+pattern = """
+        self.used_nonces.set(&authorizer, &nonce, true);
+        self.env()
+            .emit_event(AuthorizationCanceled { authorizer, nonce });"""
+change = """
+        self.env()
+            .emit_event(AuthorizationCanceled { authorizer, nonce });"""
+
+[[mutations]]
+name = "auth_cancel_no_event"
+file = "src/cep3009.rs"
+pattern = """
+        self.env()
+            .emit_event(AuthorizationCanceled { authorizer, nonce });"""
+change = "        self.used_nonces.set(&authorizer, &nonce, true);"
+
+[[mutations]]
+name = "auth_cancel_emits_used"
+file = "src/cep3009.rs"
+pattern = "            .emit_event(AuthorizationCanceled { authorizer, nonce });"
+change = "            .emit_event(AuthorizationUsed { authorizer, nonce });"
+
+[[mutations]]
+name = "auth_state_wrong_key"
+file = "src/cep3009.rs"
+pattern = "        self.used_nonces.get_or_default(&authorizer, &nonce)"
+change = "        !self.used_nonces.get_or_default(&authorizer, &nonce)"
+
+[[mutations]]
+name = "key_cep18_allowances"
+file = "src/cep18/storage.rs"
+pattern = 'const ALLOWANCES_KEY: &str = "allowances";'
+change = 'const ALLOWANCES_KEY: &str = "cep18_allowances";'
+
+[[mutations]]
+name = "key_cep18_balances"
+file = "src/cep18/storage.rs"
+pattern = 'const BALANCES_KEY: &str = "balances";'
+change = 'const BALANCES_KEY: &str = "cep18_balances";'
+
+[[mutations]]
+name = "key_cep18_name"
+file = "src/cep18/storage.rs"
+pattern = 'const NAME_KEY: &str = "name";'
+change = 'const NAME_KEY: &str = "cep18_name";'
+
+[[mutations]]
+name = "key_cep18_decimals"
+file = "src/cep18/storage.rs"
+pattern = 'const DECIMALS_KEY: &str = "decimals";'
+change = 'const DECIMALS_KEY: &str = "cep18_decimals";'
+
+[[mutations]]
+name = "key_cep18_symbol"
+file = "src/cep18/storage.rs"
+pattern = 'const SYMBOL_KEY: &str = "symbol";'
+change = 'const SYMBOL_KEY: &str = "cep18_symbol";'
+
+[[mutations]]
+name = "key_cep18_total_supply"
+file = "src/cep18/storage.rs"
+pattern = 'const TOTAL_SUPPLY_KEY: &str = "total_supply";'
+change = 'const TOTAL_SUPPLY_KEY: &str = "cep18_total_supply";'
+
+[[mutations]]
+name = "key_cep95_balances"
+file = "src/cep95.rs"
+pattern = 'const KEY_BALANCES: &str = "balances";'
+change = 'const KEY_BALANCES: &str = "nft_balances";'
+
+[[mutations]]
+name = "key_cep95_name"
+file = "src/cep95.rs"
+pattern = 'const KEY_NAME: &str = "name";'
+change = 'const KEY_NAME: &str = "nft_name";'
+
+[[mutations]]
+name = "key_cep95_symbol"
+file = "src/cep95.rs"
+pattern = 'const KEY_SYMBOL: &str = "symbol";'
+change = 'const KEY_SYMBOL: &str = "nft_symbol";'
+
+[[mutations]]
+name = "key_cep95_approvals"
+file = "src/cep95.rs"
+pattern = 'const KEY_APPROVED: &str = "approvals";'
+change = 'const KEY_APPROVED: &str = "nft_approvals";'
+
+[[mutations]]
+name = "key_cep95_operators"
+file = "src/cep95.rs"
+pattern = 'const KEY_OPERATORS: &str = "operators";'
+change = 'const KEY_OPERATORS: &str = "nft_operators";'
+
+[[mutations]]
+name = "key_cep95_token_metadata"
+file = "src/cep95.rs"
+pattern = 'const KEY_METADATA: &str = "token_metadata";'
+change = 'const KEY_METADATA: &str = "nft_token_metadata";'
+
+[[mutations]]
+name = "key_cep95_owners"
+file = "src/cep95.rs"
+pattern = 'const KEY_OWNERS: &str = "owners";'
+change = 'const KEY_OWNERS: &str = "nft_owners";'
+
+[[mutations]]
+name = "key_cep2612_chain_name"
+file = "src/cep2612.rs"
+pattern = 'const CHAIN_NAME_KEY: &str = "chain_name";'
+change = 'const CHAIN_NAME_KEY: &str = "permit_chain_name";'
+
+[[mutations]]
+name = "key_cep2612_nonces"
+file = "src/cep2612.rs"
+pattern = 'const PERMIT_NONCES_KEY: &str = "permit_nonces";'
+change = 'const PERMIT_NONCES_KEY: &str = "nonces";'
+
+[[mutations]]
+name = "key_cep3009_chain_name"
+file = "src/cep3009.rs"
+pattern = 'const CHAIN_NAME_KEY: &str = "chain_name";'
+change = 'const CHAIN_NAME_KEY: &str = "auth_chain_name";'
+
+[[mutations]]
+name = "key_cep3009_used_nonces"
+file = "src/cep3009.rs"
+pattern = 'const USED_NONCES_KEY: &str = "used_nonces";'
+change = 'const USED_NONCES_KEY: &str = "nonces";'
+
+[[mutations]]
+name = "key_dapp_dapp"
+file = "src/dapp/storage.rs"
+pattern = 'pub const DAPP_KEY: &str = "__dapp";'
+change = 'pub const DAPP_KEY: &str = "dapp_dapp";'
+
+[[mutations]]
+name = "key_dapp_registry"
+file = "src/dapp/storage.rs"
+pattern = 'pub const REGISTRY_KEY: &str = "registry";'
+change = 'pub const REGISTRY_KEY: &str = "dapp_registry";'
+
+[[mutations]]
+name = "key_dapp_name"
+file = "src/dapp/storage.rs"
+pattern = 'pub const NAME_KEY: &str = "name";'
+change = 'pub const NAME_KEY: &str = "dapp_name";'
+
+[[mutations]]
+name = "key_dapp_description"
+file = "src/dapp/storage.rs"
+pattern = 'pub const DESCRIPTION_KEY: &str = "description";'
+change = 'pub const DESCRIPTION_KEY: &str = "dapp_description";'
+
+[[mutations]]
+name = "key_dapp_website_url"
+file = "src/dapp/storage.rs"
+pattern = 'pub const WEBSITE_URL_KEY: &str = "website_url";'
+change = 'pub const WEBSITE_URL_KEY: &str = "dapp_website_url";'
+
+[[mutations]]
+name = "key_dapp_icon_url"
+file = "src/dapp/storage.rs"
+pattern = 'pub const ICON_URL_KEY: &str = "icon_url";'
+change = 'pub const ICON_URL_KEY: &str = "dapp_icon_url";'
+
+[[mutations]]
+name = "key_dapp_contracts"
+file = "src/dapp/storage.rs"
+pattern = 'pub const CONTRACTS_KEY: &str = "contracts";'
+change = 'pub const CONTRACTS_KEY: &str = "dapp_contracts";'
+
+[[mutations]]
+name = "key_dapp_registrars"
+file = "src/dapp/storage.rs"
+pattern = 'pub const REGISTRARS_KEY: &str = "registrars";'
+change = 'pub const REGISTRARS_KEY: &str = "dapp_registrars";'
+
+[[mutations]]
+name = "code_cep18_insufficient_balance"
+file = "src/cep18/errors.rs"
+pattern = "    InsufficientBalance = 60001,"
+change = "    InsufficientBalance = 60011,"
+
+[[mutations]]
+name = "code_cep18_insufficient_allowance"
+file = "src/cep18/errors.rs"
+pattern = "    InsufficientAllowance = 60002,"
+change = "    InsufficientAllowance = 60012,"
+
+[[mutations]]
+name = "code_cep18_cannot_target_self"
+file = "src/cep18/errors.rs"
+pattern = "    CannotTargetSelfUser = 60003"
+change = "    CannotTargetSelfUser = 60013"

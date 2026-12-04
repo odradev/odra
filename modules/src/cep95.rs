@@ -1261,4 +1261,153 @@ mod tests {
         let contract = UnsetName::deploy(&env, NoArgs);
         assert_eq!(contract.try_name(), Err(Error::ValueNotSet.into()));
     }
+
+    #[test]
+    fn test_init_sets_name_and_symbol_apart() {
+        let (_, cep95) = setup();
+
+        assert_eq!(cep95.name(), "TestToken");
+        assert_eq!(cep95.symbol(), "TT");
+    }
+
+    #[test]
+    fn test_safe_transfer_by_operator_reports_operator_and_data() {
+        let (env, mut cep95) = setup();
+        let nft_receiver = NFTReceiver::deploy(&env, NoArgs);
+        let owner = env.caller();
+        let operator = env.get_account(11);
+        let token_id = U256::from(1);
+        cep95.mint(owner, token_id, vec![]);
+        cep95.approve_for_all(operator);
+
+        env.set_caller(operator);
+        let data: Bytes = b"data".to_vec().into();
+        cep95.safe_transfer_from(owner, nft_receiver.address(), token_id, Some(data.clone()));
+
+        assert_eq!(
+            nft_receiver.last_call_result(),
+            ((operator, owner), (token_id, Some(data)))
+        );
+    }
+
+    #[test]
+    fn test_queries_of_a_missing_token_revert() {
+        let (env, mut cep95) = setup();
+        let missing = U256::from(7);
+
+        assert_eq!(
+            cep95.try_approved_for(missing),
+            Err(Error::InvalidTokenId.into())
+        );
+        assert_eq!(
+            cep95.try_update_metadata(missing, vec![("k".to_string(), "v".to_string())]),
+            Err(Error::InvalidTokenId.into())
+        );
+        assert_eq!(
+            cep95.try_set_metadata(missing, vec![("k".to_string(), "v".to_string())]),
+            Err(Error::InvalidTokenId.into())
+        );
+        assert!(!env.emitted(&cep95, "MetadataUpdate"));
+    }
+
+    #[test]
+    fn test_approve_to_owner() {
+        let (env, mut cep95) = setup();
+        let owner = env.caller();
+        let token_id = U256::from(1);
+        cep95.mint(owner, token_id, vec![]);
+
+        assert_eq!(
+            cep95.try_approve(owner, token_id),
+            Err(Error::ApprovalToCurrentOwner.into())
+        );
+        assert_eq!(cep95.approved_for(token_id), None);
+    }
+
+    #[test]
+    fn test_a_reminted_token_has_no_old_approval() {
+        let (env, mut cep95) = setup();
+        let owner = env.caller();
+        let spender = env.get_account(10);
+        let token_id = U256::from(1);
+        cep95.mint(owner, token_id, vec![]);
+        cep95.approve(spender, token_id);
+
+        cep95.burn(token_id);
+        cep95.mint(env.get_account(12), token_id, vec![]);
+
+        assert_eq!(cep95.approved_for(token_id), None);
+    }
+
+    #[test]
+    fn test_burn_clears_the_stored_metadata() {
+        use odra::casper_types::bytesrepr::{FromBytes, ToBytes};
+        use odra::schema::{resolve_storage, SchemaStorageLayout, StorageLocation};
+
+        let (env, mut cep95) = setup();
+        let owner = env.caller();
+        let token_id = U256::from(1);
+        cep95.mint(owner, token_id, vec![("k".to_string(), "v".to_string())]);
+        cep95.burn(token_id);
+
+        // The metadata dictionary is read from the chain, so a burned token leaves no metadata in it.
+        let layout = BasicCep95::storage_kind();
+        let key = token_id.to_bytes().unwrap();
+        let query = resolve_storage(&layout, "token.metadata", &[key]).unwrap();
+        let StorageLocation::Dictionary { name, key } = &query.location else {
+            panic!("expected a dictionary")
+        };
+        let bytes = env
+            .get_dictionary_value(&cep95.address(), name, key.as_bytes())
+            .expect("metadata should be stored");
+        let metadata = BTreeMap::<String, String>::from_bytes(&bytes).unwrap().0;
+        assert!(metadata.is_empty());
+    }
+
+    /// Wallets and explorers read a CEP-95 token by these named keys.
+    #[test]
+    fn test_named_keys_follow_cep95() {
+        use crate::test_utils::{base64_key, dictionary_value, layout_key, named_value};
+        use odra::casper_types::bytesrepr::ToBytes;
+        use odra::schema::SchemaStorageLayout;
+
+        let (env, mut cep95) = setup();
+        let owner = env.caller();
+        let (spender, operator) = (env.get_account(10), env.get_account(11));
+        let token_id = U256::from(1);
+        cep95.mint(owner, token_id, vec![("k".to_string(), "v".to_string())]);
+        cep95.approve(spender, token_id);
+        cep95.approve_for_all(operator);
+
+        assert_eq!(
+            named_value(&env, &cep95, "name"),
+            Some("TestToken".to_string())
+        );
+        assert_eq!(named_value(&env, &cep95, "symbol"), Some("TT".to_string()));
+        assert_eq!(
+            dictionary_value(&env, &cep95, "balances", &base64_key(&owner)),
+            Some(U256::one())
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "owners", &base64_key(&token_id)),
+            Some(Some(owner))
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "approvals", &base64_key(&token_id)),
+            Some(Some(spender))
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "token_metadata", &base64_key(&token_id)),
+            Some(BTreeMap::from([("k".to_string(), "v".to_string())]))
+        );
+        let operator_key = layout_key(
+            &BasicCep95::storage_kind(),
+            "token.operators",
+            &[(owner, operator).to_bytes().unwrap()]
+        );
+        assert_eq!(
+            dictionary_value(&env, &cep95, "operators", &operator_key),
+            Some(true)
+        );
+    }
 }

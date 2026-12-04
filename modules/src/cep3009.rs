@@ -616,6 +616,14 @@ mod tests {
                 nonce
             }
         ));
+        assert!(env.emitted_event(
+            &wrapper,
+            Transfer {
+                sender: alice,
+                recipient: bob,
+                amount: value
+            }
+        ));
     }
 
     #[test]
@@ -1238,6 +1246,132 @@ mod tests {
         assert!(!wrapper.authorization_state(alice, nonce));
     }
 
+    #[test]
+    fn typehashes_are_the_hashes_of_their_types() {
+        use casper_eip_712::keccak256;
+        assert_eq!(
+            TRANSFER_WITH_AUTHORIZATION_TYPEHASH,
+            keccak256(b"TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)")
+        );
+        assert_eq!(
+            RECEIVE_WITH_AUTHORIZATION_TYPEHASH,
+            keccak256(b"ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)")
+        );
+        assert_eq!(
+            CANCEL_AUTHORIZATION_TYPEHASH,
+            keccak256(b"CancelAuthorization(address authorizer,bytes32 nonce)")
+        );
+    }
+
+    /// Tries a transfer authorization valid strictly after `valid_after` and strictly before
+    /// `valid_before`, at the current block time.
+    fn try_transfer_in_window(
+        setup: &mut Setup,
+        valid_after: u64,
+        valid_before: u64,
+        seed: u8
+    ) -> OdraResult<()> {
+        let nonce = fresh_nonce(seed);
+        let value: U256 = 1u64.into();
+        let signature = sign_transfer_authorization(
+            &setup.env,
+            &setup.alice,
+            setup.wrapper.address(),
+            TRANSFER_WITH_AUTHORIZATION_TYPEHASH,
+            setup.alice,
+            setup.bob,
+            value,
+            valid_after,
+            valid_before,
+            &nonce
+        );
+        setup.wrapper.try_transfer_with_authorization(
+            setup.alice,
+            setup.bob,
+            value,
+            valid_after,
+            valid_before,
+            nonce,
+            setup.alice_pubkey.clone(),
+            signature
+        )
+    }
+
+    #[test]
+    fn named_keys_of_the_authorization_state() {
+        use crate::test_utils::{dictionary_value, layout_key, named_value};
+        use odra::casper_types::bytesrepr::ToBytes;
+        use odra::schema::SchemaStorageLayout;
+
+        let mut setup = setup();
+        try_transfer_in_window(&mut setup, 0, u64::MAX, 25).unwrap();
+        let Setup {
+            env,
+            wrapper,
+            alice,
+            ..
+        } = setup;
+
+        assert_eq!(
+            named_value(&env, &wrapper, "chain_name"),
+            Some(CHAIN_NAME.to_string())
+        );
+        let key = layout_key(
+            &CEP3009Wrapper::storage_kind(),
+            "cep3009.used_nonces",
+            &[(alice, fresh_nonce(25)).to_bytes().unwrap()]
+        );
+        assert_eq!(
+            dictionary_value(&env, &wrapper, "used_nonces", &key),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn the_validity_window_excludes_both_ends() {
+        let mut setup = setup();
+        setup.env.advance_block_time(Duration::from_secs(100));
+        let now = setup.env.block_time_secs();
+
+        assert_eq!(
+            try_transfer_in_window(&mut setup, now, u64::MAX, 20),
+            Err(Error::AuthorizationNotYetValid.into())
+        );
+        assert_eq!(
+            try_transfer_in_window(&mut setup, 0, now, 21),
+            Err(Error::AuthorizationExpired.into())
+        );
+        assert_eq!(
+            try_transfer_in_window(&mut setup, now - 1, now + 1, 22),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn cancel_authorization_with_a_wrong_signature_reverts() {
+        let Setup {
+            env,
+            mut wrapper,
+            alice,
+            alice_pubkey,
+            ..
+        } = setup();
+        let nonce = fresh_nonce(23);
+        let signed_for_other_nonce =
+            sign_cancel_authorization(&env, &alice, wrapper.address(), alice, &fresh_nonce(24));
+
+        assert_eq!(
+            wrapper.try_cancel_authorization(
+                alice,
+                nonce.clone(),
+                alice_pubkey,
+                signed_for_other_nonce
+            ),
+            Err(Error::InvalidSignature.into())
+        );
+        assert!(!wrapper.authorization_state(alice, nonce));
+    }
+
     fn sign_transfer_authorization(
         env: &HostEnv,
         signer: &Address,
@@ -1265,9 +1399,10 @@ mod tests {
         encoded_data.extend(casper_eip_712::encode_uint64(valid_before));
         encoded_data.extend(casper_eip_712::encode_bytes32(nonce_padded));
 
+        // The version signers use, written out so that a change of DOMAIN_VERSION shows.
         let domain = crate::eip712::domain_separator(
             TOKEN_NAME,
-            DOMAIN_VERSION,
+            "1",
             CHAIN_NAME.to_string(),
             contract_address
         );
@@ -1292,9 +1427,10 @@ mod tests {
         encoded_data.extend(crate::eip712::encode_address(authorizer));
         encoded_data.extend(casper_eip_712::encode_bytes32(nonce_padded));
 
+        // The version signers use, written out so that a change of DOMAIN_VERSION shows.
         let domain = crate::eip712::domain_separator(
             TOKEN_NAME,
-            DOMAIN_VERSION,
+            "1",
             CHAIN_NAME.to_string(),
             contract_address
         );

@@ -210,16 +210,47 @@ pub mod errors {
     }
 }
 
+/// Contracts the tests deploy. They are outside `cfg(test)` and listed in `Odra.toml`, so
+/// `cargo odra test -b casper` builds them to wasm and the tests run on both backends.
+mod utils {
+    #![allow(missing_docs)]
+    #![allow(dead_code)]
+    use super::*;
+
+    /// Erc20 composed without calling `init`, with `mint` and `burn` exposed.
+    #[odra::module]
+    pub struct MintableErc20 {
+        erc20: SubModule<Erc20>
+    }
+
+    #[odra::module]
+    impl MintableErc20 {
+        delegate! {
+            to self.erc20 {
+                fn name(&self) -> String;
+                fn symbol(&self) -> String;
+                fn decimals(&self) -> u8;
+                fn total_supply(&self) -> U256;
+                fn balance_of(&self, address: &Address) -> U256;
+                fn mint(&mut self, address: &Address, amount: &U256);
+                fn burn(&mut self, address: &Address, amount: &U256);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::utils::*;
     use super::{
         errors::Error,
         events::{Approval, Transfer},
         Erc20, Erc20HostRef, Erc20InitArgs
     };
+    use crate::test_utils::last_event_is;
     use odra::{
         casper_types::U256,
-        host::{Deployer, HostEnv},
+        host::{Deployer, HostEnv, NoArgs},
         prelude::*
     };
 
@@ -309,7 +340,47 @@ mod tests {
         let amount = U256::from(INITIAL_SUPPLY) + U256::one();
 
         // Then an error occurs.
-        assert!(erc20.try_transfer(&recipient, &amount).is_err());
+        assert_eq!(
+            erc20.try_transfer(&recipient, &amount),
+            Err(Error::InsufficientBalance.into())
+        );
+    }
+
+    #[test]
+    fn transfer_of_the_whole_balance_works() {
+        let (env, mut erc20) = setup();
+        let (sender, recipient) = (env.get_account(0), env.get_account(1));
+
+        erc20.transfer(&recipient, &INITIAL_SUPPLY.into());
+
+        assert_eq!(erc20.balance_of(&sender), U256::zero());
+        assert_eq!(erc20.balance_of(&recipient), INITIAL_SUPPLY.into());
+    }
+
+    #[test]
+    fn init_with_zero_or_no_supply_emits_nothing() {
+        let env = odra_test::env();
+        for initial_supply in [Some(U256::zero()), None] {
+            let erc20 = Erc20::deploy(
+                &env,
+                Erc20InitArgs {
+                    symbol: SYMBOL.to_string(),
+                    name: NAME.to_string(),
+                    decimals: DECIMALS,
+                    initial_supply
+                }
+            );
+            assert_eq!(erc20.total_supply(), U256::zero());
+            assert_eq!(env.events_count(&erc20), 0);
+        }
+    }
+
+    #[test]
+    fn init_gives_the_initial_supply_to_the_deployer() {
+        let (env, erc20) = setup();
+
+        assert_eq!(erc20.balance_of(&env.get_account(0)), INITIAL_SUPPLY.into());
+        assert_eq!(erc20.balance_of(&env.get_account(1)), U256::zero());
     }
 
     #[test]
@@ -347,6 +418,10 @@ mod tests {
             U256::from(INITIAL_SUPPLY) - transfer_amount
         );
         assert_eq!(erc20.balance_of(&recipient), transfer_amount);
+        assert_eq!(
+            erc20.allowance(&owner, &spender),
+            approved_amount - transfer_amount
+        );
         assert!(env.emitted_event(
             &erc20,
             Approval {
@@ -381,5 +456,73 @@ mod tests {
             erc20.try_transfer_from(&owner, &recipient, &amount),
             Err(Error::InsufficientAllowance.into())
         );
+    }
+
+    #[test]
+    fn transfer_from_can_spend_the_whole_allowance() {
+        let (env, mut erc20) = setup();
+        let (owner, spender, recipient) =
+            (env.get_account(0), env.get_account(1), env.get_account(2));
+        let amount = 1_000.into();
+        erc20.approve(&spender, &amount);
+
+        env.set_caller(spender);
+        erc20.transfer_from(&owner, &recipient, &amount);
+
+        assert_eq!(erc20.allowance(&owner, &spender), U256::zero());
+        assert_eq!(erc20.balance_of(&recipient), amount);
+        assert_eq!(
+            erc20.try_transfer_from(&owner, &recipient, &U256::one()),
+            Err(Error::InsufficientAllowance.into())
+        );
+    }
+
+    #[test]
+    fn metadata_not_set_reverts_with_its_own_error() {
+        let env = odra_test::env();
+        let erc20 = MintableErc20::deploy(&env, NoArgs);
+
+        assert_eq!(erc20.try_name(), Err(Error::NameNotSet.into()));
+        assert_eq!(erc20.try_symbol(), Err(Error::SymbolNotSet.into()));
+        assert_eq!(erc20.try_decimals(), Err(Error::DecimalsNotSet.into()));
+    }
+
+    #[test]
+    fn mint_and_burn_update_the_supply_and_emit_transfers() {
+        let env = odra_test::env();
+        let mut erc20 = MintableErc20::deploy(&env, NoArgs);
+        let (alice, bob) = (env.get_account(1), env.get_account(2));
+
+        erc20.mint(&alice, &100.into());
+        erc20.mint(&bob, &50.into());
+        assert_eq!(erc20.total_supply(), 150.into());
+        assert_eq!(erc20.balance_of(&alice), 100.into());
+        assert!(env.emitted_event(
+            &erc20,
+            Transfer {
+                from: None,
+                to: Some(alice),
+                amount: 100.into()
+            }
+        ));
+
+        erc20.burn(&alice, &100.into());
+        assert_eq!(erc20.total_supply(), 50.into());
+        assert_eq!(erc20.balance_of(&alice), U256::zero());
+        assert!(last_event_is(
+            &env,
+            &erc20,
+            Transfer {
+                from: Some(alice),
+                to: None,
+                amount: 100.into()
+            }
+        ));
+
+        assert_eq!(
+            erc20.try_burn(&bob, &51.into()),
+            Err(Error::InsufficientBalance.into())
+        );
+        assert_eq!(erc20.balance_of(&bob), 50.into());
     }
 }
