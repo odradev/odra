@@ -171,6 +171,14 @@ Changelog for `odra`.
   every key first). On an account with the maximum number of keys, a change that adds one key and removes
   another was accepted by `plan` and then reverted on chain with `MaxKeysLimit`; `plan` now rejects it with
   `TooManyKeys` (#775).
+- `odra-schema` codec: `decode` of an enum with data decodes the fields of the variant after its tag, as an
+  object with the variant's name as its only key (`{"Circle": "7"}`, `{"Dot": {"at": {...}}}`); a unit variant
+  is still its name. It returned the variant's name only and left the fields in the input, so the struct
+  members, list items or map entries after it were read from the wrong bytes (#850).
+- `odra-schema` codec: `decode` of an enum whose schema has a variant discriminant over 255 returns a
+  `Decoding` error naming the variant. The tag is one byte on the wire, so such a variant could never be
+  matched, and its low byte could match another variant. `#[odra::odra_type]` rejects such a discriminant
+  at compile time (#732) (#846).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on

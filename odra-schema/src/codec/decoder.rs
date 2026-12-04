@@ -85,7 +85,16 @@ fn decode_custom_type<'a>(
             }
             Ok((to_pretty_json(&Value::Object(object))?, bytes))
         }
-        CustomType::Enum { variants, .. } => {
+        CustomType::Enum { name, variants, .. } => {
+            // An Odra enum is serialized with a one-byte tag: the discriminant of a unit enum
+            // (`#[odra::odra_type]` rejects one over 255) or the position of a variant of an
+            // enum with data (its discriminant in the schema), followed by the variant's fields.
+            if let Some(v) = variants.iter().find(|v| v.discriminant > u8::MAX as u16) {
+                return Err(DecodeError::Decoding(format!(
+                    "Enum `{}`: the discriminant {} of `{}` does not fit the one-byte tag",
+                    name.0, v.discriminant, v.name
+                )));
+            }
             let ty = Type(NamedCLType::U8);
             let (value, rem) = decode(bytes, &ty, types)?;
             let discriminant = super::parse_value::<u16>(&value)?;
@@ -95,15 +104,25 @@ fn decode_custom_type<'a>(
                 .find(|v| v.discriminant == discriminant)
                 .ok_or(DecodeError::Decoding("Variant not found".to_string()))?;
             bytes = rem;
-            Ok((variant.name.clone(), bytes))
+            match &variant.ty.0 {
+                // A unit variant is its name.
+                NamedCLType::Unit => Ok((variant.name.clone(), bytes)),
+                // A variant with data is an object with its name as the only key, e.g.
+                // `{"Circle": "7"}`, its fields decoded like a struct member of the variant's type.
+                ty => {
+                    let (value, rem) = decode(bytes, &variant.ty, types)?;
+                    let object = Map::from_iter([(variant.name.clone(), json_value(ty, value))]);
+                    Ok((to_pretty_json(&Value::Object(object))?, rem))
+                }
+            }
         }
     }
 }
 
 /// A decoded struct member or list item as a JSON value.
 ///
-/// Nested structs (and lists of them) are already decoded to JSON, so they are embedded as
-/// objects. Everything else stays a string, e.g. a `String` member `"123"` is not a number.
+/// Nested structs and enum variants with data (and lists of them) are already decoded to JSON, so
+/// they are embedded as objects. Everything else stays a string, e.g. a `String` member `"123"` is not a number.
 fn json_value(ty: &NamedCLType, value: String) -> Value {
     match ty {
         NamedCLType::Custom(_) => from_json_or_string(value),
@@ -114,7 +133,7 @@ fn json_value(ty: &NamedCLType, value: String) -> Value {
     }
 }
 
-// An enum decodes to its variant name, which is not JSON.
+// A unit enum variant decodes to its name, which is not JSON.
 fn from_json_or_string(value: String) -> Value {
     serde_json::from_str(&value).unwrap_or(Value::String(value))
 }
