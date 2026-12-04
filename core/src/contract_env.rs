@@ -402,20 +402,27 @@ impl ContractEnv {
     /// # Arguments
     ///
     /// * `message` - The message to verify.
-    /// * `signature` - The signature to verify.
+    /// * `signature` - The signature to verify: a serialized [`Signature`](casper_types::crypto::Signature),
+    ///   a tag byte followed by the signature bytes, and nothing after them.
     /// * `public_key` - The public key to use for verification.
     ///
     /// # Returns
     ///
     /// `true` if the signature is valid, `false` otherwise.
+    ///
+    /// # Reverts
+    ///
+    /// With [`ExecutionError::CouldNotDeserializeSignature`] if `signature` is not exactly one
+    /// serialized signature: an unknown tag, too few bytes, or bytes left over after it.
     pub fn verify_signature(
         &self,
         message: &Bytes,
         signature: &Bytes,
         public_key: &PublicKey
     ) -> bool {
-        let (signature, _) = casper_types::crypto::Signature::from_bytes(signature.as_slice())
-            .unwrap_or_else(|_| self.revert(ExecutionError::CouldNotDeserializeSignature));
+        let signature: casper_types::crypto::Signature =
+            deserialize_from_slice(signature.as_slice())
+                .unwrap_or_else(|_| self.revert(ExecutionError::CouldNotDeserializeSignature));
         self.backend
             .borrow()
             .verify_signature(message, &signature, public_key)

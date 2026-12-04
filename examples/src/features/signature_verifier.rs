@@ -27,7 +27,8 @@ mod test {
             bytesrepr::{Bytes, FromBytes},
             PublicKey
         },
-        host::{Deployer, NoArgs}
+        host::{Deployer, NoArgs},
+        prelude::{ExecutionError, OdraError}
     };
 
     #[test]
@@ -43,6 +44,49 @@ mod test {
 
         let signature_verifier = SignatureVerifier::deploy(&test_env, NoArgs);
         assert!(signature_verifier.verify_signature(&message_bytes, &signature, &public_key));
+    }
+
+    #[test]
+    fn signature_with_trailing_bytes_is_rejected() {
+        let test_env = odra_test::env();
+        let message_bytes = Bytes::from("Message to be signed".as_bytes());
+        let account = test_env.get_account(0);
+        let signature = test_env.sign_message(&message_bytes, &account);
+        let public_key = test_env.public_key(&account);
+        let signature_verifier = SignatureVerifier::deploy(&test_env, NoArgs);
+
+        for suffix in [&[0u8][..], &[0xff, 0x01, 0x02]] {
+            let mut padded = signature.to_vec();
+            padded.extend_from_slice(suffix);
+            let padded = Bytes::from(padded);
+            assert_eq!(
+                signature_verifier.try_verify_signature(&message_bytes, &padded, &public_key),
+                Err(OdraError::ExecutionError(
+                    ExecutionError::CouldNotDeserializeSignature
+                ))
+            );
+        }
+
+        // The exact signature still verifies.
+        assert!(signature_verifier.verify_signature(&message_bytes, &signature, &public_key));
+    }
+
+    #[test]
+    fn truncated_signature_is_rejected() {
+        let test_env = odra_test::env();
+        let message_bytes = Bytes::from("Message to be signed".as_bytes());
+        let account = test_env.get_account(0);
+        let signature = test_env.sign_message(&message_bytes, &account);
+        let public_key = test_env.public_key(&account);
+        let signature_verifier = SignatureVerifier::deploy(&test_env, NoArgs);
+
+        let truncated = Bytes::from(&signature[..signature.len() - 1]);
+        assert_eq!(
+            signature_verifier.try_verify_signature(&message_bytes, &truncated, &public_key),
+            Err(OdraError::ExecutionError(
+                ExecutionError::CouldNotDeserializeSignature
+            ))
+        );
     }
 
     // The following test checks that the signature verification works with the signature produced
