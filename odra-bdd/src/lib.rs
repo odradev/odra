@@ -14,8 +14,11 @@ pub mod __private {
 use cucumber::{cli, codegen::WorldInventory, World};
 use std::fmt::Debug;
 
-/// Runs the feature files found at `path` (a file or a directory) and exits the process:
-/// with a failure if a step failed or has no definition.
+/// Runs the feature files found at `path` (a file or a directory).
+///
+/// If a step failed or has no definition, or a feature file could not be parsed, it panics with
+/// a summary of those failures, so the test target fails. Otherwise it returns:
+/// code after `run(...)` in `main` runs only when every scenario passed.
 ///
 /// It is the `main` of a test target with `harness = false`, so the arguments are those of
 /// `cargo test`: the first free argument selects the scenarios whose name, or whose feature's
