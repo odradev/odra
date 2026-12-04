@@ -126,8 +126,10 @@ mod tests {
         }
     }
 
+    // The probe is not a contract in `Odra.toml` and has no wasm: `odra_env()` runs it on OdraVM
+    // under `cargo odra test -b casper` too.
     fn setup() -> (AllowancesProbeHostRef, Address, Address) {
-        let env = odra_test::env();
+        let env = odra_test::odra_env();
         let (owner, spender) = (env.get_account(1), env.get_account(2));
         (AllowancesProbe::deploy(&env, NoArgs), owner, spender)
     }
