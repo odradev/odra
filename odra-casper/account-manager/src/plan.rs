@@ -27,9 +27,11 @@ pub enum ValidationError {
     SetAndRemoved(AccountHash),
     /// A key to remove is not an associated key.
     RemoveMissingKey(AccountHash),
-    /// The account would have more associated keys than the chain allows.
+    /// The account would have more associated keys than the chain allows. The wasm adds keys
+    /// before it removes any, so this counts the current keys plus the new ones, before the
+    /// removals.
     TooManyKeys {
-        /// Keys after the change.
+        /// The current keys plus the keys the change adds.
         count: usize
     },
     /// A threshold would be above the total weight of all keys, so nobody could reach it.
@@ -98,7 +100,9 @@ pub struct Plan {
 ///
 /// `own_keys` are the keys of whoever sends the change (the keys that will sign it); they are
 /// used only for warnings. Every check runs on the configuration after the change, so raising
-/// both thresholds at once is fine as long as the result is valid.
+/// both thresholds at once is fine as long as the result is valid. The exception is the number
+/// of keys: the wasm adds keys before it removes any, so a full account cannot swap a key in
+/// one change.
 pub fn plan(
     state: &AccountState,
     change: &AccountChange,
@@ -145,10 +149,16 @@ pub fn plan(
         after.key_management = threshold;
     }
 
-    if after.associated_keys.len() > MAX_ASSOCIATED_KEYS {
-        return Err(ValidationError::TooManyKeys {
-            count: after.associated_keys.len()
-        });
+    // The wasm adds every key before it removes any, so the account holds the current keys and
+    // the new ones at once: removing a key does not make room for a new one in the same change.
+    let peak_keys = state.associated_keys.len()
+        + change
+            .set_keys
+            .keys()
+            .filter(|key| !state.associated_keys.contains_key(key))
+            .count();
+    if peak_keys > MAX_ASSOCIATED_KEYS {
+        return Err(ValidationError::TooManyKeys { count: peak_keys });
     }
     let total_weight = after.total_weight();
     for (kind, threshold) in [
@@ -438,6 +448,33 @@ mod tests {
         assert_eq!(
             plan(&AccountState::new(key(1)), &change, &own(&[1])),
             Err(ValidationError::TooManyKeys { count: 101 })
+        );
+    }
+
+    #[test]
+    fn a_full_account_cannot_swap_a_key() {
+        // The wasm adds every key before it removes any, so a full account cannot take a new
+        // key even when another one goes in the same change.
+        let mut state = AccountState::new(key(1));
+        for n in 2..=100u8 {
+            state.associated_keys.insert(key(n), 1);
+        }
+        let swap = AccountChange::new().set_key(key(200), 1).remove_key(key(5));
+        assert_eq!(
+            plan(&state, &swap, &own(&[1])),
+            Err(ValidationError::TooManyKeys { count: 101 })
+        );
+        // Updating a key it has and removing another is fine: no key is added.
+        let update = AccountChange::new().set_key(key(4), 2).remove_key(key(5));
+        assert_eq!(
+            plan(&state, &update, &own(&[1])).map(|p| p.after.associated_keys.len()),
+            Ok(99)
+        );
+        // With one slot free, the new key fits before the removal.
+        state.associated_keys.remove(&key(100));
+        assert_eq!(
+            plan(&state, &swap, &own(&[1])).map(|p| p.after.associated_keys.len()),
+            Ok(99)
         );
     }
 
