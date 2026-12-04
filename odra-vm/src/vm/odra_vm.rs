@@ -781,7 +781,8 @@ mod tests {
     use std::rc::{Rc, Weak};
 
     use odra_core::casper_types::bytesrepr::FromBytes;
-    use odra_core::casper_types::{CLValue, RuntimeArgs, U512};
+    use odra_core::casper_types::{CLValue, PublicKey, RuntimeArgs, U512};
+    use odra_core::consts::{DEFAULT_BALANCE, DEFAULT_MINIMUM_DELEGATION_AMOUNT};
     use odra_core::{prelude::*, CallDef, VmError};
 
     use crate::vm::utils;
@@ -1251,6 +1252,90 @@ mod tests {
         let child = utils::contract_address_from_u32(2);
         assert!(vm.get_events_count(&child).is_err());
         assert!(vm.get_native_events_count(&child).is_err());
+    }
+
+    #[test]
+    fn undelegating_below_the_minimum_takes_the_whole_delegation_out_of_the_stake() {
+        // given a delegation 10 motes above the minimum
+        let vm = OdraVm::new();
+        let validator = vm.get_validator(0);
+        let delegator = vm.get_account(0);
+        let balance = vm.balance_of(&delegator);
+        let stake = validator_stake(&vm, &validator);
+        let minimum = U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        let ten = U512::from(10);
+        vm.delegate(validator.clone(), delegator, minimum + ten);
+
+        // when 20 motes are undelegated, which leaves less than the minimum
+        vm.undelegate(validator.clone(), delegator, ten * 2);
+
+        // then the whole delegation leaves the validator, as on Casper
+        assert_eq!(
+            vm.delegated_amount(delegator, validator.clone()),
+            U512::zero()
+        );
+        assert_eq!(validator_stake(&vm, &validator), stake);
+
+        // and comes back in one piece after the unbonding delay
+        vm.advance_with_auctions(vm.unbonding_delay() - 1);
+        assert_eq!(vm.balance_of(&delegator), balance - minimum - ten);
+        vm.advance_with_auctions(1);
+        assert_eq!(vm.balance_of(&delegator), balance);
+        assert!(vm.state.borrow().awaiting_transfers.is_empty());
+    }
+
+    #[test]
+    fn a_full_undelegation_queues_a_single_transfer() {
+        let vm = OdraVm::new();
+        let validator = vm.get_validator(0);
+        let delegator = vm.get_account(0);
+        let minimum = U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        vm.delegate(validator.clone(), delegator, minimum * 2);
+
+        // a full undelegation queues one transfer, no zero-amount one
+        vm.undelegate(validator.clone(), delegator, minimum * 2);
+
+        let amounts: Vec<U512> = vm
+            .state
+            .borrow()
+            .awaiting_transfers
+            .iter()
+            .map(|transfer| transfer.amount)
+            .collect();
+        assert_eq!(amounts, vec![minimum * 2]);
+    }
+
+    #[test]
+    fn a_delegation_undelegated_below_the_minimum_takes_no_reward_share() {
+        let minimum = U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        // big enough for a stake off by less than the minimum to change its reward
+        let delegated = U512::from(DEFAULT_BALANCE / 2);
+        let reward_after_an_auction = |undelegated_below_minimum: bool| {
+            // given a big delegation to the second validator
+            let vm = OdraVm::new();
+            let delegator = vm.get_account(1);
+            vm.delegate(vm.get_validator(1), delegator, delegated);
+            if undelegated_below_minimum {
+                // and another one to the first validator, undelegated below the minimum
+                let other = vm.get_account(0);
+                vm.delegate(vm.get_validator(0), other, minimum * 2);
+                vm.undelegate(vm.get_validator(0), other, minimum + 1);
+            }
+            vm.advance_with_auctions(vm.auction_delay());
+            vm.delegated_amount(delegator, vm.get_validator(1)) - delegated
+        };
+
+        // then the undelegated tokens no longer dilute the auction rewards
+        assert_eq!(
+            reward_after_an_auction(true),
+            reward_after_an_auction(false)
+        );
+    }
+
+    fn validator_stake(vm: &OdraVm, validator: &PublicKey) -> U512 {
+        vm.get_validator_info(validator.clone())
+            .unwrap()
+            .staked_amount
     }
 
     thread_local! {

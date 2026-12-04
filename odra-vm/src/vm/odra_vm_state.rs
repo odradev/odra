@@ -323,11 +323,20 @@ impl OdraVmState {
             .cloned()
             .unwrap_or_default();
         let new_delegation = delegation.checked_sub(amount).unwrap();
-        validators_delegations.insert(delegator, new_delegation);
 
         let mut validator_info = match self.validators.get(&validator) {
             None => ValidatorInfo::new(U512::zero(), DEFAULT_MINIMUM_DELEGATION_AMOUNT),
             Some(vi) => vi.clone()
+        };
+
+        // As in the Casper auction, a rest below the minimum delegation amount is unbonded too:
+        // the whole delegation leaves the validator's stake and comes back in one transfer.
+        let amount = if new_delegation < validator_info.minimum_delegation_amount.into() {
+            validators_delegations.remove(&delegator);
+            delegation
+        } else {
+            validators_delegations.insert(delegator, new_delegation);
+            amount
         };
 
         validator_info.set_staked_amount(validator_info.staked_amount.checked_sub(amount).unwrap());
@@ -339,19 +348,6 @@ impl OdraVmState {
             transfer_unlock
         };
         self.awaiting_transfers.push(transfer);
-
-        if new_delegation < validator_info.minimum_delegation_amount.into() {
-            // Undelegate everything, as we are below the minimum delegation amount
-            validators_delegations.remove(&delegator);
-
-            let transfer = AwaitingTransfer {
-                from: self.validator_account[&validator],
-                to: delegator,
-                amount: new_delegation,
-                transfer_unlock
-            };
-            self.awaiting_transfers.push(transfer);
-        }
 
         self.validators.insert(validator.clone(), validator_info);
     }

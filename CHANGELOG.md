@@ -179,6 +179,11 @@ Changelog for `odra`.
   `Decoding` error naming the variant. The tag is one byte on the wire, so such a variant could never be
   matched, and its low byte could match another variant. `#[odra::odra_type]` rejects such a discriminant
   at compile time (#732) (#846).
+- OdraVM: an undelegation that leaves less than the validator's minimum delegation takes the whole delegation
+  out of the validator's stake, as the Casper auction does. It used to return the rest but lower the stake only by
+  the requested amount, so the validator kept stake no delegation backed: `get_validator_info` reported it and
+  it diluted every later auction reward. The delegation now comes back in one transfer after the unbonding
+  delay, and a full undelegation no longer queues an extra zero-amount transfer (#781).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
