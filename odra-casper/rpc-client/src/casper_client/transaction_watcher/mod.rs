@@ -175,7 +175,8 @@ mod tests {
             gas_price_tolerance: 1,
             ttl: 300,
             state_root_hash: None,
-            account: None
+            account: None,
+            signing_transport: Default::default()
         };
         let mut watcher = TransactionWatcher::new(&configuration, Duration::from_secs(60));
         watcher.connect_timeout = connect_timeout;

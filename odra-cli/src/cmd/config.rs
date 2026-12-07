@@ -13,6 +13,7 @@ const ENV_NODE_ADDRESS: &str = "ODRA_CASPER_LIVENET_NODE_ADDRESS";
 const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
 const ENV_EVENTS_URL: &str = "ODRA_CASPER_LIVENET_EVENTS_URL";
 const ENV_SECRET_KEY_PATH: &str = "ODRA_CASPER_LIVENET_SECRET_KEY_PATH";
+use odra_casper_livenet_env::{ENV_ACCOUNT, ENV_SIGNING_TRANSPORT};
 
 /// Prints the resolved livenet configuration so a user can verify which network and account the
 /// CLI is bound to before sending anything. Only the secret key *path* is shown, never its content.
@@ -29,6 +30,10 @@ pub(crate) struct ConfigReport {
     chain_name: Option<String>,
     events_url: Option<String>,
     secret_key_path: Option<String>,
+    /// The account the transactions run as, when it is not the signing key's own.
+    account: Option<String>,
+    /// Where a transaction of a multisig account waits for the other signatures.
+    signing_transport: Option<String>,
     /// `None` when the configuration is incomplete; `problem` then says why.
     caller_address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,6 +52,12 @@ impl CmdOutput for ConfigReport {
             &self.secret_key_path,
             ENV_SECRET_KEY_PATH
         );
+        if let Some(account) = &self.account {
+            prettycli::info(&format!("  Account: {account}"));
+        }
+        if let Some(transport) = &self.signing_transport {
+            prettycli::info(&format!("  Signing transport: {transport}"));
+        }
         match &self.caller_address {
             Some(caller) => log(format!("Caller address:  {caller}")),
             None => prettycli::warn("Caller address:  <unavailable>")
@@ -78,6 +89,8 @@ impl ConfigCmd {
             chain_name: env_var(ENV_CHAIN_NAME),
             events_url: env_var(ENV_EVENTS_URL),
             secret_key_path: env_var(ENV_SECRET_KEY_PATH),
+            account: env_var(ENV_ACCOUNT),
+            signing_transport: env_var(ENV_SIGNING_TRANSPORT),
             caller_address,
             problem,
             contracts_file: get_default_contracts_file()

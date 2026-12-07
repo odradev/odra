@@ -1,6 +1,6 @@
 //! Transaction building and deployment methods.
 
-use crate::casper_client::multisig::SigningPlan;
+use crate::casper_client::multisig::{take_signing_round, SigningPlan};
 use crate::casper_client::rpc;
 use crate::casper_client::transaction_watcher::ProcessedTransaction;
 use crate::casper_client::Result;
@@ -246,8 +246,13 @@ impl super::CasperClient {
         let collect = plan.filter(|plan| !plan.reaches_deployment());
         if let Some(plan) = collect {
             if self.signing_transport.is_none() {
-                return Err(not_enough_weight(plan));
+                return Err(match &self.signing_transport_error {
+                    Some(why) => no_signing_transport(plan, why),
+                    None => not_enough_weight(plan)
+                });
             }
+            // Nothing is published when this would be one round of signatures too many.
+            take_signing_round(plan)?;
         }
 
         log::debug("[TX] Starting event watcher before sending transaction...");
@@ -268,6 +273,15 @@ impl super::CasperClient {
                     plan.missing_weight(),
                     plan.account.to_formatted_string(),
                     ttl
+                ));
+                if let Some(instructions) = self
+                    .signing_transport_config
+                    .instructions(&transaction_hash.to_hex_string())
+                {
+                    log::info(instructions);
+                }
+                log::info(format!(
+                    "Waiting until the node executes it (at most {ttl}, until it expires)."
                 ));
                 let wait = Duration::from_millis(ttl.millis());
                 (transaction_hash, watch.with_timeout(wait))
@@ -461,11 +475,25 @@ fn not_enough_weight(plan: &SigningPlan) -> LivenetError {
     LivenetError::ExecutionError(format!(
         "The loaded keys weigh {} of the {} that account {} needs to send a transaction \
          (its deployment threshold); {} more weight must sign. Collect the other signatures \
-         through a signing transport.",
+         through a signing transport: {}=cspr-cloud or offline:<dir> (odra-cli: CSPR.cloud by \
+         default, --offline <dir>).",
         plan.weight,
         plan.deployment,
         plan.account.to_formatted_string(),
-        plan.missing_weight()
+        plan.missing_weight(),
+        super::ENV_SIGNING_TRANSPORT
+    ))
+}
+
+/// The loaded keys do not reach `deployment` and the configured signing transport could not be
+/// built, for the reason `why`.
+fn no_signing_transport(plan: &SigningPlan, why: &str) -> LivenetError {
+    LivenetError::ExecutionError(format!(
+        "The loaded keys weigh {} of the {} that account {} needs to send a transaction, so it \
+         must wait for the other signatures, but the signing transport is not available: {why}",
+        plan.weight,
+        plan.deployment,
+        plan.account.to_formatted_string()
     ))
 }
 
@@ -563,7 +591,8 @@ mod tests {
             gas_price_tolerance: 1,
             ttl: 300,
             state_root_hash: None,
-            account: None
+            account: None,
+            signing_transport: Default::default()
         })
     }
 
@@ -834,7 +863,8 @@ mod tests {
             gas_price_tolerance: 1,
             ttl: 300,
             state_root_hash: None,
-            account: None
+            account: None,
+            signing_transport: Default::default()
         });
         client.watcher = TransactionWatcher::new(&client.configuration, timeout);
         client
@@ -1038,6 +1068,9 @@ mod tests {
 
     #[test]
     fn keys_below_deployment_hand_the_transaction_to_the_transport_and_wait_for_it() {
+        let _serial = crate::casper_client::multisig::ROUNDS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let node = FastNode::start(processed(100, None).execution_result);
         let mut client = account_client(&node.url);
         let published = Arc::new(Mutex::new(Vec::new()));
@@ -1080,6 +1113,9 @@ mod tests {
 
     #[test]
     fn with_no_local_weight_every_signature_comes_through_the_transport() {
+        let _serial = crate::casper_client::multisig::ROUNDS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         // The account's own key was removed: key 1 is loaded but signs nothing, and the
         // transaction reaches the transport unsigned; keys 2 and 3 sign it there.
         let node = FastNode::start(processed(100, None).execution_result);
@@ -1115,5 +1151,95 @@ mod tests {
         assert_eq!(node.requests(), vec!["GET /events", "POST /rpc"]);
         assert!(published.lock().unwrap()[0].approvals().is_empty());
         assert_eq!(client.last_transaction_gas(), U512::from(100));
+    }
+
+    #[test]
+    fn a_transaction_over_the_round_limit_is_refused_before_it_is_published() {
+        let _serial = crate::casper_client::multisig::ROUNDS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let node = FastNode::start(processed(100, None).execution_result);
+        let mut client = account_client(&node.url);
+        let published = Arc::new(Mutex::new(Vec::new()));
+        client.set_signing_transport(Box::new(AutoSubmit {
+            node_url: node.url.clone(),
+            other_signers: vec![key(1)],
+            published: published.clone()
+        }));
+        *client.max_ttl.borrow_mut() = Some(TimeDiff::from_seconds(5400));
+        let plan = multisig_plan(&[2], 1);
+        let send = |amount: u64| {
+            let unsigned = client
+                .new_transfer_transaction(
+                    Address::Account(AccountHash::new([2; 32])),
+                    U512::from(amount),
+                    Timestamp::now(),
+                    TimeDiff::from_seconds(5400)
+                )
+                .unwrap();
+            let transaction = client.sign_transaction(unsigned, Some(&plan));
+            crate::utils::block_on(client.submit(transaction, Some(&plan), GasEntry::Transfer))
+        };
+
+        {
+            let _limit = crate::casper_client::multisig::limit_signing_rounds(
+                1,
+                "scenario `pay` declares SINGLE_TX, so it may send one transaction"
+            );
+            send(1).unwrap();
+            match send(2) {
+                Err(LivenetError::ExecutionError(message)) => {
+                    assert!(
+                        message.starts_with(
+                            "Refused before sending: scenario `pay` declares SINGLE_TX"
+                        ),
+                        "{message}"
+                    );
+                    assert!(message.contains("another round of signatures"), "{message}");
+                }
+                other => panic!("unexpected {other:?}")
+            }
+            // The second one reached neither the transport nor the node.
+            assert_eq!(published.lock().unwrap().len(), 1);
+            assert_eq!(node.requests(), vec!["GET /events", "POST /rpc"]);
+        }
+
+        // Without the limit, transactions go to the transport again.
+        send(3).unwrap();
+        assert_eq!(published.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_configured_transport_that_cannot_be_built_is_reported_when_it_is_needed() {
+        // An offline directory under a file cannot be created.
+        let file = std::env::temp_dir().join(format!("odra-not-a-dir-{}", std::process::id()));
+        std::fs::write(&file, b"").unwrap();
+        let client = CasperClient::new(CasperClientConfiguration {
+            signing_transport: crate::casper_client::multisig::SigningTransportConfig::Offline(
+                file.join("sigs")
+            ),
+            ..account_client("http://localhost:1").configuration
+        });
+        std::fs::remove_file(&file).unwrap();
+        let plan = multisig_plan(&[2], 1);
+        let unsigned = client
+            .new_transfer_transaction(
+                Address::Account(AccountHash::new([2; 32])),
+                U512::from(1),
+                Timestamp::now(),
+                TimeDiff::from_seconds(300)
+            )
+            .unwrap();
+        let transaction = client.sign_transaction(unsigned, Some(&plan));
+        match crate::utils::block_on(client.submit(transaction, Some(&plan), GasEntry::Transfer)) {
+            Err(LivenetError::ExecutionError(message)) => {
+                assert!(message.contains("weigh 1 of the 2"), "{message}");
+                assert!(
+                    message.contains("the signing transport is not available: Couldn't create"),
+                    "{message}"
+                );
+            }
+            other => panic!("unexpected {other:?}")
+        }
     }
 }

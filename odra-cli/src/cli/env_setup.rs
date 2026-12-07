@@ -16,7 +16,7 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use odra::host::HostEnv;
-use odra_casper_livenet_env::LivenetError;
+use odra_casper_livenet_env::{LivenetError, SigningTransportConfig, ENV_SIGNING_TRANSPORT};
 
 const ENV_NODE_ADDRESS: &str = "ODRA_CASPER_LIVENET_NODE_ADDRESS";
 const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
@@ -238,7 +238,46 @@ pub(super) fn apply_state_root_hash_arg(args: impl IntoIterator<Item = String>) 
 }
 
 fn state_root_hash_arg(args: impl IntoIterator<Item = String>) -> Option<String> {
-    let flag = format!("--{}", crate::cmd::args::ARG_STATE_ROOT_HASH);
+    flag_value(crate::cmd::args::ARG_STATE_ROOT_HASH, args)
+}
+
+/// Chooses where a transaction of a multisig account waits for the other signatures before the
+/// host environment exists: `--offline <DIR>` writes it to a file in `DIR`; otherwise
+/// `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` from the environment or a `.env` file counts, and
+/// CSPR.cloud when it is not set. It only matters for an account whose loaded keys do not reach
+/// its `deployment` threshold.
+pub(super) fn apply_signing_transport_arg(args: impl IntoIterator<Item = String>) {
+    // The `.env` files first, so a transport set there is not overridden by the default.
+    odra_casper_livenet_env::load_env_files();
+    let current = std::env::var(ENV_SIGNING_TRANSPORT).ok();
+    let offline = flag_value(crate::cmd::args::ARG_OFFLINE, args).map(|dir| {
+        let dir = PathBuf::from(dir);
+        match std::env::current_dir() {
+            Ok(cwd) if dir.is_relative() => cwd.join(dir),
+            _ => dir
+        }
+    });
+    if let Some(value) = signing_transport_value(offline, current) {
+        std::env::set_var(ENV_SIGNING_TRANSPORT, value);
+    }
+}
+
+/// The value `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` gets: `offline:<dir>` with `--offline`,
+/// `cspr-cloud` when it is not set; `None` keeps the value it has.
+fn signing_transport_value(offline: Option<PathBuf>, current: Option<String>) -> Option<String> {
+    match (offline, current) {
+        (Some(dir), _) => Some(SigningTransportConfig::Offline(dir).to_env_value()),
+        (None, None) => Some(SigningTransportConfig::CsprCloud.to_env_value()),
+        (None, Some(value)) if value.trim().is_empty() => {
+            Some(SigningTransportConfig::CsprCloud.to_env_value())
+        }
+        (None, Some(_)) => None
+    }
+}
+
+/// The value of the global flag `--<name>`, as `--<name> <value>` or `--<name>=<value>`.
+fn flag_value(name: &str, args: impl IntoIterator<Item = String>) -> Option<String> {
+    let flag = format!("--{name}");
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         if arg == flag {
@@ -249,6 +288,47 @@ fn state_root_hash_arg(args: impl IntoIterator<Item = String>) -> Option<String>
         }
     }
     None
+}
+
+#[cfg(test)]
+mod signing_transport_tests {
+    use super::{flag_value, signing_transport_value};
+    use std::path::PathBuf;
+
+    #[test]
+    fn offline_wins_then_the_configured_transport_then_cspr_cloud() {
+        let dir = PathBuf::from("/tmp/signatures");
+        assert_eq!(
+            signing_transport_value(Some(dir.clone()), Some("cspr-cloud".to_string())),
+            Some("offline:/tmp/signatures".to_string())
+        );
+        assert_eq!(
+            signing_transport_value(None, Some("offline:/elsewhere".to_string())),
+            None
+        );
+        assert_eq!(
+            signing_transport_value(None, None),
+            Some("cspr-cloud".to_string())
+        );
+        assert_eq!(
+            signing_transport_value(None, Some(" ".to_string())),
+            Some("cspr-cloud".to_string())
+        );
+    }
+
+    #[test]
+    fn reads_the_offline_flag_in_both_forms() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            flag_value("offline", args(&["cli", "--offline", "sigs", "transfer"])),
+            Some("sigs".to_string())
+        );
+        assert_eq!(
+            flag_value("offline", args(&["cli", "transfer", "--offline=sigs"])),
+            Some("sigs".to_string())
+        );
+        assert_eq!(flag_value("offline", args(&["cli", "transfer"])), None);
+    }
 }
 
 #[cfg(test)]

@@ -341,7 +341,8 @@ mod tests {
                 gas_price_tolerance: 1,
                 ttl: 300,
                 state_root_hash: None,
-                account: None
+                account: None,
+                signing_transport: Default::default()
             }
         }
 
