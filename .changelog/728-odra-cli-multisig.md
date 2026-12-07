@@ -15,6 +15,12 @@
   of `odra-casper-rpc-client` and `odra-casper-livenet-env` (odra-cli enables it).
 - odra-cli: `config` shows the account and the signing transport.
 
+### Fixed
+- `odra-casper-signing`: a transaction file is written without the `parsed` field of its `CLValue`s and read with or
+  without it, and so is a transaction fetched from CSPR.cloud. casper-types writes `parsed` only with its
+  `json-schema` feature (on in odra-cli through casper-client) and refuses it without that feature (cargo-odra), so a
+  file written by odra-cli could not be signed with `cargo odra tx sign`. The field is not part of the hash.
+
 ### Changed
 - **Can break a build**: `CasperClientConfiguration` has a new field `signing_transport: SigningTransportConfig`; a
   configuration written out field by field needs `signing_transport: Default::default()`.

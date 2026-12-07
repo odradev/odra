@@ -326,7 +326,6 @@ mod tests {
 
     #[test]
     fn single_tx_defaults_to_false() {
-        assert!(!TestScenario::SINGLE_TX);
         assert!(ScenarioCmd::new(SingleTxScenario).single_tx);
         assert!(!ScenarioCmd::new(TestScenario).single_tx);
     }

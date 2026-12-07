@@ -286,6 +286,9 @@ fn read_answer(
 /// and a bare serde `TransactionV1` are read as well.
 pub(crate) fn parse_awaiting(text: &str, hash: &TransactionHash) -> Result<Transaction, String> {
     let mut value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    // The node's JSON may carry `parsed` in its CLValues, which casper-types reads only with its
+    // `json-schema` feature.
+    crate::file::without_parsed(&mut value);
     if let Some(data) = value.get_mut("data") {
         value = data.take();
     }

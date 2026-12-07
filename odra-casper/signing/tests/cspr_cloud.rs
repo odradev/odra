@@ -234,6 +234,26 @@ fn a_bad_approval_is_refused_before_any_request() {
 }
 
 #[test]
+fn fetch_reads_a_transaction_whose_values_carry_parsed() {
+    // The node's JSON as a node or odra-cli (casper-types with json-schema) writes it.
+    let transaction = merge(v1(), [sign(&v1(), &key(2))]).unwrap();
+    let mut json = node_json(&transaction);
+    let mut added = 0;
+    if let Some(args) = json["payload"]["fields"]["args"]["Named"].as_array_mut() {
+        for arg in args {
+            arg[1]["parsed"] = json!("x");
+            added += 1;
+        }
+    }
+    assert!(added > 0, "{json}");
+    let api = Server::start(vec![(200, json!({ "data": json }).to_string())]);
+    assert_eq!(
+        transport(&api).fetch(&transaction.hash()).unwrap(),
+        transaction
+    );
+}
+
+#[test]
 fn fetch_reads_the_transaction_with_its_approvals() {
     let transaction = merge(v1(), [sign(&v1(), &key(2))]).unwrap();
     let deploy = deploy();

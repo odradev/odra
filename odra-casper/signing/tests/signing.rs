@@ -282,6 +282,49 @@ fn the_file_keeps_the_transaction_and_its_signatures() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Adds `"parsed": "x"` to every CLValue in `value`, as casper-types writes it with its
+/// `json-schema` feature (and a node does); returns how many it changed.
+fn add_parsed(value: &mut serde_json::Value) -> usize {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut added = 0;
+            if map.contains_key("cl_type") && map.contains_key("bytes") {
+                map.insert("parsed".to_string(), serde_json::json!("x"));
+                added += 1;
+            }
+            added + map.values_mut().map(add_parsed).sum::<usize>()
+        }
+        serde_json::Value::Array(items) => items.iter_mut().map(add_parsed).sum(),
+        _ => 0
+    }
+}
+
+#[test]
+fn the_file_is_written_without_parsed_and_read_with_or_without_it() {
+    // odra-cli's casper-types writes `parsed` in CLValues (json-schema feature, through
+    // casper-client), cargo-odra's refuses it: a file must pass between them both ways.
+    let (_, keys) = account();
+    let dir = std::env::temp_dir().join(format!("odra-signing-parsed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tx.json");
+    let mut args = RuntimeArgs::new();
+    args.insert("amount", 5u64).unwrap();
+    args.insert("name", "dog".to_string()).unwrap();
+    let unsigned = session(b"\0asm with arguments", args, hash_of(&keys[0]));
+    let signed = merge(unsigned.clone(), [sign(&unsigned, &keys[0])]).unwrap();
+
+    write_transaction(&path, &signed).unwrap();
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(!written.contains("\"parsed\""), "{written}");
+    assert!(written.contains("\"cl_type\""));
+
+    let mut json: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert!(add_parsed(&mut json) > 0);
+    std::fs::write(&path, serde_json::to_string_pretty(&json).unwrap()).unwrap();
+    assert_eq!(read_transaction(&path).unwrap(), signed);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_file_transport_collects_approvals() {
     let (state, keys) = account();
