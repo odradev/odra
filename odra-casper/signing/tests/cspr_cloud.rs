@@ -154,6 +154,11 @@ fn created() -> (u16, String) {
     (201, r#"{"data":true}"#.to_string())
 }
 
+/// A `TransactionV1` in the node's JSON, as CSPR.cloud takes and returns it.
+fn node_json(transaction: &Transaction) -> serde_json::Value {
+    serde_json::to_value(transaction).unwrap()["Version1"].clone()
+}
+
 fn hex(transaction: &Transaction) -> String {
     let url = CsprCloudTransport::new("", "", "").url(&transaction.hash());
     url.rsplit('/').next().unwrap().to_string()
@@ -169,11 +174,15 @@ fn a_v1_is_created_on_awaiting_transactions() {
     assert_eq!(requests[0].method, "POST");
     assert_eq!(requests[0].path, "/awaiting-transactions");
     assert_eq!(requests[0].authorization.as_deref(), Some(TOKEN));
-    let Transaction::V1(inner) = &transaction else {
-        unreachable!()
-    };
-    // {"transaction": <TransactionV1>}: the body CSPR.cloud took on casper-test.
-    assert_eq!(requests[0].json(), json!({ "transaction": inner }));
+    // {"transaction": <TransactionV1 in the node's JSON>}: the body CSPR.cloud takes. A bare
+    // serde TransactionV1 (payload fields as raw bytes under "0".."3") gets a 500.
+    let body = requests[0].json();
+    assert_eq!(body, json!({ "transaction": node_json(&transaction) }));
+    let fields = &body["transaction"]["payload"]["fields"];
+    for name in ["args", "entry_point", "scheduling", "target"] {
+        assert!(fields.get(name).is_some(), "no {name} in {fields}");
+    }
+    assert!(fields.get("0").is_none(), "raw fields in {fields}");
 }
 
 #[test]
@@ -235,6 +244,13 @@ fn fetch_reads_the_transaction_with_its_approvals() {
         unreachable!()
     };
     let api = Server::start(vec![
+        // CSPR.cloud's answer for a V1 on casper-test.
+        (200, json!({ "data": node_json(&transaction) }).to_string()),
+        (
+            200,
+            json!({ "transaction": node_json(&transaction) }).to_string()
+        ),
+        // The bare serde form is still read.
         (200, json!({ "transaction": inner }).to_string()),
         (200, json!({ "data": { "transaction": inner } }).to_string()),
         (200, json!({ "data": transaction }).to_string()),
@@ -242,7 +258,7 @@ fn fetch_reads_the_transaction_with_its_approvals() {
         (200, json!({ "deploy": deploy_inner }).to_string()),
     ]);
     let transport = transport(&api);
-    for _ in 0..3 {
+    for _ in 0..5 {
         let fetched = transport.fetch(&transaction.hash()).unwrap();
         assert_eq!(fetched, transaction);
         assert_eq!(fetched.approvals().len(), 2);
@@ -255,10 +271,10 @@ fn fetch_reads_the_transaction_with_its_approvals() {
         format!("/awaiting-transactions/{}", hex(&transaction))
     );
     assert_eq!(
-        requests[3].path,
+        requests[5].path,
         format!("/awaiting-deploys/{}", hex(&deploy))
     );
-    assert_eq!(requests[3].authorization.as_deref(), Some(TOKEN));
+    assert_eq!(requests[5].authorization.as_deref(), Some(TOKEN));
 }
 
 #[test]

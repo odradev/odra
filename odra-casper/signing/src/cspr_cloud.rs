@@ -3,8 +3,11 @@
 //! The first signer creates the awaiting transaction, the other signers add their approvals, and
 //! CSPR.cloud sends the transaction to the network by itself once the approvals reach the
 //! account's threshold. A `TransactionV1` goes to `/awaiting-transactions` as
-//! `{"transaction": <TransactionV1>}`, a legacy `Deploy` to `/awaiting-deploys` as
-//! `{"deploy": <Deploy>}`; an approval is `{"signer", "signature"}` on `<path>/<hash>/approvals`.
+//! `{"transaction": <TransactionV1>}` in the node's JSON (the `Version1` value of a serialized
+//! `Transaction`, with `args`, `entry_point`, `scheduling` and `target` by name; CSPR.cloud
+//! answers 500 to a bare `TransactionV1`, whose payload fields are raw bytes under `"0".."3"`),
+//! a legacy `Deploy` to `/awaiting-deploys` as `{"deploy": <Deploy>}`; an approval is
+//! `{"signer", "signature"}` on `<path>/<hash>/approvals`.
 //! Both were checked on casper-test (odradev/odra#726); the V1 path is not in CSPR.cloud's public
 //! docs yet. The API is not on CSPR.cloud's free tier.
 //!
@@ -208,7 +211,7 @@ impl SigningTransport for CsprCloudTransport {
     fn publish(&self, transaction: &Transaction) -> Result<(), Error> {
         verify_transaction(transaction)?;
         let body = match transaction {
-            Transaction::V1(v1) => json!({ "transaction": v1 }),
+            Transaction::V1(_) => json!({ "transaction": v1_json(transaction)? }),
             Transaction::Deploy(deploy) => json!({ "deploy": deploy })
         };
         self.post(&self.collection(&transaction.hash()), &body)
@@ -238,6 +241,14 @@ impl SigningTransport for CsprCloudTransport {
     }
 }
 
+/// A `TransactionV1` in the node's JSON. casper-types writes the readable payload only when it
+/// serializes the whole `Transaction`; a bare `TransactionV1` keeps its fields as raw bytes.
+fn v1_json(transaction: &Transaction) -> Result<Value, Error> {
+    let mut value = serde_json::to_value(transaction)
+        .map_err(|error| Error::Invalid(format!("cannot serialize the transaction: {error}")))?;
+    Ok(value.get_mut("Version1").map(Value::take).unwrap_or(value))
+}
+
 /// The body of a 2xx answer; any other status is an [`Error::Http`] with the start of the body.
 fn read_answer(
     url: &str,
@@ -265,8 +276,9 @@ fn read_answer(
 }
 
 /// The transaction in a `GET <path>/<hash>` answer. The documented answer for a Deploy is
-/// `{"deploy": {...}}`; a `data` wrapper (as on the create and approval answers) and the
-/// `{"Version1": ...}` / `{"Deploy": ...}` forms are read as well.
+/// `{"deploy": {...}}`; CSPR.cloud answers a V1 with `{"data": <TransactionV1 in the node's
+/// JSON>}`. A `data` or `transaction` wrapper, the `{"Version1": ...}` / `{"Deploy": ...}` forms
+/// and a bare serde `TransactionV1` are read as well.
 pub(crate) fn parse_awaiting(text: &str, hash: &TransactionHash) -> Result<Transaction, String> {
     let mut value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     if let Some(data) = value.get_mut("data") {
@@ -283,9 +295,16 @@ pub(crate) fn parse_awaiting(text: &str, hash: &TransactionHash) -> Result<Trans
         serde_json::from_value::<Transaction>(value).map_err(|error| error.to_string())?
     } else {
         match hash {
-            TransactionHash::V1(_) => serde_json::from_value::<TransactionV1>(value)
-                .map(Transaction::V1)
-                .map_err(|error| format!("not a TransactionV1: {error}"))?,
+            // The node's JSON (what CSPR.cloud stores and returns), else the bare serde form.
+            TransactionHash::V1(_) => {
+                match serde_json::from_value::<Transaction>(json!({ "Version1": value.clone() })) {
+                    Ok(transaction) => transaction,
+                    // Report why the node's JSON did not parse, not why the raw form did not.
+                    Err(error) => serde_json::from_value::<TransactionV1>(value)
+                        .map(Transaction::V1)
+                        .map_err(|_| format!("not a TransactionV1: {error}"))?
+                }
+            }
             TransactionHash::Deploy(_) => serde_json::from_value::<Deploy>(value)
                 .map(Transaction::Deploy)
                 .map_err(|error| format!("not a Deploy: {error}"))?
