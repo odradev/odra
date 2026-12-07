@@ -2,7 +2,12 @@
 //!
 //! The first signer creates the awaiting transaction, the other signers add their approvals, and
 //! CSPR.cloud sends the transaction to the network by itself once the approvals reach the
-//! account's threshold. A `TransactionV1` goes to `/awaiting-transactions` as
+//! account's **`deployment`** threshold, which is what the node needs to accept it. CSPR.cloud
+//! does not know what the session does: a transaction that needs more weight to execute, such as
+//! a change of the account's keys or thresholds (`key_management`) when `key_management` is
+//! above `deployment`, is sent as soon as the approvals reach `deployment` (possibly at creation)
+//! and fails, the payment charged. Collect such signatures with [`crate::FileTransport`], or
+//! through CSPR.cloud only when `key_management == deployment`. A `TransactionV1` goes to `/awaiting-transactions` as
 //! `{"transaction": <TransactionV1>}` in the node's JSON (the `Version1` value of a serialized
 //! `Transaction`, with `args`, `entry_point`, `scheduling` and `target` by name; CSPR.cloud
 //! answers 500 to a bare `TransactionV1`, whose payload fields are raw bytes under `"0".."3"`),
@@ -162,7 +167,7 @@ impl CsprCloudTransport {
 
     /// Waits until the node has executed the transaction and returns how it ended, or fails with
     /// [`Error::Timeout`] after `timeout`. CSPR.cloud sends the transaction once its approvals
-    /// reach the threshold; until then the node does not know it.
+    /// reach the account's `deployment` threshold; until then the node does not know it.
     pub fn wait_for_execution(
         &self,
         hash: &TransactionHash,

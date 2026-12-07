@@ -25,8 +25,11 @@ without changing the hash.
 - `cspr_cloud::CsprCloudTransport` (feature `cspr-cloud`): the CSPR.cloud awaiting transaction API.
   The first signer creates the awaiting transaction (`/awaiting-transactions` for a
   `TransactionV1`, `/awaiting-deploys` for a `Deploy`), the others add their approvals, and
-  CSPR.cloud sends it to the network by itself once the approvals reach the threshold;
-  `wait_for_execution` reads the result from a node. It needs a CSPR.cloud access token (the API
+  CSPR.cloud sends it to the network by itself once the approvals reach the account's
+  `deployment` threshold; `wait_for_execution` reads the result from a node. CSPR.cloud does not
+  know what the session needs: a change of keys or thresholds (`key_management`) on an account
+  whose `key_management` is above `deployment` would be sent with too few signatures and fail,
+  the payment charged. Use `FileTransport` for those. It needs a CSPR.cloud access token (the API
   is not on the free tier) and uses blocking `ureq`, no async runtime.
 
 `examples/multisig-testnet.sh` (merged signatures sent to a node) and
