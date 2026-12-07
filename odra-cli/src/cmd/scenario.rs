@@ -8,6 +8,7 @@ use clap::{ArgMatches, Command};
 use odra::casper_types::{CLTyped, CLValue};
 use odra::schema::NamedCLTyped;
 use odra::{casper_types::bytesrepr::FromBytes, host::HostEnv, prelude::OdraError};
+use odra_casper_livenet_env::{limit_signing_rounds, SigningPlan, SigningRoundsGuard, ENV_ACCOUNT};
 use odra_schema::codec::CustomTypeSet;
 use thiserror::Error;
 
@@ -103,6 +104,7 @@ impl From<&ScenariosCmd> for Command {
 struct ScenarioCmd {
     name: String,
     description: String,
+    single_tx: bool,
     scenario: Box<dyn Scenario>
 }
 
@@ -111,8 +113,52 @@ impl ScenarioCmd {
         ScenarioCmd {
             name: S::NAME.to_string(),
             description: S::DESCRIPTION.to_string(),
+            single_tx: S::SINGLE_TX,
             scenario: Box::new(scenario)
         }
+    }
+
+    /// Applies [signing_rule] to the account set by `ODRA_CASPER_LIVENET_ACCOUNT`, read from the
+    /// node. Without that variable the active key sends on its own and nothing is read.
+    fn check_signing(&self) -> Result<Option<SigningRoundsGuard>> {
+        if std::env::var(ENV_ACCOUNT).map_or(true, |v| v.trim().is_empty()) {
+            return Ok(None);
+        }
+        let plan = odra_casper_livenet_env::signing_plan()
+            .map_err(|e| anyhow::anyhow!("Couldn't read the account: {}", e.error_message()))?;
+        Ok(signing_rule(&self.name, self.single_tx, plan.as_ref())?
+            .map(|reason| limit_signing_rounds(1, reason)))
+    }
+}
+
+/// Whether a scenario may run from the account of `plan` (`None`: the active key's own account).
+///
+/// When the loaded keys reach the account's `deployment` threshold, every transaction is sent
+/// directly and nothing changes. Otherwise each transaction waits for the other signers, and a
+/// scenario is plain Rust, so how many it sends is known only once it runs: only a scenario that
+/// declares [ScenarioMetadata::SINGLE_TX] runs, and the returned reason limits it to one round of
+/// signatures; any other is refused before it starts.
+fn signing_rule(name: &str, single_tx: bool, plan: Option<&SigningPlan>) -> Result<Option<String>> {
+    match plan {
+        Some(plan) if !plan.reaches_deployment() => {
+            if single_tx {
+                Ok(Some(format!(
+                    "scenario `{name}` declares SINGLE_TX, so it may send one transaction"
+                )))
+            } else {
+                Err(anyhow::anyhow!(
+                    "Scenario `{name}` does not run from account {}: the loaded keys weigh {} of \
+                     the {} it needs to send a transaction, so every transaction waits for the \
+                     other signers, and the scenario does not declare that it sends only one \
+                     (ScenarioMetadata::SINGLE_TX). A scenario that needs more than one round of \
+                     signatures is not supported.",
+                    plan.account.to_formatted_string(),
+                    plan.weight,
+                    plan.deployment
+                ))
+            }
+        }
+        _ => Ok(None)
     }
 }
 
@@ -126,6 +172,7 @@ impl OdraCommand for ScenarioCmd {
         _types: &CustomTypeSet,
         container: &DeployedContractsContainer
     ) -> Result<Self::Output> {
+        let _rounds = self.check_signing()?;
         let args = ScenarioArgs::new(args);
         env.set_captures_events(self.scenario.captures_events());
         self.scenario.run(env, container, args)?;
@@ -222,6 +269,13 @@ pub enum ArgError {
 pub trait ScenarioMetadata {
     const NAME: &'static str;
     const DESCRIPTION: &'static str;
+    /// The scenario sends at most one transaction (deploy, call or transfer).
+    ///
+    /// It matters only for a multisig account (`ODRA_CASPER_LIVENET_ACCOUNT`) whose loaded keys
+    /// do not reach its `deployment` threshold: each transaction then waits for the other
+    /// signers, and only a scenario declaring this runs; a second transaction stops it before
+    /// it is sent. An account the loaded keys can send from ignores it.
+    const SINGLE_TX: bool = false;
 }
 
 #[cfg(test)]
@@ -232,6 +286,68 @@ mod tests {
     use odra::host::{Deployer, HostRef, NoArgs};
     use odra::prelude::*;
     use odra::schema::casper_contract_schema::NamedCLType;
+
+    fn plan(weight: u32, deployment: u8) -> SigningPlan {
+        SigningPlan {
+            account: odra::casper_types::account::AccountHash::new([7; 32]),
+            signers: vec![],
+            weight,
+            deployment,
+            key_management: deployment,
+            skipped: vec![]
+        }
+    }
+
+    #[test]
+    fn an_account_the_keys_can_send_from_runs_every_scenario_unlimited() {
+        assert_eq!(signing_rule("s", false, None).unwrap(), None);
+        assert_eq!(signing_rule("s", true, None).unwrap(), None);
+        assert_eq!(signing_rule("s", false, Some(&plan(2, 2))).unwrap(), None);
+        assert_eq!(signing_rule("s", true, Some(&plan(3, 2))).unwrap(), None);
+    }
+
+    #[test]
+    fn a_multisig_account_refuses_a_scenario_without_single_tx() {
+        let error = signing_rule("launch", false, Some(&plan(1, 2)))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Scenario `launch` does not run"), "{error}");
+        assert!(error.contains("weigh 1 of the 2"), "{error}");
+        assert!(error.contains("SINGLE_TX"), "{error}");
+    }
+
+    #[test]
+    fn a_multisig_account_runs_a_single_tx_scenario_with_one_round() {
+        let reason = signing_rule("transfer", true, Some(&plan(0, 2)))
+            .unwrap()
+            .unwrap();
+        assert!(reason.contains("`transfer` declares SINGLE_TX"), "{reason}");
+    }
+
+    #[test]
+    fn single_tx_defaults_to_false() {
+        assert!(ScenarioCmd::new(SingleTxScenario).single_tx);
+        assert!(!ScenarioCmd::new(TestScenario).single_tx);
+    }
+
+    struct SingleTxScenario;
+
+    impl Scenario for SingleTxScenario {
+        fn run(
+            &self,
+            _env: &HostEnv,
+            _container: &DeployedContractsContainer,
+            _args: ScenarioArgs
+        ) -> core::result::Result<(), ScenarioError> {
+            Ok(())
+        }
+    }
+
+    impl ScenarioMetadata for SingleTxScenario {
+        const NAME: &'static str = "single";
+        const DESCRIPTION: &'static str = "Sends one transaction";
+        const SINGLE_TX: bool = true;
+    }
 
     struct TestScenario;
 

@@ -5,6 +5,11 @@
 //! sent as usual; when they do not, it goes to the [SigningTransport] set on the client (e.g.
 //! CSPR.cloud, which sends it once the other signers add their approvals) and the client waits
 //! for it until it expires.
+//!
+//! The transport comes from [SigningTransportConfig] (`ODRA_CASPER_LIVENET_SIGNING_TRANSPORT`) or
+//! from [CasperClient::set_signing_transport](super::CasperClient::set_signing_transport). How many
+//! transactions a process may hand to it can be limited with [limit_signing_rounds]: one round of
+//! signatures per command in odra-cli.
 
 use crate::casper_client::rpc;
 use crate::casper_client::Result;
@@ -15,12 +20,207 @@ use casper_client::rpcs::results::GetAccountResult;
 use casper_client::rpcs::AccountIdentifier;
 use casper_types::account::{Account, AccountHash};
 use casper_types::{InitiatorAddr, PublicKey, SecretKey, TimeDiff, Transaction};
-use odra_casper_signing::SigningTransport;
+use odra_casper_signing::{FileTransport, SigningTransport};
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// The longest TTL a node accepts when its chainspec cannot be read: `transactions.max_ttl` of the
 /// Casper 2.x chainspec. A transaction handed to a [SigningTransport] gets the node's `max_ttl`,
 /// so the other signers have as much time as possible.
 pub const DEFAULT_MAX_TTL: TimeDiff = TimeDiff::from_seconds(2 * 60 * 60);
+
+/// Where a transaction waits for the other signatures when the loaded keys do not reach the
+/// account's `deployment` threshold (`ODRA_CASPER_LIVENET_SIGNING_TRANSPORT`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum SigningTransportConfig {
+    /// Nowhere: such a transaction is refused before it is sent (unset or `none`).
+    #[default]
+    None,
+    /// An awaiting transaction on CSPR.cloud, which sends it once the signatures reach
+    /// `deployment` (`cspr-cloud`). Needs `CSPR_CLOUD_AUTH_TOKEN` and the chain `casper-test` or
+    /// `casper`.
+    CsprCloud,
+    /// A transaction file `<dir>/<hash>.json` for the other signers (`offline:<dir>`); the
+    /// directory is created if missing.
+    Offline(PathBuf)
+}
+
+impl SigningTransportConfig {
+    /// Reads the value of `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT`: `none`, `cspr-cloud` or
+    /// `offline:<dir>`.
+    pub fn parse(value: &str) -> Result<Self> {
+        let value = value.trim();
+        match value {
+            "" | "none" => Ok(SigningTransportConfig::None),
+            "cspr-cloud" => Ok(SigningTransportConfig::CsprCloud),
+            _ => match value.strip_prefix("offline:") {
+                Some(dir) if !dir.trim().is_empty() => {
+                    Ok(SigningTransportConfig::Offline(PathBuf::from(dir.trim())))
+                }
+                _ => Err(LivenetError::ClientError(format!(
+                    "{} must be none, cspr-cloud or offline:<dir>, not {value:?}",
+                    super::ENV_SIGNING_TRANSPORT
+                )))
+            }
+        }
+    }
+
+    /// The value of `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` that selects this transport.
+    pub fn to_env_value(&self) -> String {
+        match self {
+            SigningTransportConfig::None => "none".to_string(),
+            SigningTransportConfig::CsprCloud => "cspr-cloud".to_string(),
+            SigningTransportConfig::Offline(dir) => format!("offline:{}", dir.display())
+        }
+    }
+
+    /// The transport, built for the chain `chain_name` with the CSPR.cloud token `token`; `None`
+    /// for [SigningTransportConfig::None]. The error says why it cannot be built.
+    pub fn transport(
+        &self,
+        chain_name: &str,
+        token: Option<&str>
+    ) -> core::result::Result<Option<Box<dyn SigningTransport>>, String> {
+        match self {
+            SigningTransportConfig::None => Ok(None),
+            SigningTransportConfig::Offline(dir) => {
+                std::fs::create_dir_all(dir).map_err(|e| {
+                    format!(
+                        "Couldn't create the directory {} for the transaction files: {e}",
+                        dir.display()
+                    )
+                })?;
+                Ok(Some(Box::new(FileTransport::new(dir.clone()))))
+            }
+            SigningTransportConfig::CsprCloud => cspr_cloud_transport(chain_name, token)
+        }
+    }
+
+    /// What the other signers do with the transaction `hash` once it is published here.
+    pub fn instructions(&self, hash: &str) -> Option<String> {
+        match self {
+            SigningTransportConfig::None => None,
+            SigningTransportConfig::CsprCloud => Some(format!(
+                "It waits on CSPR.cloud as an awaiting transaction. The other signers add their \
+                 signatures with `cargo odra tx sign {hash}`; CSPR.cloud sends it once they reach \
+                 the deployment threshold."
+            )),
+            SigningTransportConfig::Offline(dir) => {
+                let file = dir.join(format!("{hash}.json"));
+                Some(format!(
+                    "It is written to {file}. Pass the file to the other signers: each runs \
+                     `cargo odra tx sign {file}`; then `cargo odra tx merge` collects the \
+                     signatures and `cargo odra tx send` sends it.",
+                    file = file.display()
+                ))
+            }
+        }
+    }
+}
+
+#[cfg(feature = "cspr-cloud")]
+fn cspr_cloud_transport(
+    chain_name: &str,
+    token: Option<&str>
+) -> core::result::Result<Option<Box<dyn SigningTransport>>, String> {
+    let token = token.ok_or_else(|| {
+        format!(
+            "CSPR.cloud needs an access token in {}. Without one, write the transaction to a \
+             file: {}=offline:<dir> (odra-cli --offline <dir>).",
+            super::ENV_CSPR_CLOUD_AUTH_TOKEN,
+            super::ENV_SIGNING_TRANSPORT
+        )
+    })?;
+    let transport = odra_casper_signing::cspr_cloud::CsprCloudTransport::for_chain(
+        chain_name, token
+    )
+    .map_err(|_| {
+        format!(
+            "CSPR.cloud keeps awaiting transactions only for the chains casper-test and \
+                 casper, not {chain_name}. Write the transaction to a file instead: \
+                 {}=offline:<dir> (odra-cli --offline <dir>).",
+            super::ENV_SIGNING_TRANSPORT
+        )
+    })?;
+    Ok(Some(Box::new(transport)))
+}
+
+#[cfg(not(feature = "cspr-cloud"))]
+fn cspr_cloud_transport(
+    _chain_name: &str,
+    _token: Option<&str>
+) -> core::result::Result<Option<Box<dyn SigningTransport>>, String> {
+    Err(format!(
+        "odra-casper-rpc-client was built without its cspr-cloud feature, so it cannot use \
+         CSPR.cloud. Enable the feature, or write the transaction to a file: \
+         {}=offline:<dir>.",
+        super::ENV_SIGNING_TRANSPORT
+    ))
+}
+
+/// How many more transactions this process may hand to a signing transport, and why it is
+/// limited. `None`: no limit.
+static SIGNING_ROUNDS: Mutex<Option<RoundLimit>> = Mutex::new(None);
+
+#[derive(Debug, Clone)]
+struct RoundLimit {
+    left: usize,
+    reason: String
+}
+
+/// Limits the transactions the whole process (every client, every thread) may hand to a signing
+/// transport, until the returned guard is dropped; the limit before it comes back then.
+/// Transactions sent directly do not count. `reason` goes into the error of a transaction that
+/// is refused, before it is sent, for going over the limit.
+///
+/// odra-cli allows one round of signatures per command: a scenario cannot know in advance how
+/// many transactions it sends, so a second one stops it instead of asking the other signers again.
+#[must_use = "the limit is lifted when the guard is dropped"]
+pub fn limit_signing_rounds(rounds: usize, reason: impl Into<String>) -> SigningRoundsGuard {
+    let mut limit = SIGNING_ROUNDS.lock().unwrap_or_else(|e| e.into_inner());
+    let previous = limit.replace(RoundLimit {
+        left: rounds,
+        reason: reason.into()
+    });
+    SigningRoundsGuard { previous }
+}
+
+/// Lifts the limit set by [limit_signing_rounds] when dropped, restoring the one before it.
+#[derive(Debug)]
+pub struct SigningRoundsGuard {
+    previous: Option<RoundLimit>
+}
+
+impl Drop for SigningRoundsGuard {
+    fn drop(&mut self) {
+        *SIGNING_ROUNDS.lock().unwrap_or_else(|e| e.into_inner()) = self.previous.take();
+    }
+}
+
+/// Serializes the tests that hand transactions to a transport, since the limit is process-wide.
+#[cfg(test)]
+pub(crate) static ROUNDS_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// Takes one round from the limit, or refuses the transaction when none is left.
+pub(crate) fn take_signing_round(plan: &SigningPlan) -> Result<()> {
+    let mut limit = SIGNING_ROUNDS.lock().unwrap_or_else(|e| e.into_inner());
+    match limit.as_mut() {
+        None => Ok(()),
+        Some(limit) if limit.left > 0 => {
+            limit.left -= 1;
+            Ok(())
+        }
+        Some(limit) => Err(LivenetError::ExecutionError(format!(
+            "Refused before sending: {}. This transaction would need another round of \
+             signatures from the other keys of account {} (the loaded keys weigh {} of the {} it \
+             needs).",
+            limit.reason,
+            plan.account.to_formatted_string(),
+            plan.weight,
+            plan.deployment
+        )))
+    }
+}
 
 /// Which of the loaded keys sign for the account, and whether their weight is enough.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +316,8 @@ impl super::CasperClient {
     /// signatures. Without one, such a transaction is refused before it is sent.
     pub fn set_signing_transport(&mut self, transport: Box<dyn SigningTransport>) {
         self.signing_transport = Some(transport);
+        self.signing_transport_error = None;
+        self.signing_transport_config = SigningTransportConfig::None;
     }
 
     /// The signing plan for the configured account, read from the node; `None` without
@@ -285,6 +487,104 @@ mod tests {
     }
 
     #[test]
+    fn the_signing_transport_is_read_from_its_variable() {
+        assert_eq!(
+            SigningTransportConfig::parse("").unwrap(),
+            SigningTransportConfig::None
+        );
+        assert_eq!(
+            SigningTransportConfig::parse("none").unwrap(),
+            SigningTransportConfig::None
+        );
+        assert_eq!(
+            SigningTransportConfig::parse(" cspr-cloud\n").unwrap(),
+            SigningTransportConfig::CsprCloud
+        );
+        let offline = SigningTransportConfig::parse("offline:/tmp/sigs").unwrap();
+        assert_eq!(
+            offline,
+            SigningTransportConfig::Offline(PathBuf::from("/tmp/sigs"))
+        );
+        assert_eq!(offline.to_env_value(), "offline:/tmp/sigs");
+        for wrong in ["offline:", "offline", "csprcloud", "file:/tmp"] {
+            let error = SigningTransportConfig::parse(wrong).unwrap_err();
+            assert!(
+                error
+                    .error_message()
+                    .contains("must be none, cspr-cloud or offline:<dir>"),
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_offline_transport_creates_its_directory_and_says_where_the_file_is() {
+        let dir = std::env::temp_dir().join(format!("odra-offline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = SigningTransportConfig::Offline(dir.clone());
+        assert!(config.transport("casper-net-1", None).unwrap().is_some());
+        assert!(dir.is_dir());
+        let instructions = config.instructions("ab12").unwrap();
+        assert!(
+            instructions.contains(&dir.join("ab12.json").display().to_string()),
+            "{instructions}"
+        );
+        assert!(
+            instructions.contains("cargo odra tx sign"),
+            "{instructions}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(SigningTransportConfig::None
+            .transport("casper-net-1", None)
+            .unwrap()
+            .is_none());
+        assert_eq!(SigningTransportConfig::None.instructions("ab12"), None);
+    }
+
+    #[cfg(feature = "cspr-cloud")]
+    #[test]
+    fn cspr_cloud_needs_a_token_and_a_public_chain() {
+        let config = SigningTransportConfig::CsprCloud;
+        let no_token = config.transport("casper-test", None).err().unwrap();
+        assert!(no_token.contains("CSPR_CLOUD_AUTH_TOKEN"), "{no_token}");
+        assert!(no_token.contains("offline:<dir>"), "{no_token}");
+        let local = config.transport("casper-net-1", Some("t")).err().unwrap();
+        assert!(local.contains("not casper-net-1"), "{local}");
+        assert!(config
+            .transport("casper-test", Some("t"))
+            .unwrap()
+            .is_some());
+        assert!(config
+            .instructions("ab12")
+            .unwrap()
+            .contains("cargo odra tx sign ab12"));
+    }
+
+    #[test]
+    fn a_round_limit_is_taken_and_the_one_before_comes_back() {
+        let _serial = ROUNDS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let plan = below_deployment();
+        {
+            let _outer = limit_signing_rounds(1, "outer");
+            {
+                let _inner = limit_signing_rounds(0, "inner");
+                let error = take_signing_round(&plan).unwrap_err().error_message();
+                assert!(
+                    error.starts_with("Refused before sending: inner."),
+                    "{error}"
+                );
+                assert!(error.contains("weigh 1 of the 3"), "{error}");
+            }
+            take_signing_round(&plan).unwrap();
+            let error = take_signing_round(&plan).unwrap_err().error_message();
+            assert!(error.contains("outer"), "{error}");
+        }
+        // No limit any more.
+        take_signing_round(&plan).unwrap();
+        take_signing_round(&plan).unwrap();
+    }
+
+    #[test]
     fn keys_below_deployment_are_a_multisig() {
         let plan = signing_plan(&account(3, 4), &[key(2)]);
         assert!(!plan.reaches_deployment());
@@ -359,7 +659,8 @@ mod tests {
             gas_price_tolerance: 1,
             ttl: 300,
             state_root_hash: None,
-            account: Some(hash(&key(1)))
+            account: Some(hash(&key(1))),
+            signing_transport: Default::default()
         });
         client.set_signing_transport(Box::new(odra_casper_signing::FileTransport::new(
             std::env::temp_dir()

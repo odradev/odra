@@ -11,6 +11,7 @@ pub const ARG_ATTACHED_VALUE: &str = "attached_value";
 pub const ARG_GAS: &str = "gas";
 pub const ARG_CONTRACTS: &str = "contracts-toml";
 pub const ARG_STATE_ROOT_HASH: &str = "state-root-hash";
+pub const ARG_OFFLINE: &str = "offline";
 pub const ARG_PRINT_EVENTS: &str = "print-events";
 pub const ARG_NUMBER: &str = "number";
 pub const ARG_JSON: &str = "json";
@@ -130,7 +131,8 @@ pub enum Arg {
     PrintEvents,
     DeployMode,
     Json,
-    StateRootHash
+    StateRootHash,
+    Offline
 }
 
 impl Arg {
@@ -143,7 +145,8 @@ impl Arg {
             Arg::PrintEvents => ARG_PRINT_EVENTS,
             Arg::DeployMode => ARG_DEPLOY_MODE,
             Arg::Json => ARG_JSON,
-            Arg::StateRootHash => ARG_STATE_ROOT_HASH
+            Arg::StateRootHash => ARG_STATE_ROOT_HASH,
+            Arg::Offline => ARG_OFFLINE
         }
     }
 }
@@ -158,7 +161,8 @@ impl From<Arg> for clap::Arg {
             Arg::PrintEvents => arg_print_events(),
             Arg::DeployMode => arg_deploy_mode(),
             Arg::Json => arg_json(),
-            Arg::StateRootHash => arg_state_root_hash()
+            Arg::StateRootHash => arg_state_root_hash(),
+            Arg::Offline => arg_offline()
         }
     }
 }
@@ -193,6 +197,21 @@ fn arg_state_root_hash() -> clap::Arg {
         .required(false)
         .global(true)
         .value_name("HEX")
+        .action(ArgAction::Set)
+}
+
+fn arg_offline() -> clap::Arg {
+    clap::Arg::new(ARG_OFFLINE)
+        .help(
+            "When the loaded keys do not reach the deployment threshold of the account \
+             (ODRA_CASPER_LIVENET_ACCOUNT), write the transaction to DIR/<hash>.json for the \
+             other signers instead of creating it on CSPR.cloud, and wait until it is executed."
+        )
+        .long(ARG_OFFLINE)
+        .required(false)
+        .global(true)
+        .value_name("DIR")
+        .value_parser(PathBufValueParser::new())
         .action(ArgAction::Set)
 }
 

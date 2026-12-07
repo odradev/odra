@@ -678,7 +678,8 @@ mod tests {
             gas_price_tolerance: 1,
             ttl: 60,
             state_root_hash: None,
-            account: None
+            account: None,
+            signing_transport: Default::default()
         };
         let host = Rc::new(LivenetHost::with_configuration(configuration));
         let env = HostEnv::new(host.clone());

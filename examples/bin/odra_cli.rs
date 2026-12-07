@@ -219,6 +219,9 @@ impl ScenarioMetadata for Erc20TransferScenario {
     const NAME: &'static str = "erc20-transfer";
     const DESCRIPTION: &'static str =
         "Transfers ERC20 tokens to an account and prints the balances";
+    // One `transfer` transaction (the balances are read without one), so it also runs from a
+    // multisig account whose other signers sign that one transaction.
+    const SINGLE_TX: bool = true;
 }
 
 /// Transfers and approves CEP-18 tokens (formerly `cep18_on_livenet`).

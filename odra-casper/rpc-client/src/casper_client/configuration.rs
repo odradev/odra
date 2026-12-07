@@ -1,8 +1,9 @@
+use crate::casper_client::multisig::SigningTransportConfig;
 use crate::casper_client::rpc::auth_headers;
 use crate::casper_client::{
     ENV_ACCOUNT, ENV_ACCOUNT_PREFIX, ENV_CHAIN_NAME, ENV_CSPR_CLOUD_AUTH_TOKEN, ENV_EVENTS_ADDRESS,
     ENV_GAS_PRICE_TOLERANCE, ENV_LIVENET_ENV_FILE, ENV_NODE_ADDRESS, ENV_SECRET_KEY,
-    ENV_STATE_ROOT_HASH, ENV_TTL
+    ENV_SIGNING_TRANSPORT, ENV_STATE_ROOT_HASH, ENV_TTL
 };
 use crate::error::LivenetError;
 use crate::log;
@@ -31,11 +32,17 @@ pub struct CasperClientConfiguration {
     pub state_root_hash: Option<Digest>,
     /// The account the transactions run as (`ODRA_CASPER_LIVENET_ACCOUNT`); the loaded keys are
     /// its associated keys and sign for it. `None`: the active key's own account.
-    pub account: Option<AccountHash>
+    pub account: Option<AccountHash>,
+    /// Where a transaction of [Self::account] waits for the other signatures when the loaded keys
+    /// do not reach its `deployment` threshold (`ODRA_CASPER_LIVENET_SIGNING_TRANSPORT`).
+    pub signing_transport: SigningTransportConfig
 }
 
 impl CasperClientConfiguration {
-    pub fn from_env() -> Result<Self, LivenetError> {
+    /// Loads the variables of the `.env` files [Self::from_env] reads (the file named by
+    /// `ODRA_CASPER_LIVENET_ENV`, then `.env`) into the process environment. A variable already
+    /// set is kept.
+    pub fn load_env_files() {
         // Check for additional .env file
         let additional_env_file = std::env::var(ENV_LIVENET_ENV_FILE);
 
@@ -46,6 +53,10 @@ impl CasperClientConfiguration {
 
         // Load .env
         dotenvy::dotenv().ok();
+    }
+
+    pub fn from_env() -> Result<Self, LivenetError> {
+        Self::load_env_files();
 
         // Initialize logging from environment variable
         log::init_log_level();
@@ -73,6 +84,11 @@ impl CasperClientConfiguration {
             .map(|value| parse_account_hash(&value))
             .transpose()?;
 
+        let signing_transport = get_optional_env_variable(ENV_SIGNING_TRANSPORT)
+            .map(|value| SigningTransportConfig::parse(&value))
+            .transpose()?
+            .unwrap_or_default();
+
         let cspr_cloud_auth_token = get_optional_env_variable(ENV_CSPR_CLOUD_AUTH_TOKEN);
         // Refused here rather than when the client builds its HTTP clients.
         auth_headers(cspr_cloud_auth_token.as_deref())?;
@@ -88,7 +104,8 @@ impl CasperClientConfiguration {
             gas_price_tolerance,
             ttl,
             state_root_hash,
-            account
+            account,
+            signing_transport
         })
     }
 

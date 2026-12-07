@@ -34,6 +34,11 @@ pub const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
 /// Environment variable holding the account hash the transactions run as, when it is not the
 /// account of the signing key (a multisig account): `account-hash-<hex>` or `<hex>`.
 pub const ENV_ACCOUNT: &str = "ODRA_CASPER_LIVENET_ACCOUNT";
+/// Environment variable choosing where a transaction waits for the other signatures when the
+/// loaded keys do not reach the account's `deployment` threshold: `none` (the default: such a
+/// transaction is refused), `cspr-cloud` or `offline:<dir>`, see
+/// [multisig::SigningTransportConfig].
+pub const ENV_SIGNING_TRANSPORT: &str = "ODRA_CASPER_LIVENET_SIGNING_TRANSPORT";
 /// Environment variable holding a filename prefix for additional accounts.
 pub const ENV_ACCOUNT_PREFIX: &str = "ODRA_CASPER_LIVENET_KEY_";
 /// Environment variable holding cspr.cloud auth token.
@@ -92,6 +97,12 @@ pub struct CasperClient {
     last_transaction_gas: RefCell<U512>,
     /// Where a transaction the loaded keys cannot send alone waits for the other signatures.
     signing_transport: Option<Box<dyn odra_casper_signing::SigningTransport>>,
+    /// Why the transport of the configuration could not be built; reported when a transaction
+    /// needs it.
+    signing_transport_error: Option<String>,
+    /// The configured transport [Self::signing_transport] was built from, to tell the user what
+    /// the other signers do; [multisig::SigningTransportConfig::None] for one set in code.
+    signing_transport_config: multisig::SigningTransportConfig,
     /// The node's `transactions.max_ttl`, read the first time a transaction goes to the signing
     /// transport.
     max_ttl: RefCell<Option<casper_types::TimeDiff>>
@@ -138,6 +149,15 @@ impl CasperClient {
                 base16::encode_lower(&digest)
             ));
         }
+        let (signing_transport, signing_transport_error) =
+            match configuration.signing_transport.transport(
+                &configuration.chain_name,
+                configuration.cspr_cloud_auth_token.as_deref()
+            ) {
+                Ok(transport) => (transport, None),
+                Err(e) => (None, Some(e))
+            };
+        let signing_transport_config = configuration.signing_transport.clone();
         CasperClient {
             pinned_state_root_hash: configuration.state_root_hash,
             http: rpc::rpc_http_client(configuration.cspr_cloud_auth_token.as_deref()),
@@ -150,7 +170,9 @@ impl CasperClient {
             native_events: RefCell::new(BTreeMap::new()),
             gas_report: RefCell::new(GasReport::new()),
             last_transaction_gas: RefCell::new(U512::zero()),
-            signing_transport: None,
+            signing_transport,
+            signing_transport_error,
+            signing_transport_config,
             max_ttl: RefCell::new(None)
         }
     }
@@ -316,7 +338,8 @@ mod tests {
             gas_price_tolerance: 1,
             ttl: 300,
             state_root_hash,
-            account: None
+            account: None,
+            signing_transport: Default::default()
         }
     }
 
