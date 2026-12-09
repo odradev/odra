@@ -668,14 +668,21 @@ impl OdraVm {
 
     /// Undelegates the given amount of tokens from a given validator.
     /// The amount will be transferred to the caller after the unbonding period.
+    /// As on Casper, the amount is capped at the delegation, and the call reverts if there is no
+    /// delegation.
     ///
     /// # Arguments
     ///
     /// * `validator` - The public key of the validator.
     /// * `amount` - The amount of tokens to undelegate.
     pub fn undelegate(&self, validator: PublicKey, delegator: Address, amount: U512) {
-        let mut state = self.state.borrow_mut();
-        state.undelegate(validator, delegator, amount);
+        let result = self
+            .state
+            .borrow_mut()
+            .undelegate(validator, delegator, amount);
+        if let Err(error) = result {
+            self.revert(error);
+        }
     }
 
     /// Gets the current auction delay.
@@ -782,7 +789,9 @@ mod tests {
 
     use odra_core::casper_types::bytesrepr::FromBytes;
     use odra_core::casper_types::{CLValue, PublicKey, RuntimeArgs, U512};
-    use odra_core::consts::{DEFAULT_BALANCE, DEFAULT_MINIMUM_DELEGATION_AMOUNT};
+    use odra_core::consts::{
+        DEFAULT_BALANCE, DEFAULT_MINIMUM_DELEGATION_AMOUNT, DEFAULT_REWARD_AMOUNT
+    };
     use odra_core::{prelude::*, CallDef, VmError};
 
     use crate::vm::utils;
@@ -1330,6 +1339,99 @@ mod tests {
             reward_after_an_auction(true),
             reward_after_an_auction(false)
         );
+    }
+
+    #[test]
+    fn delegating_keeps_the_validator_stake() {
+        let vm = OdraVm::new();
+        let validator = vm.get_validator(0);
+        let stake = validator_stake(&vm, &validator);
+        let minimum = U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+
+        // as on Casper, a delegation is not part of the validator's own stake
+        vm.delegate(validator.clone(), vm.get_account(0), minimum * 2);
+        assert_eq!(validator_stake(&vm, &validator), stake);
+        vm.undelegate(validator.clone(), vm.get_account(0), minimum);
+        assert_eq!(validator_stake(&vm, &validator), stake);
+    }
+
+    #[test]
+    fn the_auction_reward_is_split_between_the_validator_and_its_delegators() {
+        let vm = OdraVm::new();
+        let validator = vm.get_validator(0);
+        let delegator = vm.get_account(0);
+        let stake = validator_stake(&vm, &validator);
+        let delegated = U512::from(DEFAULT_BALANCE / 2);
+        vm.delegate(validator.clone(), delegator, delegated);
+        let other_stakes = (1..5)
+            .map(|i| validator_stake(&vm, &vm.get_validator(i)))
+            .fold(U512::zero(), |acc, stake| acc + stake);
+
+        vm.advance_with_auctions(vm.auction_delay());
+
+        // the validator earns on its own stake plus the delegations
+        let total = stake + delegated;
+        let reward = total * U512::from(DEFAULT_REWARD_AMOUNT) / (total + other_stakes);
+        let delegator_reward = delegated * reward / total;
+        assert_eq!(
+            vm.delegated_amount(delegator, validator.clone()),
+            delegated + delegator_reward
+        );
+        // and keeps what its delegators don't get
+        assert_eq!(
+            validator_stake(&vm, &validator),
+            stake + reward - delegator_reward
+        );
+    }
+
+    #[test]
+    fn undelegating_more_than_the_delegation_takes_the_whole_delegation() {
+        let vm = OdraVm::new();
+        let validator = vm.get_validator(0);
+        let delegator = vm.get_account(0);
+        let minimum = U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        vm.delegate(validator.clone(), delegator, minimum * 2);
+
+        // as on Casper, the amount is capped at the delegation
+        vm.undelegate(validator.clone(), delegator, minimum * 3);
+
+        assert_eq!(vm.delegated_amount(delegator, validator), U512::zero());
+        let amounts: Vec<U512> = vm
+            .state
+            .borrow()
+            .awaiting_transfers
+            .iter()
+            .map(|transfer| transfer.amount)
+            .collect();
+        assert_eq!(amounts, vec![minimum * 2]);
+    }
+
+    #[test]
+    fn undelegating_without_a_delegation_is_an_error() {
+        let vm = OdraVm::new();
+        let validator = vm.get_validator(0);
+        let delegator = vm.get_account(0);
+        let minimum = U512::from(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        let not_found = OdraError::VmError(VmError::Other(
+            "Casper ExecError: ApiError::AuctionError(DelegatorNotFound) [64520]".to_string()
+        ));
+
+        // no delegation at all
+        let result = vm
+            .state
+            .borrow_mut()
+            .undelegate(validator.clone(), delegator, minimum);
+        assert_eq!(result, Err(not_found.clone()));
+
+        // a delegation that was undelegated in full
+        vm.delegate(validator.clone(), delegator, minimum);
+        vm.undelegate(validator.clone(), delegator, minimum);
+        let result = vm
+            .state
+            .borrow_mut()
+            .undelegate(validator, delegator, U512::one());
+        assert_eq!(result, Err(not_found));
+        assert_eq!(vm.state.borrow().awaiting_transfers.len(), 1);
     }
 
     fn validator_stake(vm: &OdraVm, validator: &PublicKey) -> U512 {
