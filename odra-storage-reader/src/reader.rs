@@ -143,19 +143,27 @@ impl StorageReader {
     /// Decodes the value read from `location`.
     ///
     /// `cl_value` is the node's `CLValue` JSON as is (`stored_value.CLValue` of the RPC result).
+    /// The value must use all the stored bytes: bytes left after it mean it was read with the wrong
+    /// type (e.g. an outdated schema file), so they are an error, not ignored.
     pub fn decode(&self, cl_value: &Value, location: &Location) -> Result<String, Error> {
         let bytes = stored_bytes(cl_value, location)?;
-        codec::decode(&bytes, location.ty(), &self.types)
-            .map(|(value, _)| value)
-            .map_err(|e| Error::Decode {
-                reason: match e {
-                    DecodeError::UnknownType(name) => {
-                        format!("type `{name}` is not defined in the schema file")
-                    }
-                    e => e.to_string()
-                },
-                raw: hex::encode(&bytes)
+        let decode_error = |reason: String| Error::Decode {
+            reason,
+            raw: hex::encode(&bytes)
+        };
+        let (value, rest) = codec::decode(&bytes, location.ty(), &self.types).map_err(|e| {
+            decode_error(match e {
+                DecodeError::UnknownType(name) => {
+                    format!("type `{name}` is not defined in the schema file")
+                }
+                e => e.to_string()
             })
+        })?;
+        match rest.len() {
+            0 => Ok(value),
+            1 => Err(decode_error("1 byte left after the value".into())),
+            n => Err(decode_error(format!("{n} bytes left after the value")))
+        }
     }
 
     /// The hex-encoded bytes of the value read from `location`, without decoding them, e.g. for
