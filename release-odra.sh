@@ -9,6 +9,7 @@ cargo publish -p odra-macros
 cargo publish -p odra-vm
 cargo publish -p odra-casper-wasm-env
 cargo publish -p odra-schema
+cargo publish -p odra-storage-reader
 cargo publish -p odra
 cargo publish -p odra-casper-test-vm
 cargo publish -p odra-test
