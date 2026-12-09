@@ -1,4 +1,5 @@
 use crate::{
+    ast::parts_utils::gated_chain,
     ir::{EnumeratedTypedField, ModuleStructIR, VariantIR},
     utils
 };
@@ -16,11 +17,18 @@ impl ToTokens for SchemaErrorsItem {
     fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
         let module_ident = &self.module_ident;
 
+        let no_cfg = Vec::new();
         let errors = self
             .errors
             .iter()
-            .chain(self.fields.iter().map(|f| &f.ty))
-            .map(|ty| quote::quote!(.chain(<#ty as odra::schema::SchemaErrors>::schema_errors())))
+            .map(|ty| (&no_cfg, ty))
+            .chain(self.fields.iter().map(|f| (&f.cfg_attrs, &f.ty)))
+            .map(|(cfg_attrs, ty)| {
+                gated_chain(
+                    cfg_attrs,
+                    quote::quote!(<#ty as odra::schema::SchemaErrors>::schema_errors())
+                )
+            })
             .collect::<Vec<_>>();
 
         let item = quote::quote! {

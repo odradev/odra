@@ -28,6 +28,16 @@
       "access": "public"
     },
     {
+      "name": "calls",
+      "description": "How many times [CfgEntryPoints::set] was called.",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": "U32",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
       "name": "set",
       "description": "Stores `value`: its cfg is set, so it is an entry point.",
       "is_mutable": true,
@@ -81,7 +91,13 @@
     "fields": [
       {
         "name": "value",
-        "index": 1,
+        "index": 2,
+        "kind": "value",
+        "ty": "U32"
+      },
+      {
+        "name": "calls",
+        "index": 3,
         "kind": "value",
         "ty": "U32"
       }

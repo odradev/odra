@@ -2,6 +2,7 @@ use proc_macro2::{Ident, TokenStream};
 use quote::{quote, ToTokens};
 
 use crate::{
+    ast::parts_utils::gated_chain,
     ir::{ModuleStructIR, TypeIR},
     utils
 };
@@ -23,7 +24,8 @@ enum EventSources {
     /// its fields, each field type counted once.
     Module {
         declared: Vec<syn::Type>,
-        field_types: Vec<syn::Type>
+        /// Each with the `#[cfg]`s of its field.
+        field_types: Vec<(Vec<syn::Attribute>, syn::Type)>
     }
 }
 
@@ -97,11 +99,18 @@ impl ToTokens for HasEventsImplItem {
                 let into_events = declared.iter().map(into_event);
                 let field_events = field_types
                     .iter()
-                    .map(|ty| quote!(.chain(<#ty as odra::contract_def::HasEvents>::events())));
+                    .map(|(cfg_attrs, ty)| {
+                        gated_chain(cfg_attrs, quote!(<#ty as odra::contract_def::HasEvents>::events()))
+                    });
                 let inserts = declared.iter().map(insert_schema);
                 let extends = field_types
                     .iter()
-                    .map(|ty| quote!(#result.extend(<#ty as odra::contract_def::HasEvents>::event_schemas());));
+                    .map(|(cfg_attrs, ty)| {
+                        quote! {
+                            #(#cfg_attrs)*
+                            #result.extend(<#ty as odra::contract_def::HasEvents>::event_schemas());
+                        }
+                    });
                 let schema_stmts = inserts.chain(extends).collect::<Vec<_>>();
                 let event_schemas_body = if schema_stmts.is_empty() {
                     quote!(odra::prelude::BTreeMap::new())
