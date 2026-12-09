@@ -297,6 +297,17 @@ pub mod mock {
         TypeIR::try_from(&ty).unwrap()
     }
 
+    pub fn custom_struct_with_cfg_field() -> TypeIR {
+        let ty = quote!(
+            struct MyType {
+                a: String,
+                #[cfg(feature = "extra")]
+                b: u32
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
     pub fn custom_enum() -> TypeIR {
         let ty = quote!(
             enum MyType {
@@ -333,6 +344,20 @@ pub mod mock {
                 C(),
                 /// Description of D
                 D {}
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
+    pub fn custom_complex_enum_with_cfg_field() -> TypeIR {
+        let ty = quote!(
+            enum MyType {
+                A {
+                    #[cfg(feature = "extra")]
+                    a: Point,
+                    b: u32
+                },
+                B(u32)
             }
         );
         TypeIR::try_from(&ty).unwrap()

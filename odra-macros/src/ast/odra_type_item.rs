@@ -3,7 +3,7 @@ use quote::{format_ident, quote, ToTokens};
 
 use crate::{
     ast::{events_item::HasEventsImplItem, schema::SchemaCustomTypeItem},
-    ir::{TypeIR, TypeKind, VariantIR},
+    ir::{TypeField, TypeIR, TypeKind, VariantIR},
     utils
 };
 
@@ -86,10 +86,10 @@ impl OdraTypeItem {
 
         let body = match &self.kind {
             TypeKind::Struct { fields } => {
-                let names = fields.iter().map(|(name, _)| name).collect::<Vec<_>>();
+                let (cfgs, names) = struct_fields(fields);
                 quote! {
-                    #(let (#names, #bytes) = odra::casper_types::bytesrepr::FromBytes::from_bytes(#bytes)?;)*
-                    Ok((Self { #(#names),* }, #bytes))
+                    #(#cfgs let (#names, #bytes) = odra::casper_types::bytesrepr::FromBytes::from_bytes(#bytes)?;)*
+                    Ok((Self { #(#cfgs #names),* }, #bytes))
                 }
             }
             TypeKind::UnitEnum { variants } => {
@@ -108,11 +108,11 @@ impl OdraTypeItem {
             TypeKind::Enum { variants } => {
                 let arms = variants.iter().enumerate().map(|(index, v)| {
                     let index = index as u8;
-                    let names = variant_field_names(v);
+                    let (cfgs, names) = variant_fields(v);
                     let value = variant_constructor(v);
                     quote! {
                         #index => {
-                            #(let (#names, #bytes) = odra::casper_types::bytesrepr::FromBytes::from_bytes(#bytes)?;)*
+                            #(#cfgs let (#names, #bytes) = odra::casper_types::bytesrepr::FromBytes::from_bytes(#bytes)?;)*
                             Ok((#value, #bytes))
                         }
                     }
@@ -144,16 +144,23 @@ impl OdraTypeItem {
 
         let (to_bytes_body, serialized_length_body) = match &self.kind {
             TypeKind::Struct { fields } => {
-                let names = fields.iter().map(|(name, _)| name).collect::<Vec<_>>();
+                let (cfgs, names) = struct_fields(fields);
+                let writes = gated_stmts(&cfgs, names.iter().map(|name| {
+                    quote!(#result.extend(odra::casper_types::bytesrepr::ToBytes::to_bytes(&self.#name)?);)
+                }));
+                let lengths = gated_stmts(
+                    &cfgs,
+                    names.iter().map(|name| quote!(#result += self.#name.serialized_length();))
+                );
                 (
                     quote! {
                         let mut #result = odra::prelude::vec::Vec::with_capacity(self.serialized_length());
-                        #(#result.extend(odra::casper_types::bytesrepr::ToBytes::to_bytes(&self.#names)?);)*
+                        #(#writes)*
                         Ok(#result)
                     },
                     quote! {
                         let mut #result = 0;
-                        #(#result += self.#names.serialized_length();)*
+                        #(#lengths)*
                         #result
                     }
                 )
@@ -166,19 +173,37 @@ impl OdraTypeItem {
                 let to_bytes_arms = variants.iter().enumerate().map(|(index, v)| {
                     let index = index as u8;
                     let pattern = variant_pattern(v);
-                    let names = variant_field_names(v);
+                    let (cfgs, names) = variant_fields(v);
+                    let writes = gated_stmts(
+                        &cfgs,
+                        names.iter().map(|name| quote!(#result.extend_from_slice(&#name.to_bytes()?);))
+                    );
                     quote! {
                         #pattern => {
                             let mut #result = odra::prelude::vec![#index];
-                            #(#result.extend_from_slice(&#names.to_bytes()?);)*
+                            #(#writes)*
                             Ok(#result)
                         }
                     }
                 });
                 let length_arms = variants.iter().map(|v| {
                     let pattern = variant_pattern(v);
-                    let names = variant_field_names(v);
-                    quote!(#pattern => #u8_len #(+ #names.serialized_length())*)
+                    let (cfgs, names) = variant_fields(v);
+                    // A sum cannot leave out a term behind a cfg, statements can.
+                    match cfgs.iter().all(TokenStream::is_empty) {
+                        true => quote!(#pattern => #u8_len #(+ #names.serialized_length())*),
+                        false => {
+                            let lengths = gated_stmts(
+                                &cfgs,
+                                names.iter().map(|name| quote!(#result += #name.serialized_length();))
+                            );
+                            quote!(#pattern => {
+                                let mut #result = #u8_len;
+                                #(#lengths)*
+                                #result
+                            })
+                        }
+                    }
                 });
                 (
                     quote!(match self { #(#to_bytes_arms),* }),
@@ -218,40 +243,72 @@ impl OdraTypeItem {
     }
 }
 
-/// The names the variant's fields are bound to: their own for named fields, `f0`, `f1`, .. for
-/// a tuple variant.
-fn variant_field_names(variant: &VariantIR) -> Vec<Ident> {
-    variant
-        .fields
+/// The struct's fields: each one's `#[cfg]`s, to put before every statement, pattern field and
+/// struct field that uses it, and its name.
+fn struct_fields(fields: &[TypeField]) -> (Vec<TokenStream>, Vec<Ident>) {
+    fields
         .iter()
-        .enumerate()
-        .map(|(index, field)| match &field.ident {
-            Some(ident) => ident.clone(),
-            None => format_ident!("f{}", index)
+        .map(|f| {
+            let cfg_attrs = &f.cfg_attrs;
+            (quote!(#(#cfg_attrs)*), f.ident.clone())
+        })
+        .unzip()
+}
+
+/// Each statement behind its field's cfg, as a block: a `#[cfg]` on an expression statement is
+/// unstable, on a block it is not. A statement of a field without cfg stays as it is.
+fn gated_stmts(
+    cfgs: &[TokenStream],
+    stmts: impl Iterator<Item = TokenStream>
+) -> Vec<TokenStream> {
+    cfgs.iter()
+        .zip(stmts)
+        .map(|(cfg, stmt)| match cfg.is_empty() {
+            true => stmt,
+            false => quote!(#cfg { #stmt })
         })
         .collect()
 }
 
+/// The variant's fields: each one's `#[cfg]`s, as in [struct_fields], and the name it is bound
+/// to: its own for a named field, `f0`, `f1`, .. for a tuple variant (whose fields have no cfg,
+/// see `TypeIR`).
+fn variant_fields(variant: &VariantIR) -> (Vec<TokenStream>, Vec<Ident>) {
+    variant
+        .fields
+        .iter()
+        .enumerate()
+        .map(|(index, field)| {
+            let cfg_attrs = utils::attr::cfg_attrs(&field.attrs);
+            let name = match &field.ident {
+                Some(ident) => ident.clone(),
+                None => format_ident!("f{}", index)
+            };
+            (quote!(#(#cfg_attrs)*), name)
+        })
+        .unzip()
+}
+
 /// `Self::A { a, b }`, `Self::B(f0, f1)` or `Self::C`, matching the variant with its fields
-/// bound to [variant_field_names].
+/// bound to [variant_fields].
 fn variant_pattern(variant: &VariantIR) -> TokenStream {
     let ident = &variant.ident;
-    let names = variant_field_names(variant);
+    let (cfgs, names) = variant_fields(variant);
     match &variant.fields {
         syn::Fields::Unit => quote!(Self::#ident),
-        syn::Fields::Named(_) => quote!(Self::#ident { #(#names),* }),
+        syn::Fields::Named(_) => quote!(Self::#ident { #(#cfgs #names),* }),
         syn::Fields::Unnamed(_) => quote!(Self::#ident(#(#names),*))
     }
 }
 
-/// The variant built from the bound [variant_field_names]; for a unit variant, the same tokens
-/// as its pattern.
+/// The variant built from the bound [variant_fields]; for a unit variant, the same tokens as its
+/// pattern.
 fn variant_constructor(variant: &VariantIR) -> TokenStream {
     let ident = &variant.ident;
-    let names = variant_field_names(variant);
+    let (cfgs, names) = variant_fields(variant);
     match &variant.fields {
         syn::Fields::Unit => quote!(Self::#ident),
-        syn::Fields::Named(_) => quote!(Self::#ident { #(#names,)* }),
+        syn::Fields::Named(_) => quote!(Self::#ident { #(#cfgs #names,)* }),
         syn::Fields::Unnamed(_) => quote!(Self::#ident(#(#names,)*))
     }
 }

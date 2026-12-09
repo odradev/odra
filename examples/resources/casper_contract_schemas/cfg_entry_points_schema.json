@@ -14,7 +14,26 @@
   "homepage": "https://odra.dev/docs",
   "contract_name": "CfgEntryPoints",
   "contract_version": "2.11.0",
-  "types": [],
+  "types": [
+    {
+      "struct": {
+        "name": "Reading",
+        "description": null,
+        "members": [
+          {
+            "name": "value",
+            "description": null,
+            "ty": "U32"
+          },
+          {
+            "name": "calls",
+            "description": null,
+            "ty": "U32"
+          }
+        ]
+      }
+    }
+  ],
   "errors": [],
   "entry_points": [
     {
@@ -34,6 +53,18 @@
       "is_payable": false,
       "arguments": [],
       "return_ty": "U32",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
+      "name": "last",
+      "description": "The value and the number of calls of the last [CfgEntryPoints::set], if any.",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": {
+        "Option": "Reading"
+      },
       "is_contract_context": true,
       "access": "public"
     },
@@ -100,6 +131,14 @@
         "index": 3,
         "kind": "value",
         "ty": "U32"
+      },
+      {
+        "name": "last",
+        "index": 4,
+        "kind": "value",
+        "ty": {
+          "Option": "Reading"
+        }
       }
     ]
   }
