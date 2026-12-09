@@ -5,10 +5,10 @@ use anyhow::Result;
 use odra_core::callstack::{Callstack, CallstackElement};
 use odra_core::casper_types::account::AccountHash;
 use odra_core::casper_types::bytesrepr::Error;
-use odra_core::casper_types::system::auction::ValidatorBid;
+use odra_core::casper_types::system::auction::{Error as AuctionError, ValidatorBid};
 use odra_core::casper_types::{
     bytesrepr::{Bytes, FromBytes, ToBytes},
-    PublicKey, SecretKey, U512
+    ApiError, PublicKey, SecretKey, U512
 };
 use odra_core::consts::{
     DEFAULT_BALANCE, DEFAULT_BID_AMOUNT, DEFAULT_MINIMUM_DELEGATION_AMOUNT, DEFAULT_REWARD_AMOUNT
@@ -22,6 +22,13 @@ use std::fmt::format;
 
 // TODO: Set it to a value corresponding to the auction delay in the Casper VM
 pub const ODRA_VM_AUCTION_DELAY: u64 = 41000;
+
+/// The error of an undelegation without a delegation: the Casper auction's `DelegatorNotFound`,
+/// as CasperVM reports it.
+fn delegator_not_found() -> OdraError {
+    let error = ApiError::from(AuctionError::DelegatorNotFound);
+    OdraError::VmError(VmError::Other(format!("Casper ExecError: {error}")))
+}
 
 /// Struct holding the information about a transfer that is awaiting to be processed.
 /// It should be executed when the block_time is greater than the block_time of the transfer.
@@ -283,7 +290,8 @@ impl OdraVmState {
 
         // Process the collected delegations
         for (delegator, amount) in delegations_to_remove {
-            self.undelegate(validator.clone(), delegator, amount);
+            self.undelegate(validator.clone(), delegator, amount)
+                .expect("the delegation exists");
         }
 
         self.removed_validators.push(validator.clone());
@@ -300,46 +308,48 @@ impl OdraVmState {
             .unwrap_or_default();
         validators_delegations.insert(delegator, delegation + amount);
 
-        let mut validator_info = self.validators.get(&validator).cloned().unwrap();
-        validator_info.set_staked_amount(validator_info.staked_amount + amount);
-
-        self.validators.insert(validator.clone(), validator_info);
-
+        // As on Casper, a delegation is a bid of its own: the validator's stake stays as it is.
         let validator_account = self.validator_account.get(&validator).cloned().unwrap();
 
         self.transfer(&delegator, &validator_account, &amount)
             .unwrap();
     }
 
-    pub fn undelegate(&mut self, validator: PublicKey, delegator: Address, amount: U512) {
+    pub fn undelegate(
+        &mut self,
+        validator: PublicKey,
+        delegator: Address,
+        amount: U512
+    ) -> Result<(), OdraError> {
         if self.removed_validators.contains(&validator) {
             panic!("Validator is disabled");
         }
 
         let transfer_unlock = self.block_time + self.unbonding_period();
-        let validators_delegations = self.delegations.entry(validator.clone()).or_default();
-        let delegation = validators_delegations
-            .get(&delegator)
-            .cloned()
-            .unwrap_or_default();
-        let new_delegation = delegation.checked_sub(amount).unwrap();
-
-        let mut validator_info = match self.validators.get(&validator) {
-            None => ValidatorInfo::new(U512::zero(), DEFAULT_MINIMUM_DELEGATION_AMOUNT),
-            Some(vi) => vi.clone()
+        let minimum_delegation_amount = self
+            .validators
+            .get(&validator)
+            .map(|validator_info| validator_info.minimum_delegation_amount)
+            .unwrap_or(DEFAULT_MINIMUM_DELEGATION_AMOUNT);
+        // As in the Casper auction, there is nothing to undelegate without a delegation.
+        let Some(validators_delegations) = self.delegations.get_mut(&validator) else {
+            return Err(delegator_not_found());
         };
+        let Some(delegation) = validators_delegations.get(&delegator).cloned() else {
+            return Err(delegator_not_found());
+        };
+        // The Casper auction cannot unbond more than the delegation, so it caps the amount.
+        let new_delegation = delegation - amount.min(delegation);
 
         // As in the Casper auction, a rest below the minimum delegation amount is unbonded too:
-        // the whole delegation leaves the validator's stake and comes back in one transfer.
-        let amount = if new_delegation < validator_info.minimum_delegation_amount.into() {
+        // the whole delegation comes back in one transfer.
+        let amount = if new_delegation < minimum_delegation_amount.into() {
             validators_delegations.remove(&delegator);
             delegation
         } else {
             validators_delegations.insert(delegator, new_delegation);
-            amount
+            delegation - new_delegation
         };
-
-        validator_info.set_staked_amount(validator_info.staked_amount.checked_sub(amount).unwrap());
 
         let transfer = AwaitingTransfer {
             from: self.validator_account[&validator],
@@ -348,8 +358,18 @@ impl OdraVmState {
             transfer_unlock
         };
         self.awaiting_transfers.push(transfer);
+        Ok(())
+    }
 
-        self.validators.insert(validator.clone(), validator_info);
+    /// The validator's own stake plus the delegations to it: its weight in the auction.
+    fn total_stake(&self, validator: &PublicKey, validator_info: &ValidatorInfo) -> U512 {
+        self.delegations
+            .get(validator)
+            .into_iter()
+            .flat_map(|delegations| delegations.values())
+            .fold(validator_info.staked_amount, |acc, delegation| {
+                acc + *delegation
+            })
     }
 
     pub fn attach_value(&mut self, amount: U512) {
@@ -447,39 +467,39 @@ impl OdraVmState {
         // Run auctions and distribute rewards one at a time
         // to each validator which has a delegation
         for _ in 0..num_auctions {
-            let total_staked = self
+            let stakes: BTreeMap<PublicKey, U512> = self
                 .validators
+                .iter()
+                .map(|(validator, validator_info)| {
+                    (
+                        validator.clone(),
+                        self.total_stake(validator, validator_info)
+                    )
+                })
+                .collect();
+            let total_staked = stakes
                 .values()
-                .fold(U512::zero(), |acc, validator_info| {
-                    acc + validator_info.staked_amount
-                });
-            self.validators
-                .iter_mut()
-                .for_each(|(validator, validator_info)| {
-                    if validator_info.staked_amount.is_zero() {
-                        return;
+                .fold(U512::zero(), |acc, stake| acc + *stake);
+            for (validator, validator_info) in self.validators.iter_mut() {
+                let stake = stakes[validator];
+                if stake.is_zero() {
+                    continue;
+                }
+
+                let validator_reward = (stake * auction_total_reward) / total_staked;
+
+                let mut delegators_reward = U512::zero();
+                if let Some(delegations) = self.delegations.get_mut(validator) {
+                    for delegator_amount in delegations.values_mut() {
+                        let delegator_reward = (*delegator_amount * validator_reward) / stake;
+                        *delegator_amount += delegator_reward;
+                        delegators_reward += delegator_reward;
                     }
+                }
 
-                    let validator_reward =
-                        (validator_info.staked_amount * auction_total_reward) / total_staked;
-
-                    let mut delegations = match self.delegations.get(validator) {
-                        None => BTreeMap::new(),
-                        Some(delegation) => delegation.clone()
-                    };
-
-                    delegations
-                        .iter_mut()
-                        .for_each(|(delegator_address, delegator_amount)| {
-                            let delegator_reward = (*delegator_amount * validator_reward)
-                                / validator_info.staked_amount;
-                            *delegator_amount += delegator_reward;
-                        });
-
-                    self.delegations.insert(validator.clone(), delegations);
-
-                    validator_info.staked_amount += validator_reward;
-                });
+                // The rest of the reward goes to the validator's own stake.
+                validator_info.staked_amount += validator_reward - delegators_reward;
+            }
         }
 
         // Update the block time

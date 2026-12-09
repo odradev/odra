@@ -179,19 +179,18 @@ impl CasperVm {
 
     /// Returns the delegated amount.
     pub fn delegated_amount(&mut self, delegator: Address, validator: PublicKey) -> U512 {
-        let purse_uref = self.get_main_purse(delegator);
-        let account_hash = validator.to_account_hash();
-
-        let bid = self
-            .context
+        // A contract delegates from its main purse, so its bid is the one of that purse.
+        let delegator_kind = DelegatorKind::Purse(self.get_main_purse(delegator).addr());
+        self.context
             .get_bids()
             .into_iter()
-            .find(|bid| bid.validator_public_key() == validator && bid.is_delegator());
-
-        match bid {
-            None => U512::zero(),
-            Some(bid_kind) => bid_kind.staked_amount().unwrap_or_default()
-        }
+            .find(|bid| {
+                bid.is_delegator()
+                    && bid.validator_public_key() == validator
+                    && bid.delegator_kind().as_ref() == Some(&delegator_kind)
+            })
+            .and_then(|bid| bid.staked_amount())
+            .unwrap_or_default()
     }
 
     fn total_delegated_amount(&mut self, validator: PublicKey) -> U512 {
