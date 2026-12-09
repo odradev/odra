@@ -14,13 +14,17 @@ use casper_client::{
 };
 use casper_types::{
     bytesrepr::{Bytes, FromBytes, ToBytes},
+    contracts::Contract,
     execution::{Effects, TransformKindV2},
     runtime_args, Deploy, Digest, ExecutableDeployItem, Key, PackageHash, PricingMode, RuntimeArgs,
     SecretKey, StoredValue, TimeDiff, Timestamp, Transaction, TransactionRuntimeParams,
     TransferTarget, URef, U512
 };
 use js_sys::Date;
-use odra_core::{consts::RESULT_KEY, prelude::Address};
+use odra_core::{
+    consts::{CONTRACT_MAIN_PURSE, RESULT_KEY},
+    prelude::Address
+};
 use thiserror::Error;
 use wasm_bindgen::prelude::*;
 
@@ -346,19 +350,20 @@ impl OdraWasmClient {
         .stored_value)
     }
 
-    /// Gets an uref for a main purse of an account or a contract.
-    async fn get_main_purse(&self, address: &Address) -> Result<URef, JsError> {
+    /// Gets an uref for a main purse of an account or a contract; `None` for a contract that
+    /// has no main purse yet.
+    async fn get_main_purse(&self, address: &Address) -> Result<Option<URef>, JsError> {
         let purse_uref_value = self.query_global_state(address.as_key(), None).await?;
 
         let result = match purse_uref_value {
-            StoredValue::CLValue(value) => value.into_t().map_err(|_| {
+            StoredValue::CLValue(value) => value.into_t().map(Some).map_err(|_| {
                 ClientError::ReadGlobalStateError(format!(
                     "Couldn't get CLValue for address: {:?}",
                     address.to_formatted_string()
                 ))
             }),
-            StoredValue::AddressableEntity(entity) => Ok(entity.main_purse()),
-            StoredValue::Account(account) => Ok(account.main_purse()),
+            StoredValue::AddressableEntity(entity) => Ok(Some(entity.main_purse())),
+            StoredValue::Account(account) => Ok(Some(account.main_purse())),
             StoredValue::ContractPackage(contract_package) => {
                 let last_version = contract_package.current_contract_hash().ok_or(
                     ClientError::ReadGlobalStateError(format!(
@@ -370,14 +375,7 @@ impl OdraWasmClient {
                     .query_global_state(Key::Hash(last_version.value()), None)
                     .await?;
                 match maybe_contract {
-                    StoredValue::Contract(contract) => contract
-                        .named_keys()
-                        .get("__contract_main_purse")
-                        .and_then(|v| v.into_uref())
-                        .ok_or(ClientError::ReadGlobalStateError(format!(
-                            "Couldn't get main purse for address: {:?}",
-                            address.to_formatted_string()
-                        ))),
+                    StoredValue::Contract(contract) => contract_main_purse(&contract, address),
                     _ => Err(ClientError::ReadGlobalStateError(format!(
                         "Couldn't get main purse for address: {:?}",
                         address.to_formatted_string()
@@ -392,10 +390,13 @@ impl OdraWasmClient {
         Ok(result)
     }
 
+    /// The balance of an account or a contract; zero for a contract without a main purse yet,
+    /// as `self_balance` answers on chain.
     async fn get_balance(&self, address: Address) -> Result<U512, JsError> {
+        let Some(purse) = self.get_main_purse(&address).await? else {
+            return Ok(U512::zero());
+        };
         let state_root_hash = self.get_state_root_hash().await?;
-
-        let purse = self.get_main_purse(&address).await?;
 
         let result = casper_client::get_balance(
             self.rpc_id(),
@@ -596,6 +597,24 @@ fn secret_key() -> Result<SecretKey, ClientError> {
     SecretKey::from_pem(SECRET_KEY_PEM).map_err(|e| ClientError::InvalidSecretKey(e.to_string()))
 }
 
+/// The main purse of an Odra contract. Odra creates `__contract_main_purse` the first time the
+/// contract needs a purse (a payable call, a transfer, `self_balance` in a transaction), so a
+/// contract that has not moved CSPR yet has none: `Ok(None)`.
+fn contract_main_purse(
+    contract: &Contract,
+    address: &Address
+) -> Result<Option<URef>, ClientError> {
+    match contract.named_keys().get(CONTRACT_MAIN_PURSE) {
+        None => Ok(None),
+        Some(key) => key.into_uref().map(Some).ok_or_else(|| {
+            ClientError::ReadGlobalStateError(format!(
+                "{CONTRACT_MAIN_PURSE} named key is not a URef for address: {:?}",
+                address.to_formatted_string()
+            ))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -695,5 +714,33 @@ mod tests {
                 account.to_formatted_string()
             )
         );
+    }
+    fn contract_with(named_keys: NamedKeys) -> Contract {
+        Contract::new(
+            casper_types::contracts::ContractPackageHash::new([5; 32]),
+            casper_types::ContractWasmHash::new([6; 32]),
+            named_keys,
+            casper_types::contracts::EntryPoints::new(),
+            casper_types::ProtocolVersion::from_parts(2, 0, 0)
+        )
+    }
+
+    /// A contract that has not moved CSPR yet has no purse: its balance is zero, not an error.
+    #[test]
+    fn a_contract_without_a_main_purse_has_none() {
+        let address = Address::Contract(casper_types::contracts::ContractPackageHash::new([5; 32]));
+        let contract = contract_with(NamedKeys::new());
+        assert!(matches!(contract_main_purse(&contract, &address), Ok(None)));
+
+        let purse = URef::new([8; 32], AccessRights::READ_ADD_WRITE);
+        let mut named_keys = NamedKeys::new();
+        named_keys.insert(CONTRACT_MAIN_PURSE.to_string(), Key::URef(purse));
+        let contract = contract_with(named_keys);
+        assert!(matches!(contract_main_purse(&contract, &address), Ok(Some(p)) if p == purse));
+
+        let mut named_keys = NamedKeys::new();
+        named_keys.insert(CONTRACT_MAIN_PURSE.to_string(), Key::Hash([9; 32]));
+        let contract = contract_with(named_keys);
+        assert!(contract_main_purse(&contract, &address).is_err());
     }
 }
