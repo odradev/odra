@@ -5,11 +5,17 @@ use std::{
 
 use crate::{
     cspr_click::{get_account, AccountInfo, CsprClick, SignResult, TransactionResult},
+    rpc::{self, Endpoint},
     types::{Address as WasmAddress, IntoWasmValue, PublicKey, Verbosity, U512 as WasmU512}
 };
 use casper_client::{
     cli::{DeployBuilder, TransactionV1Builder},
-    rpcs::GlobalStateIdentifier,
+    rpcs::{
+        results::{
+            GetBalanceResult, GetStateRootHashResult, QueryGlobalStateResult, SpeculativeExecResult
+        },
+        GlobalStateIdentifier
+    },
     JsonRpcId
 };
 use casper_types::{
@@ -77,8 +83,10 @@ pub fn default_payment() -> u64 {
 #[derive(Clone)]
 #[wasm_bindgen]
 pub struct OdraWasmClient {
-    node_address: String,
-    speculative_node_address: String,
+    node: Endpoint,
+    speculative_node: Endpoint,
+    /// Kept for the constructor's signature: `casper-client` printed nothing in wasm either.
+    #[allow(dead_code)]
     verbosity: Verbosity,
     chain_name: String,
     ttl: u32
@@ -95,12 +103,34 @@ impl OdraWasmClient {
         verbosity: Option<Verbosity>
     ) -> Self {
         OdraWasmClient {
-            node_address,
-            speculative_node_address,
+            node: Endpoint::new(node_address),
+            speculative_node: Endpoint::new(speculative_node_address),
             verbosity: verbosity.unwrap_or(Verbosity::Low),
             chain_name: chain_name.unwrap_or(CHAIN_TESTNET.into()),
             ttl: ttl.unwrap_or(DEFAULT_TTL)
         }
+    }
+
+    /// Sets the HTTP headers sent with every request to the node (`nodeAddress`: balances and
+    /// the state the client reads), replacing the ones set before; `{}` or `null` removes them.
+    /// For CSPR.cloud: `{ Authorization: "<access token>" }`; through CSPR.click's proxy:
+    /// `{ Authorization: proxy.RpcDigestToken }`. Contract clients made from this client earlier
+    /// send them too. Fails, changing nothing, on a name or value HTTP does not allow.
+    #[wasm_bindgen(js_name = "setNodeHeaders")]
+    pub fn set_node_headers(&self, headers: JsValue) -> Result<(), JsError> {
+        self.node
+            .set_headers(headers_from_js(headers)?)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Sets the HTTP headers sent with every getter call to the speculative execution node
+    /// (`speculativeNodeAddress`), as [setNodeHeaders](Self::set_node_headers) does for the node.
+    /// Kept apart, so a token for one service is never sent to another.
+    #[wasm_bindgen(js_name = "setSpeculativeNodeHeaders")]
+    pub fn set_speculative_node_headers(&self, headers: JsValue) -> Result<(), JsError> {
+        self.speculative_node
+            .set_headers(headers_from_js(headers)?)
+            .map_err(|e| JsError::new(&e))
     }
 
     /// Returns the balance of the specified address.
@@ -203,14 +233,6 @@ impl OdraWasmClient {
 }
 
 impl OdraWasmClient {
-    fn node_address(&self) -> &str {
-        &self.node_address
-    }
-
-    fn verbosity(&self) -> Verbosity {
-        self.verbosity
-    }
-
     fn rpc_id(&self) -> JsonRpcId {
         JsonRpcId::String("1".to_string())
     }
@@ -267,15 +289,16 @@ impl OdraWasmClient {
 
         let sk = secret_key()?;
         let signed_deploy = self.new_proxy_deploy(&sk, args).await?;
-        let result = casper_client::speculative_exec(
-            self.rpc_id(),
-            &self.speculative_node_address,
-            self.verbosity().into(),
-            signed_deploy
-        )
-        .await?
-        .result
-        .execution_result;
+        let result = self
+            .speculative_node
+            .call::<SpeculativeExecResult>(
+                self.rpc_id(),
+                rpc::SPECULATIVE_EXEC,
+                rpc::params::speculative_exec(&signed_deploy)
+            )
+            .await?
+            .result
+            .execution_result;
 
         if let Some(ref error) = result.error {
             return Err(JsError::new(&format!(
@@ -315,16 +338,12 @@ impl OdraWasmClient {
 
 impl OdraWasmClient {
     async fn get_state_root_hash(&self) -> Result<Digest, JsError> {
-        casper_client::get_state_root_hash(
-            self.rpc_id(),
-            self.node_address(),
-            self.verbosity().into(),
-            None
-        )
-        .await?
-        .result
-        .state_root_hash
-        .ok_or(JsError::new("State root hash is None"))
+        self.node
+            .call::<GetStateRootHashResult>(self.rpc_id(), rpc::GET_STATE_ROOT_HASH, None)
+            .await?
+            .result
+            .state_root_hash
+            .ok_or(JsError::new("State root hash is None"))
     }
 
     async fn query_global_state(
@@ -337,17 +356,20 @@ impl OdraWasmClient {
             Some(string) => vec![string]
         };
         let digest = self.get_state_root_hash().await?;
-        Ok(casper_client::query_global_state(
-            self.rpc_id(),
-            self.node_address(),
-            self.verbosity().into(),
-            GlobalStateIdentifier::StateRootHash(digest),
-            key,
-            path
-        )
-        .await?
-        .result
-        .stored_value)
+        Ok(self
+            .node
+            .call::<QueryGlobalStateResult>(
+                self.rpc_id(),
+                rpc::QUERY_GLOBAL_STATE,
+                rpc::params::query_global_state(
+                    &GlobalStateIdentifier::StateRootHash(digest),
+                    &key,
+                    &path
+                )
+            )
+            .await?
+            .result
+            .stored_value)
     }
 
     /// Gets an uref for a main purse of an account or a contract; `None` for a contract that
@@ -398,14 +420,14 @@ impl OdraWasmClient {
         };
         let state_root_hash = self.get_state_root_hash().await?;
 
-        let result = casper_client::get_balance(
-            self.rpc_id(),
-            self.node_address(),
-            self.verbosity().into(),
-            state_root_hash,
-            purse
-        )
-        .await?;
+        let result = self
+            .node
+            .call::<GetBalanceResult>(
+                self.rpc_id(),
+                rpc::GET_BALANCE,
+                rpc::params::get_balance(state_root_hash, purse)
+            )
+            .await?;
 
         Ok(result.result.balance_value)
     }
@@ -613,6 +635,20 @@ fn contract_main_purse(
             ))
         })
     }
+}
+
+/// The headers given to `setNodeHeaders`/`setSpeculativeNodeHeaders`: an object of strings, or
+/// `null`/`undefined` for none.
+fn headers_from_js(
+    headers: JsValue
+) -> Result<std::collections::BTreeMap<String, String>, JsError> {
+    use gloo_utils::format::JsValueSerdeExt;
+    if headers.is_null() || headers.is_undefined() {
+        return Ok(Default::default());
+    }
+    headers.into_serde().map_err(|_| {
+        JsError::new("headers must be an object of strings, e.g. { Authorization: token }")
+    })
 }
 
 #[cfg(test)]
