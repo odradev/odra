@@ -189,6 +189,11 @@ Changelog for `odra`.
   Odra's `state` dictionary. Named dictionaries (CEP-18's, or one a layout declares with
   `odra::schema::dictionary`) store plain values, so a `Vec<u8>`/`Bytes` item there lost its length prefix:
   `decode` failed and `decodeRaw` returned the bytes without it (#782).
+- Livenet: `HostEnv::delegated_amount(account, validator)` (`CasperClient::delegated_amount`) reads the stake an
+  account delegated with its public key, as `casper-client` and wallets delegate (`BidAddr::DelegatedAccount`).
+  It read the delegation of the account's main purse (`BidAddr::DelegatedPurse`), so an account delegator read
+  zero. A contract still reads the delegation of its main purse, the way `ContractEnv::delegate` delegates
+  (#792).
 
 ### Changed
 - **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
