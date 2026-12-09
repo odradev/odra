@@ -6,6 +6,7 @@ pub mod cspr_click;
 mod examples;
 mod extensions;
 pub mod js;
+mod rpc;
 pub mod types;
 mod utils;
 
