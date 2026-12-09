@@ -155,7 +155,7 @@ mod tests {
             "--voucher.payment.payment_id",
             "id_001",
             "--voucher.payment.amount",
-            "666motes",
+            "666",
             "--voucher.names.label",
             "kpob",
             "--voucher.names.owner",
