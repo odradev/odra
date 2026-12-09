@@ -101,7 +101,7 @@ impl From<CommandArg> for clap::Arg {
         let value_hint = if let Some(ref variants) = enum_variants {
             types::format_variant_list(variants)
         } else {
-            odra_schema::codec::format_type_hint(&ty)
+            crate::parser::arg_type_hint(&ty)
         };
 
         let base = clap::Arg::new(&name)

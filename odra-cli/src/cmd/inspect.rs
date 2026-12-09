@@ -147,7 +147,7 @@ impl ContractSchema {
                     .iter()
                     .map(|a| ArgReport {
                         name: a.name.clone(),
-                        ty: odra_schema::codec::format_type_hint(&a.ty.0)
+                        ty: crate::parser::arg_type_hint(&a.ty.0)
                     })
                     .collect(),
                 return_type: odra_schema::codec::format_type_hint(&ep.return_ty.0),
