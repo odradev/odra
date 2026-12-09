@@ -9,5 +9,10 @@ pub enum Error {
     #[error("Invalid schema path")]
     InvalidSchemaPath,
     #[error("Failed to deserialize schema JSON: {0}")]
-    SchemaDeserializationError(#[from] serde_json::Error)
+    SchemaDeserializationError(#[from] serde_json::Error),
+    #[error("`{command}` failed: {status}")]
+    CommandFailed {
+        command: String,
+        status: std::process::ExitStatus
+    }
 }
