@@ -6,7 +6,8 @@ mod livenet_host;
 use livenet_host::LivenetHost;
 use odra_casper_rpc_client::casper_client::configuration::CasperClientConfiguration;
 pub use odra_casper_rpc_client::casper_client::multisig::{
-    limit_signing_rounds, SigningPlan, SigningRoundsGuard, SigningTransportConfig
+    cspr_cloud_serves, limit_signing_rounds, SigningPlan, SigningRoundsGuard,
+    SigningTransportConfig
 };
 use odra_casper_rpc_client::casper_client::CasperClient;
 pub use odra_casper_rpc_client::casper_client::{ENV_ACCOUNT, ENV_SIGNING_TRANSPORT};
