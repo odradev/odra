@@ -7,7 +7,7 @@ use crate::error::LivenetError;
 use crate::log;
 use casper_types::bytesrepr::Bytes;
 use casper_types::contract_messages::{MessagePayload, Messages};
-use casper_types::{Digest, EntityAddr, Key, StoredValue, U512};
+use casper_types::{BlockHash, Digest, EntityAddr, Key, StoredValue, U512};
 use odra_core::{DeployReport, GasReport};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -84,6 +84,10 @@ pub struct CasperClient {
     pinned_state_root_hash: Option<Digest>,
     /// Cached state root hash and the time it was fetched, see [STATE_ROOT_HASH_TTL].
     state_root_hash: RefCell<Option<(Digest, Instant)>>,
+    /// The block the last transaction this client sent was executed in, until a read used its
+    /// state: the node answering the reads may not have it yet when the event stream (another
+    /// node, possibly) reports the transaction.
+    executed_in: RefCell<Option<BlockHash>>,
     /// Query responses, valid for one state root hash.
     query_cache: RefCell<QueryCache>,
     /// The messages (native events) emitted by the transactions this client sent, per emitting
@@ -166,6 +170,7 @@ impl CasperClient {
             active_account: 0,
             gas: U512::zero(),
             state_root_hash: RefCell::new(None),
+            executed_in: RefCell::new(None),
             query_cache: RefCell::new(QueryCache::default()),
             native_events: RefCell::new(BTreeMap::new()),
             gas_report: RefCell::new(GasReport::new()),
@@ -319,6 +324,13 @@ impl CasperClient {
     /// A pinned state root hash stays.
     pub fn invalidate_state_root_hash(&self) {
         *self.state_root_hash.borrow_mut() = None;
+    }
+
+    /// Forgets the cached state root hash after a transaction executed in `block`: the next
+    /// read uses the state of that block at least, see `get_state_root_hash_digest`.
+    pub(crate) fn transaction_executed_in(&self, block: Option<BlockHash>) {
+        self.invalidate_state_root_hash();
+        *self.executed_in.borrow_mut() = block;
     }
 }
 

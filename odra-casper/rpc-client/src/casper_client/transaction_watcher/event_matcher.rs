@@ -4,6 +4,7 @@
 use crate::{error::LivenetError, log};
 use casper_types::contract_messages::Messages;
 use casper_types::execution::ExecutionResult;
+use casper_types::{BlockHash, Digest};
 
 /// What the node reports about a processed transaction: its execution result and the messages
 /// (native events) it emitted. The messages live only here, not in the global state.
@@ -12,7 +13,9 @@ pub struct ProcessedTransaction {
     /// The execution result.
     pub execution_result: ExecutionResult,
     /// The messages emitted by the transaction, in emission order.
-    pub messages: Messages
+    pub messages: Messages,
+    /// The block the transaction was executed in, when the event names it.
+    pub block_hash: Option<BlockHash>
 }
 
 /// Finds the [ProcessedTransaction] with the specified transaction hash.
@@ -54,9 +57,15 @@ pub fn find_result(
                         })?,
                     None => Messages::new()
                 };
+                let block_hash = tx
+                    .get("block_hash")
+                    .and_then(|hash| hash.as_str())
+                    .and_then(|hash| Digest::from_hex(hash).ok())
+                    .map(BlockHash::new);
                 Ok(Some(ProcessedTransaction {
                     execution_result: result,
-                    messages
+                    messages,
+                    block_hash
                 }))
             } else {
                 Ok(None)
@@ -137,6 +146,23 @@ mod tests {
         assert_eq!(processed.messages.len(), 1);
         assert_eq!(processed.messages[0].entity_addr(), &entity);
         assert_eq!(processed.messages[0].payload(), &payload);
+    }
+
+    #[test]
+    fn the_block_of_the_transaction_is_kept() {
+        let mut with_block: serde_json::Value = serde_json::from_str(&event(None)).unwrap();
+        with_block["TransactionProcessed"]["block_hash"] = serde_json::json!("ab".repeat(32));
+        let processed = find_result(&with_block.to_string(), HASH)
+            .unwrap()
+            .expect("hash matches");
+        assert_eq!(
+            processed.block_hash,
+            Some(casper_types::BlockHash::new(casper_types::Digest::from(
+                [0xab; 32]
+            )))
+        );
+        let without = find_result(&event(None), HASH).unwrap().unwrap();
+        assert_eq!(without.block_hash, None);
     }
 
     #[test]
