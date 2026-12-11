@@ -1,6 +1,7 @@
 //! An argument may have any name, also the name of a variable of the code that Odra generates
 //! around an entry point (`contract`, `env_rc`, `exec_env`, `named_args`, ...): the locals of the
-//! generated code are prefixed, so they never clash with the arguments.
+//! generated code are prefixed, so they never clash with the arguments. A payable entry point may
+//! take an argument named `amount`: the attached value travels beside the arguments, not as one.
 use odra::casper_types::U512;
 use odra::prelude::*;
 use odra::ContractRef;
@@ -48,6 +49,27 @@ impl ArgNames {
         self.env().attached_value() + U512::from(exec_env)
     }
 
+    /// The attached value plus `amount`: the argument is the caller's, not the attached value.
+    #[odra(payable)]
+    pub fn buy(&mut self, amount: u64) -> U512 {
+        self.env().attached_value() + U512::from(amount)
+    }
+
+    /// Returns `amount`, which must be the caller's argument even when its type is the attached
+    /// value's.
+    #[odra(payable)]
+    pub fn pay(&mut self, amount: U512) -> U512 {
+        amount
+    }
+
+    /// Calls [ArgNames::buy] of the contract at `contract`, forwarding the attached value.
+    #[odra(payable)]
+    pub fn buy_of(&mut self, contract: Address, amount: u64) -> U512 {
+        ArgNamesContractRef::new(self.env(), contract)
+            .with_tokens(self.env().attached_value())
+            .buy(amount)
+    }
+
     /// Combines the arguments, so that each of them must arrive in its place.
     pub fn echo(&self, named_args: u32, result: u32, call_def: u32, contract_env: u32) -> u32 {
         named_args * 1000 + result * 100 + call_def * 10 + contract_env
@@ -87,6 +109,33 @@ mod tests {
     use odra::casper_types::U512;
     use odra::host::{Deployer, HostRef};
     use odra::prelude::Addressable;
+
+    #[test]
+    fn payable_entry_point_takes_an_argument_named_amount() {
+        let env = odra_test::env();
+        let init = |value| ArgNamesInitArgs {
+            env: value,
+            contract: env.get_account(0)
+        };
+        let mut caller = ArgNames::deploy(&env, init(0));
+        let callee = ArgNames::deploy(&env, init(0));
+        let attached = U512::from(10_000_000_000u64);
+
+        assert_eq!(caller.buy(2), U512::from(2));
+        assert_eq!(
+            caller.with_tokens(attached).buy(2),
+            attached + U512::from(2)
+        );
+        assert_eq!(
+            caller.with_tokens(attached).buy_of(callee.address(), 3),
+            attached + U512::from(3)
+        );
+        assert_eq!(env.balance_of(&callee), attached);
+        assert_eq!(
+            caller.with_tokens(attached).pay(U512::from(5)),
+            U512::from(5)
+        );
+    }
 
     #[test]
     fn arguments_named_like_the_generated_code_work() {
