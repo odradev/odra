@@ -34,6 +34,7 @@ impl TypeIR {
                             .chain(v.fields.iter().flat_map(|f| f.attrs.iter()))
                     })
                 )?;
+                validate_no_cfg_on_tuple_fields(e)?;
                 let variants = VariantIR::try_all(&e.variants)?;
                 let is_unit = variants.iter().all(|v| v.fields.is_empty());
                 let kind = match is_unit {
@@ -54,7 +55,11 @@ impl TypeIR {
                     .map(|f| {
                         f.ident
                             .clone()
-                            .map(|i| (i, f.ty.clone()))
+                            .map(|ident| TypeField {
+                                ident,
+                                ty: f.ty.clone(),
+                                cfg_attrs: utils::attr::cfg_attrs(&f.attrs)
+                            })
                             .ok_or_else(|| errors::type_fields_unnamed(fields))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -110,6 +115,19 @@ impl TypeIR {
     }
 }
 
+/// No field of a tuple variant is behind `#[cfg]`: its fields are bound and read by position,
+/// which the generated code cannot do without the field. A named field can (see [TypeField]).
+fn validate_no_cfg_on_tuple_fields(e: &syn::ItemEnum) -> syn::Result<()> {
+    errors::check_all(
+        e.variants
+            .iter()
+            .filter(|v| matches!(v.fields, syn::Fields::Unnamed(_)))
+            .flat_map(|v| v.fields.iter())
+            .flat_map(|f| utils::attr::cfg_attrs(&f.attrs))
+            .map(|attr| Err(errors::cfg_on_tuple_field(&attr)))
+    )
+}
+
 /// The type is one concrete type, and `#[odra(..)]` is not an attribute of its fields or
 /// variants.
 fn validate_shape<'a>(
@@ -146,8 +164,19 @@ pub enum TypeKind {
         variants: Vec<VariantIR>
     },
     Struct {
-        fields: Vec<(Ident, syn::Type)>
+        fields: Vec<TypeField>
     }
+}
+
+/// A named field of an Odra struct. A field behind `#[cfg]` is written, read and listed in the
+/// schema behind the same cfg: with the cfg off the type is serialized as if it had no such
+/// field, with the cfg on exactly as before.
+#[derive(Clone)]
+pub struct TypeField {
+    pub ident: Ident,
+    pub ty: syn::Type,
+    /// The field's `#[cfg]`s.
+    pub cfg_attrs: Vec<syn::Attribute>
 }
 
 /// A variant of the enum with the code Rust gives it: its discriminant when written, else the

@@ -665,6 +665,15 @@ pub fn module_too_many_fields(fields: &syn::Fields, max: usize) -> syn::Error {
 }
 
 /// An `#[odra::odra_type]` tuple struct: `struct Point(u32, u32);`.
+/// `#[cfg(..)]` on a field of a tuple variant of an Odra type.
+pub fn cfg_on_tuple_field(attr: &syn::Attribute) -> syn::Error {
+    syn::Error::new_spanned(
+        attr,
+        "`#[cfg(..)]` is not allowed on a field of a tuple variant: its fields are read and \
+         written by position; use named fields (`Variant { a: u32 }`) to put a field behind a cfg"
+    )
+}
+
 pub fn type_fields_unnamed(fields: &syn::Fields) -> syn::Error {
     syn::Error::new_spanned(
         fields,
