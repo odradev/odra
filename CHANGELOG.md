@@ -197,7 +197,7 @@ Changelog for `odra`.
 - `odra-wasm-client-builder`: a client generated from a single schema file has its `<Contract>Errors` enum, as one
   generated from a directory of schemas already had (#794).
 - The client `cargo odra generate-client` writes takes its `Address`, `U128`, `U256`, `U512`, `URef`,
-  `PublicKey` and custom-type arguments by reference, the `<Contract>WasmClient` constructor its address too.
+  `PublicKey` and custom struct arguments by reference, the `<Contract>WasmClient` constructor its address too.
   Taken by value, wasm-bindgen moved the object into the call and freed it, so a page that used the same
   `Address` for a second call, or read its `.value` after the first, stopped with `null pointer passed to
   rust`. Callers keep their objects now; nothing changes in the TypeScript signatures or in how a page calls
