@@ -243,9 +243,10 @@ fn state_root_hash_arg(args: impl IntoIterator<Item = String>) -> Option<String>
 
 /// Chooses where a transaction of a multisig account waits for the other signatures before the
 /// host environment exists: `--offline <DIR>` writes it to a file in `DIR`; otherwise
-/// `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` from the environment or a `.env` file counts, and
-/// CSPR.cloud when it is not set. It only matters for an account whose loaded keys do not reach
-/// its `deployment` threshold.
+/// `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` from the environment or a `.env` file counts; when it
+/// is not set, CSPR.cloud on the chains it serves (`casper-test`, `casper`) and none elsewhere
+/// (see [SigningTransportConfig::default_for_chain]). It only matters for an account whose loaded
+/// keys do not reach its `deployment` threshold.
 pub(super) fn apply_signing_transport_arg(args: impl IntoIterator<Item = String>) {
     // The `.env` files first, so a transport set there is not overridden by the default.
     odra_casper_livenet_env::load_env_files();
@@ -257,20 +258,24 @@ pub(super) fn apply_signing_transport_arg(args: impl IntoIterator<Item = String>
             _ => dir
         }
     });
-    if let Some(value) = signing_transport_value(offline, current) {
+    let chain = std::env::var(ENV_CHAIN_NAME).ok();
+    if let Some(value) = signing_transport_value(offline, current, chain.as_deref()) {
         std::env::set_var(ENV_SIGNING_TRANSPORT, value);
     }
 }
 
 /// The value `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` gets: `offline:<dir>` with `--offline`,
-/// `cspr-cloud` when it is not set; `None` keeps the value it has.
-fn signing_transport_value(offline: Option<PathBuf>, current: Option<String>) -> Option<String> {
+/// the default of `chain` when it is not set; `None` keeps the value it has.
+fn signing_transport_value(
+    offline: Option<PathBuf>,
+    current: Option<String>,
+    chain: Option<&str>
+) -> Option<String> {
+    let default = || SigningTransportConfig::default_for_chain(chain).to_env_value();
     match (offline, current) {
         (Some(dir), _) => Some(SigningTransportConfig::Offline(dir).to_env_value()),
-        (None, None) => Some(SigningTransportConfig::CsprCloud.to_env_value()),
-        (None, Some(value)) if value.trim().is_empty() => {
-            Some(SigningTransportConfig::CsprCloud.to_env_value())
-        }
+        (None, None) => Some(default()),
+        (None, Some(value)) if value.trim().is_empty() => Some(default()),
         (None, Some(_)) => None
     }
 }
@@ -296,22 +301,42 @@ mod signing_transport_tests {
     use std::path::PathBuf;
 
     #[test]
-    fn offline_wins_then_the_configured_transport_then_cspr_cloud() {
+    fn offline_wins_then_the_configured_transport_then_the_chains_default() {
         let dir = PathBuf::from("/tmp/signatures");
+        let testnet = Some("casper-test");
         assert_eq!(
-            signing_transport_value(Some(dir.clone()), Some("cspr-cloud".to_string())),
+            signing_transport_value(Some(dir.clone()), Some("cspr-cloud".to_string()), testnet),
             Some("offline:/tmp/signatures".to_string())
         );
         assert_eq!(
-            signing_transport_value(None, Some("offline:/elsewhere".to_string())),
+            signing_transport_value(None, Some("offline:/elsewhere".to_string()), testnet),
             None
         );
         assert_eq!(
-            signing_transport_value(None, None),
+            signing_transport_value(None, None, testnet),
             Some("cspr-cloud".to_string())
         );
         assert_eq!(
-            signing_transport_value(None, Some(" ".to_string())),
+            signing_transport_value(None, Some(" ".to_string()), Some("casper")),
+            Some("cspr-cloud".to_string())
+        );
+    }
+
+    #[test]
+    fn off_the_chains_cspr_cloud_serves_the_default_is_none() {
+        // NCTL: CSPR.cloud can never work there.
+        assert_eq!(
+            signing_transport_value(None, None, Some("casper-net-1")),
+            Some("none".to_string())
+        );
+        // A transport set explicitly is kept, even a wrong one: `config` warns about it.
+        assert_eq!(
+            signing_transport_value(None, Some("cspr-cloud".to_string()), Some("casper-net-1")),
+            None
+        );
+        // The chain is not known yet (it may still be asked for): as before.
+        assert_eq!(
+            signing_transport_value(None, None, None),
             Some("cspr-cloud".to_string())
         );
     }

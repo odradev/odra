@@ -90,7 +90,82 @@ impl Cep18AllowancesStorage {
         let allowance = self.get_or_default(owner, spender);
         let new_allowance = allowance
             .checked_sub(amount)
-            .unwrap_or_revert_with(&self.env(), ExecutionError::AdditionOverflow);
+            .unwrap_or_revert_with(&self.env(), ExecutionError::SubtractionOverflow);
         self.set(owner, spender, new_allowance);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cep18AllowancesStorage;
+    use odra::casper_types::U256;
+    use odra::host::{Deployer, NoArgs};
+    use odra::prelude::*;
+
+    #[odra::module]
+    struct AllowancesProbe {
+        allowances: SubModule<Cep18AllowancesStorage>
+    }
+
+    #[odra::module]
+    impl AllowancesProbe {
+        pub fn init(&mut self) {
+            self.allowances.init();
+        }
+
+        pub fn add(&self, owner: Address, spender: Address, amount: U256) {
+            self.allowances.add(&owner, &spender, amount);
+        }
+
+        pub fn subtract(&self, owner: Address, spender: Address, amount: U256) {
+            self.allowances.subtract(&owner, &spender, amount);
+        }
+
+        pub fn allowance(&self, owner: Address, spender: Address) -> U256 {
+            self.allowances.get_or_default(&owner, &spender)
+        }
+    }
+
+    // The probe is not a contract in `Odra.toml` and has no wasm: `odra_env()` runs it on OdraVM
+    // under `cargo odra test -b casper` too.
+    fn setup() -> (AllowancesProbeHostRef, Address, Address) {
+        let env = odra_test::odra_env();
+        let (owner, spender) = (env.get_account(1), env.get_account(2));
+        (AllowancesProbe::deploy(&env, NoArgs), owner, spender)
+    }
+
+    #[test]
+    fn allowance_add_and_subtract() {
+        let (probe, owner, spender) = setup();
+        probe.add(owner, spender, 10.into());
+        probe.subtract(owner, spender, 4.into());
+        assert_eq!(probe.allowance(owner, spender), U256::from(6));
+        assert_eq!(probe.allowance(spender, owner), U256::zero());
+    }
+
+    #[test]
+    fn allowance_add_over_the_max_is_an_addition_overflow() {
+        let (probe, owner, spender) = setup();
+        probe.add(owner, spender, U256::MAX);
+        assert_eq!(
+            probe.try_add(owner, spender, 1.into()),
+            Err(ExecutionError::AdditionOverflow.into())
+        );
+        assert_eq!(probe.allowance(owner, spender), U256::MAX);
+    }
+
+    #[test]
+    fn allowance_subtract_below_zero_is_a_subtraction_overflow() {
+        let (probe, owner, spender) = setup();
+        probe.add(owner, spender, 3.into());
+        assert_eq!(
+            probe.try_subtract(owner, spender, 4.into()),
+            Err(ExecutionError::SubtractionOverflow.into())
+        );
+        assert_eq!(probe.allowance(owner, spender), U256::from(3));
+        assert_eq!(
+            probe.try_subtract(spender, owner, 1.into()),
+            Err(ExecutionError::SubtractionOverflow.into())
+        );
     }
 }

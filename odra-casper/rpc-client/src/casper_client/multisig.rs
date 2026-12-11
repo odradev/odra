@@ -45,7 +45,22 @@ pub enum SigningTransportConfig {
     Offline(PathBuf)
 }
 
+/// Whether CSPR.cloud serves the chain `chain_name`: only `casper-test` and `casper` (mainnet).
+pub fn cspr_cloud_serves(chain_name: &str) -> bool {
+    matches!(chain_name.trim(), "casper-test" | "casper")
+}
+
 impl SigningTransportConfig {
+    /// The transport a CLI uses when none is configured: CSPR.cloud on the chains it serves (and
+    /// when the chain is not known yet), none elsewhere, e.g. on NCTL, where CSPR.cloud can never
+    /// work and a transaction file (`offline:<dir>`) is the way.
+    pub fn default_for_chain(chain_name: Option<&str>) -> Self {
+        match chain_name.map(str::trim).filter(|chain| !chain.is_empty()) {
+            Some(chain) if !cspr_cloud_serves(chain) => SigningTransportConfig::None,
+            _ => SigningTransportConfig::CsprCloud
+        }
+    }
+
     /// Reads the value of `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT`: `none`, `cspr-cloud` or
     /// `offline:<dir>`.
     pub fn parse(value: &str) -> Result<Self> {

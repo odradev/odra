@@ -242,6 +242,30 @@ fn test_byte_array() {
 }
 
 #[test]
+fn test_byte_array_odd_hex_is_zero_padded() {
+    // An odd number of hex digits has a leading zero, as for a `u8`: `0x1` is `0x01`.
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(4), "0x1").unwrap(),
+        vec![1, 1, 1, 1]
+    );
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(2), "0xabc").unwrap(),
+        vec![0x0a, 0xbc]
+    );
+    // `0xabc` is two bytes, not the three bytes of `0xabcabc`.
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(3), "0xabc"),
+        Err(Error::Formatting(Format::PatternLength {
+            actual: 2,
+            expected: 3
+        }))
+    );
+    assert_eq!(super::parse_hex("0x1").unwrap(), vec![0x01]);
+    assert_eq!(super::parse_hex("0xabc").unwrap(), vec![0x0a, 0xbc]);
+    assert_eq!(super::parse_hex("0x12345").unwrap(), vec![0x01, 0x23, 0x45]);
+}
+
+#[test]
 fn test_parse_hex_isolated() {
     assert_eq!(super::parse_hex("0x01").unwrap(), vec![1]);
     assert_eq!(

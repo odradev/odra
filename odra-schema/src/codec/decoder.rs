@@ -145,6 +145,7 @@ fn decode_list<'a>(
 ) -> Result<(String, &'a [u8]), DecodeError> {
     let ty = Type(inner.clone());
     let (len, mut bytes) = super::from_bytes_or_err::<u32>(bytes)?;
+    check_len(len, bytes)?;
     let mut items = Vec::with_capacity(len as usize);
     for _ in 0..len {
         let (value, rem) = decode(bytes, &ty, types)?;
@@ -252,6 +253,7 @@ fn decode_map<'a>(
     types: &'a CustomTypeSet
 ) -> Result<(String, &'a [u8]), DecodeError> {
     let (num_keys, mut stream) = super::from_bytes_or_err::<u32>(bytes)?;
+    check_len(num_keys, stream)?;
     let mut result = String::new();
     for _ in 0..num_keys {
         let k_ty = Type(key.clone());
@@ -267,6 +269,22 @@ fn decode_map<'a>(
         result.pop();
     }
     Ok((result, stream))
+}
+
+/// Rejects a list or map length larger than the bytes left, before anything is reserved for it.
+///
+/// An item that takes bytes needs at least one, so a longer list could not be decoded anyway. Items
+/// that take none (`()`) are bounded the same way, so the length in the input never sets the
+/// memory or the time spent.
+fn check_len(len: u32, rest: &[u8]) -> Result<(), DecodeError> {
+    if len as usize > rest.len() {
+        return Err(DecodeError::Decoding(format!(
+            "Length {} exceeds the {} bytes left",
+            len,
+            rest.len()
+        )));
+    }
+    Ok(())
 }
 
 fn to_pretty_json(json: &Value) -> Result<String, DecodeError> {

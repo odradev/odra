@@ -23,6 +23,7 @@ pub(crate) const GET_DEPLOY: &str = "info_get_deploy";
 pub(crate) const GET_NODE_STATUS: &str = "info_get_status";
 pub(crate) const GET_CHAINSPEC: &str = "info_get_chainspec";
 pub(crate) const GET_STATE_ROOT_HASH: &str = "chain_get_state_root_hash";
+pub(crate) const GET_BLOCK: &str = "chain_get_block";
 pub(crate) const GET_BALANCE: &str = "state_get_balance";
 pub(crate) const GET_ACCOUNT: &str = "state_get_account_info";
 pub(crate) const GET_DICTIONARY_ITEM: &str = "state_get_dictionary_item";
@@ -32,7 +33,7 @@ pub(crate) const QUERY_GLOBAL_STATE: &str = "query_global_state";
 /// The params of the requests, as `casper-client` 5.0 serializes them (`rpcs/*/<method>.rs`).
 pub(crate) mod params {
     use casper_client::rpcs::{AccountIdentifier, DictionaryItemIdentifier, GlobalStateIdentifier};
-    use casper_types::{DeployHash, Digest, Key, Transaction, TransactionHash, URef};
+    use casper_types::{BlockHash, DeployHash, Digest, Key, Transaction, TransactionHash, URef};
     use serde_json::{json, Value};
 
     pub(crate) fn put_transaction(transaction: &Transaction) -> Option<Value> {
@@ -41,6 +42,10 @@ pub(crate) mod params {
 
     pub(crate) fn get_transaction(transaction_hash: TransactionHash) -> Option<Value> {
         Some(json!({ "transaction_hash": transaction_hash, "finalized_approvals": true }))
+    }
+
+    pub(crate) fn get_block(block_hash: BlockHash) -> Option<Value> {
+        Some(json!({ "block_identifier": { "Hash": block_hash } }))
     }
 
     pub(crate) fn get_deploy(deploy_hash: DeployHash) -> Option<Value> {
@@ -80,6 +85,15 @@ pub(crate) mod params {
 }
 
 const RPC_API_PATH: &str = "rpc";
+/// The JSON-RPC endpoint of the node: its address with `/rpc` added when missing.
+pub(crate) fn rpc_url(node_address: &str) -> String {
+    if node_address.ends_with(RPC_API_PATH) {
+        node_address.to_string()
+    } else {
+        format!("{}/{}", node_address, RPC_API_PATH)
+    }
+}
+
 /// The timeout of one JSON-RPC request, as in `casper-client`.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -138,13 +152,8 @@ impl CasperClient {
         params: Option<Value>
     ) -> Result<SuccessResponse<R>, Error> {
         let rpc_id = self.rpc_id_typed();
-        let node_address = self.configuration.node_address();
-        let url = if node_address.ends_with(RPC_API_PATH) {
-            node_address.to_string()
-        } else {
-            format!("{}/{}", node_address, RPC_API_PATH)
-        };
-        let url = Url::parse(&url).map_err(|_| Error::FailedToParseNodeAddress)?;
+        let url = Url::parse(&rpc_url(self.configuration.node_address()))
+            .map_err(|_| Error::FailedToParseNodeAddress)?;
 
         let rpc_request = match params {
             Some(Value::Object(params)) => {

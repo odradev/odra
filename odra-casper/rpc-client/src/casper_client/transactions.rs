@@ -315,8 +315,8 @@ impl super::CasperClient {
         transaction_hash: TransactionHash,
         entry: GasEntry
     ) -> Result<()> {
-        // The transaction changed the global state; the next query must see the new root.
-        self.invalidate_state_root_hash();
+        // The transaction changed the global state; the next query must see its block's root.
+        self.transaction_executed_in(processed.block_hash);
         self.record_messages(processed.messages);
         let gas = consumed_gas(&processed.execution_result);
         self.record_gas(gas, entry.into_report(gas));
@@ -475,8 +475,8 @@ fn not_enough_weight(plan: &SigningPlan) -> LivenetError {
     LivenetError::ExecutionError(format!(
         "The loaded keys weigh {} of the {} that account {} needs to send a transaction \
          (its deployment threshold); {} more weight must sign. Collect the other signatures \
-         through a signing transport: {}=cspr-cloud or offline:<dir> (odra-cli: CSPR.cloud by \
-         default, --offline <dir>).",
+         through a signing transport: {}=offline:<dir> (odra-cli --offline <dir>) on any \
+         network, or cspr-cloud on casper-test and casper (odra-cli's default there).",
         plan.weight,
         plan.deployment,
         plan.account.to_formatted_string(),
@@ -612,7 +612,8 @@ mod tests {
                 size_estimate: 0,
                 effects: Effects::new()
             })),
-            messages: vec![]
+            messages: vec![],
+            block_hash: None
         }
     }
 

@@ -34,7 +34,8 @@ pub(crate) fn insert_cfg_args(
                 .unwrap_or_default();
             args.insert(consts::IS_UPGRADABLE_ARG, true)?;
             args.insert(consts::IS_UPGRADE_ARG, false)?;
-            args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, true)?;
+            // A factory built before the child-name check reads this flag: never reuse a name.
+            args.insert(consts::ALLOW_KEY_OVERRIDE_ARG, false)?;
             args.insert(consts::PACKAGE_HASH_KEY_NAME_ARG, contract_name)?;
         }
         UPGRADE_CHILD_CONTRACT | BATCH_UPGRADE_CHILD_CONTRACT => {
@@ -66,7 +67,7 @@ mod tests {
         insert_cfg_args(NEW_CONTRACT, &mut args).unwrap();
         assert_eq!(args.get("odra_cfg_is_upgradable").cloned(), arg(true));
         assert_eq!(args.get("odra_cfg_is_upgrade").cloned(), arg(false));
-        assert_eq!(args.get("odra_cfg_allow_key_override").cloned(), arg(true));
+        assert_eq!(args.get("odra_cfg_allow_key_override").cloned(), arg(false));
         assert_eq!(
             args.get("odra_cfg_package_hash_key_name").cloned(),
             arg("FromTen".to_string())

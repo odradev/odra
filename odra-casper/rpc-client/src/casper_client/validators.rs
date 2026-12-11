@@ -42,16 +42,30 @@ impl super::CasperClient {
         block_on(self.delegated_amount_async(delegator, validator))
     }
 
+    /// The stake `delegator` delegated to `validator`, zero if it has none.
+    ///
+    /// An account delegates with its public key (`casper-client`, wallets, the native `delegate`
+    /// transaction), so its bid is under `BidAddr::DelegatedAccount`. A contract delegates from its
+    /// main purse (`ContractEnv::delegate`), so its bid is under `BidAddr::DelegatedPurse`.
     pub async fn delegated_amount_async(&self, delegator: Address, validator: PublicKey) -> U512 {
-        let purse_uref = match self.get_main_purse(&delegator).await {
-            Ok(uref) => uref,
-            Err(_) => return U512::zero()
+        let validator = validator.to_account_hash();
+        let bid_addr = match delegator {
+            Address::Account(account_hash) => BidAddr::DelegatedAccount {
+                validator,
+                delegator: account_hash
+            },
+            Address::Contract(_) => {
+                let purse_uref = match self.get_main_purse(&delegator).await {
+                    Ok(uref) => uref,
+                    Err(_) => return U512::zero()
+                };
+                BidAddr::DelegatedPurse {
+                    validator,
+                    delegator: purse_uref.addr()
+                }
+            }
         };
-        let account_hash = validator.to_account_hash();
-        let key = Key::BidAddr(BidAddr::DelegatedPurse {
-            validator: account_hash,
-            delegator: purse_uref.addr()
-        });
+        let key = Key::BidAddr(bid_addr);
 
         let stored_value = self.query_global_state_maybe(key, None).await;
         match stored_value {
@@ -144,5 +158,146 @@ impl super::CasperClient {
             )
         });
         unbonding_delay_int as u64 * era_duration
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The client is pinned to a fixed state root hash and every response is put in its query
+    //! cache first, so nothing reaches the node. A query the cache cannot answer goes to
+    //! `localhost:1` and fails.
+    use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::casper_client::CasperClient;
+    use casper_types::account::{Account, AccountHash};
+    use casper_types::contracts::ContractPackageHash;
+    use casper_types::system::auction::{BidAddr, BidKind, DelegatorBid, DelegatorKind};
+    use casper_types::{
+        AccessRights, CLValue, Digest, Key, NamedKeys, PublicKey, SecretKey, StoredValue, URef,
+        U512
+    };
+    use odra_core::prelude::*;
+
+    const ACCOUNT_HASH: AccountHash = AccountHash::new([5; 32]);
+    const CONTRACT: Address = Address::Contract(ContractPackageHash::new([6; 32]));
+
+    fn pinned() -> Digest {
+        Digest::hash(b"pinned")
+    }
+
+    fn client() -> CasperClient {
+        CasperClient::new(CasperClientConfiguration {
+            node_address: "http://localhost:1".to_string(),
+            events_url: "http://localhost:1/events".to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: Some(pinned()),
+            account: None,
+            signing_transport: Default::default()
+        })
+    }
+
+    fn seed(client: &CasperClient, key: Key, value: Option<StoredValue>) {
+        client.cache_global_state(pinned(), key, vec![], value);
+    }
+
+    fn validator() -> PublicKey {
+        PublicKey::from(&SecretKey::ed25519_from_bytes([40; 32]).unwrap())
+    }
+
+    fn delegator_public_key() -> PublicKey {
+        PublicKey::from(&SecretKey::ed25519_from_bytes([5; 32]).unwrap())
+    }
+
+    fn purse(seed: u8) -> URef {
+        URef::new([seed; 32], AccessRights::READ_ADD_WRITE)
+    }
+
+    fn delegator_bid(kind: DelegatorKind, amount: u64, purse: URef) -> Option<StoredValue> {
+        let bid = DelegatorBid::unlocked(kind, U512::from(amount), purse, validator());
+        Some(StoredValue::BidKind(BidKind::Delegator(Box::new(bid))))
+    }
+
+    #[test]
+    fn account_delegated_amount_is_its_public_key_delegation() {
+        let client = client();
+        let account_hash = delegator_public_key().to_account_hash();
+        let account = Address::Account(account_hash);
+        // The account's main purse holds a purse delegation too; the public key one is read.
+        seed(
+            &client,
+            account.as_key(),
+            Some(StoredValue::Account(Account::create(
+                account_hash,
+                NamedKeys::new(),
+                purse(5)
+            )))
+        );
+        seed(
+            &client,
+            Key::BidAddr(BidAddr::DelegatedAccount {
+                validator: validator().to_account_hash(),
+                delegator: account_hash
+            }),
+            delegator_bid(
+                DelegatorKind::PublicKey(delegator_public_key()),
+                250,
+                purse(9)
+            )
+        );
+        seed(
+            &client,
+            Key::BidAddr(BidAddr::DelegatedPurse {
+                validator: validator().to_account_hash(),
+                delegator: purse(5).addr()
+            }),
+            delegator_bid(DelegatorKind::Purse(purse(5).addr()), 100, purse(5))
+        );
+        assert_eq!(
+            client.delegated_amount(account, validator()),
+            U512::from(250)
+        );
+    }
+
+    #[test]
+    fn account_without_a_delegation_has_zero() {
+        let client = client();
+        seed(
+            &client,
+            Key::BidAddr(BidAddr::DelegatedAccount {
+                validator: validator().to_account_hash(),
+                delegator: ACCOUNT_HASH
+            }),
+            None
+        );
+        assert_eq!(
+            client.delegated_amount(Address::Account(ACCOUNT_HASH), validator()),
+            U512::zero()
+        );
+    }
+
+    #[test]
+    fn contract_delegated_amount_is_its_main_purse_delegation() {
+        let client = client();
+        seed(
+            &client,
+            CONTRACT.as_key(),
+            Some(StoredValue::CLValue(CLValue::from_t(purse(7)).unwrap()))
+        );
+        seed(
+            &client,
+            Key::BidAddr(BidAddr::DelegatedPurse {
+                validator: validator().to_account_hash(),
+                delegator: purse(7).addr()
+            }),
+            delegator_bid(DelegatorKind::Purse(purse(7).addr()), 300, purse(7))
+        );
+        assert_eq!(
+            client.delegated_amount(CONTRACT, validator()),
+            U512::from(300)
+        );
     }
 }
