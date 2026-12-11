@@ -7,7 +7,7 @@ use crate::error::LivenetError;
 use crate::log;
 use casper_types::bytesrepr::Bytes;
 use casper_types::contract_messages::{MessagePayload, Messages};
-use casper_types::{Digest, EntityAddr, Key, StoredValue, U512};
+use casper_types::{BlockHash, Digest, EntityAddr, Key, StoredValue, U512};
 use odra_core::{DeployReport, GasReport};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -15,8 +15,10 @@ use std::time::{Duration, Instant};
 
 pub mod accounts;
 pub mod configuration;
+pub mod multisig;
 mod node;
 mod queries;
+mod rpc;
 pub mod transaction_watcher;
 mod transactions;
 mod validators;
@@ -29,6 +31,14 @@ pub const ENV_NODE_ADDRESS: &str = "ODRA_CASPER_LIVENET_NODE_ADDRESS";
 pub const ENV_EVENTS_ADDRESS: &str = "ODRA_CASPER_LIVENET_EVENTS_URL";
 /// Environment variable holding a name of the chain.
 pub const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
+/// Environment variable holding the account hash the transactions run as, when it is not the
+/// account of the signing key (a multisig account): `account-hash-<hex>` or `<hex>`.
+pub const ENV_ACCOUNT: &str = "ODRA_CASPER_LIVENET_ACCOUNT";
+/// Environment variable choosing where a transaction waits for the other signatures when the
+/// loaded keys do not reach the account's `deployment` threshold: `none` (the default: such a
+/// transaction is refused), `cspr-cloud` or `offline:<dir>`, see
+/// [multisig::SigningTransportConfig].
+pub const ENV_SIGNING_TRANSPORT: &str = "ODRA_CASPER_LIVENET_SIGNING_TRANSPORT";
 /// Environment variable holding a filename prefix for additional accounts.
 pub const ENV_ACCOUNT_PREFIX: &str = "ODRA_CASPER_LIVENET_KEY_";
 /// Environment variable holding cspr.cloud auth token.
@@ -65,6 +75,8 @@ const STATE_ROOT_HASH_TTL: Duration = Duration::from_secs(5);
 /// livenet `HostEnv` builds one per thread when work runs concurrently.
 pub struct CasperClient {
     pub configuration: CasperClientConfiguration,
+    /// The HTTP client of the JSON-RPC requests, with the CSPR.cloud token if one is set.
+    http: reqwest::Client,
     watcher: TransactionWatcher,
     active_account: usize,
     gas: U512,
@@ -72,6 +84,10 @@ pub struct CasperClient {
     pinned_state_root_hash: Option<Digest>,
     /// Cached state root hash and the time it was fetched, see [STATE_ROOT_HASH_TTL].
     state_root_hash: RefCell<Option<(Digest, Instant)>>,
+    /// The block the last transaction this client sent was executed in, until a read used its
+    /// state: the node answering the reads may not have it yet when the event stream (another
+    /// node, possibly) reports the transaction.
+    executed_in: RefCell<Option<BlockHash>>,
     /// Query responses, valid for one state root hash.
     query_cache: RefCell<QueryCache>,
     /// The messages (native events) emitted by the transactions this client sent, per emitting
@@ -82,7 +98,18 @@ pub struct CasperClient {
     /// included, in sending order.
     gas_report: RefCell<GasReport>,
     /// The gas consumed by the last transaction this client sent, a transfer included.
-    last_transaction_gas: RefCell<U512>
+    last_transaction_gas: RefCell<U512>,
+    /// Where a transaction the loaded keys cannot send alone waits for the other signatures.
+    signing_transport: Option<Box<dyn odra_casper_signing::SigningTransport>>,
+    /// Why the transport of the configuration could not be built; reported when a transaction
+    /// needs it.
+    signing_transport_error: Option<String>,
+    /// The configured transport [Self::signing_transport] was built from, to tell the user what
+    /// the other signers do; [multisig::SigningTransportConfig::None] for one set in code.
+    signing_transport_config: multisig::SigningTransportConfig,
+    /// The node's `transactions.max_ttl`, read the first time a transaction goes to the signing
+    /// transport.
+    max_ttl: RefCell<Option<casper_types::TimeDiff>>
 }
 
 /// Responses of global state and dictionary queries, keyed by the state root hash they were
@@ -109,6 +136,14 @@ impl QueryCache {
 
 impl CasperClient {
     /// Creates new CasperClient.
+    ///
+    /// Every request to the node and the event stream carry `authorization: <token>` when
+    /// `configuration.cspr_cloud_auth_token` is set.
+    ///
+    /// # Panics
+    ///
+    /// When `cspr_cloud_auth_token` is not a valid HTTP header value (a line break, a control
+    /// character); [CasperClientConfiguration::from_env] refuses such a token with an error.
     pub fn new(configuration: CasperClientConfiguration) -> Self {
         let timeout = Duration::from_secs(TRANSACTION_WAIT_TIME * TRANSACTION_MAX_RETRIES);
         let watcher = TransactionWatcher::new(&configuration, timeout);
@@ -118,17 +153,32 @@ impl CasperClient {
                 base16::encode_lower(&digest)
             ));
         }
+        let (signing_transport, signing_transport_error) =
+            match configuration.signing_transport.transport(
+                &configuration.chain_name,
+                configuration.cspr_cloud_auth_token.as_deref()
+            ) {
+                Ok(transport) => (transport, None),
+                Err(e) => (None, Some(e))
+            };
+        let signing_transport_config = configuration.signing_transport.clone();
         CasperClient {
             pinned_state_root_hash: configuration.state_root_hash,
+            http: rpc::rpc_http_client(configuration.cspr_cloud_auth_token.as_deref()),
             configuration,
             watcher,
             active_account: 0,
             gas: U512::zero(),
             state_root_hash: RefCell::new(None),
+            executed_in: RefCell::new(None),
             query_cache: RefCell::new(QueryCache::default()),
             native_events: RefCell::new(BTreeMap::new()),
             gas_report: RefCell::new(GasReport::new()),
-            last_transaction_gas: RefCell::new(U512::zero())
+            last_transaction_gas: RefCell::new(U512::zero()),
+            signing_transport,
+            signing_transport_error,
+            signing_transport_config,
+            max_ttl: RefCell::new(None)
         }
     }
 
@@ -275,6 +325,13 @@ impl CasperClient {
     pub fn invalidate_state_root_hash(&self) {
         *self.state_root_hash.borrow_mut() = None;
     }
+
+    /// Forgets the cached state root hash after a transaction executed in `block`: the next
+    /// read uses the state of that block at least, see `get_state_root_hash_digest`.
+    pub(crate) fn transaction_executed_in(&self, block: Option<BlockHash>) {
+        self.invalidate_state_root_hash();
+        *self.executed_in.borrow_mut() = block;
+    }
 }
 
 #[cfg(test)]
@@ -292,7 +349,9 @@ mod tests {
             cspr_cloud_auth_token: None,
             gas_price_tolerance: 1,
             ttl: 300,
-            state_root_hash
+            state_root_hash,
+            account: None,
+            signing_transport: Default::default()
         }
     }
 

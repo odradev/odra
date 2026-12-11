@@ -3,7 +3,7 @@ use quote::{quote, ToTokens};
 
 use crate::{
     ast::{
-        parts_utils::{UsePreludeItem, UseSuperItem},
+        parts_utils::{CfgGated, UsePreludeItem, UseSuperItem},
         Target
     },
     ir::{FnIR, ModuleImplIR},
@@ -16,7 +16,7 @@ use crate::{
 /// attached value handled around the call when the function asks for them.
 pub struct ModuleExecPartsItem {
     mod_ident: Ident,
-    exec_functions: Vec<ExecFunctionItem>
+    exec_functions: Vec<CfgGated<ExecFunctionItem>>
 }
 
 impl ModuleExecPartsItem {
@@ -30,7 +30,7 @@ impl ModuleExecPartsItem {
             exec_functions: module
                 .functions()
                 .iter()
-                .map(|f| ExecFunctionItem::new(f, &module_ident))
+                .map(|f| CfgGated::new(f, ExecFunctionItem::new(f, &module_ident)))
                 .collect()
         })
     }
@@ -115,6 +115,8 @@ struct ExecFnBody {
 /// when the function takes a reference.
 struct ExecArg {
     name: Ident,
+    /// The name in the call: `in` for `r#in`.
+    arg_name: String,
     ty: syn::Type,
     by_ref: bool
 }
@@ -126,6 +128,7 @@ impl ExecFnBody {
             .iter()
             .map(|arg| ExecArg {
                 name: arg.name(),
+                arg_name: arg.name_str(),
                 ty: utils::ty::unreferenced_ty(arg.ty()),
                 by_ref: arg.is_ref()
             })
@@ -174,8 +177,7 @@ impl ToTokens for ExecFnBody {
         let clear_attached_value = self
             .is_payable
             .then(|| quote!(#exec_env.clear_attached_value();));
-        let read_args = args.iter().map(|ExecArg { name, ty, .. }| {
-            let arg_name = name.to_string();
+        let read_args = args.iter().map(|ExecArg { name, arg_name, ty, .. }| {
             quote!(let #name = #exec_env.get_named_arg::<#ty>(#arg_name);)
         });
         let pass_args = args.iter().map(|ExecArg { name, by_ref, .. }| {
@@ -185,12 +187,12 @@ impl ToTokens for ExecFnBody {
         let mut_token = self.is_mut.then(|| quote!(mut));
 
         tokens.extend(quote! {
-            let #env_rc = Rc::new(#env);
+            let #env_rc = odra::prelude::Rc::new(#env);
             #new_exec_env
             #non_reentrant_before
             #handle_attached_value
             #(#read_args)*
-            let #mut_token #contract = <#module_ident as Module>::new(#env_rc);
+            let #mut_token #contract = <#module_ident as odra::module::Module>::new(#env_rc);
             let #result = #contract.#fn_ident(#(#pass_args),*);
             #clear_attached_value
             #non_reentrant_after

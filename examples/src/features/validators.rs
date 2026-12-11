@@ -59,6 +59,14 @@ impl ValidatorsContract {
             .unwrap_or_revert(&self.env())
             .minimum_delegation_amount
     }
+
+    /// Get the amount staked with the validator, as the validator info reports it
+    pub fn validator_staked_amount(&self) -> U512 {
+        self.env()
+            .get_validator_info(self.validator.get().unwrap_or_revert(&self.env()))
+            .unwrap_or_revert(&self.env())
+            .staked_amount
+    }
 }
 
 /// Error enum for the ValidatorsContract
@@ -306,6 +314,159 @@ mod tests {
         test_env.advance_with_auctions(test_env.unbonding_delay() * 5);
 
         // Everything is unstaked
+        assert_eq!(staking.currently_delegated_amount(), U512::zero());
+    }
+
+    #[test]
+    fn test_unstaking_below_minimum_unstakes_everything() {
+        use crate::features::validators::{ValidatorsContract, ValidatorsContractInitArgs};
+        use odra::host::Deployer;
+        use odra::prelude::Addressable;
+
+        let test_env = odra_test::env();
+        test_env.set_caller(test_env.get_account(0));
+        let mut staking = ValidatorsContract::deploy(
+            &test_env,
+            ValidatorsContractInitArgs {
+                validator: test_env.get_validator(0)
+            }
+        );
+        let validator_stake = staking.validator_staked_amount();
+
+        // Stake 10 motes above the minimum
+        let minimum: U512 = staking.get_minimum_delegation_amount().into();
+        let staked = minimum + U512::from(10);
+        staking.with_tokens(staked).stake();
+        assert_eq!(staking.currently_delegated_amount(), staked);
+
+        // Unstaking 20 motes leaves less than the minimum, so everything is unstaked
+        staking.unstake(U512::from(20));
+        assert_eq!(staking.currently_delegated_amount(), U512::zero());
+        assert_eq!(staking.validator_staked_amount(), validator_stake);
+        assert_eq!(test_env.balance_of(&staking.address()), U512::zero());
+
+        // And the whole stake comes back after the unbonding delay
+        test_env.advance_with_auctions(test_env.unbonding_delay() * 2);
+        assert_eq!(staking.currently_delegated_amount(), U512::zero());
+        assert_eq!(test_env.balance_of(&staking.address()), staked);
+    }
+
+    #[test]
+    fn test_delegating_does_not_change_the_validator_stake() {
+        use crate::features::validators::{ValidatorsContract, ValidatorsContractInitArgs};
+        use odra::host::Deployer;
+
+        let test_env = odra_test::env();
+        test_env.set_caller(test_env.get_account(0));
+        let mut staking = ValidatorsContract::deploy(
+            &test_env,
+            ValidatorsContractInitArgs {
+                validator: test_env.get_validator(0)
+            }
+        );
+        let validator_stake = staking.validator_staked_amount();
+        let minimum: U512 = staking.get_minimum_delegation_amount().into();
+
+        // As on Casper, the validator info reports the validator's own bond, without delegations
+        staking.with_tokens(minimum + U512::from(10)).stake();
+        assert_eq!(staking.validator_staked_amount(), validator_stake);
+
+        staking.unstake(U512::from(10));
+        assert_eq!(staking.currently_delegated_amount(), minimum);
+        assert_eq!(staking.validator_staked_amount(), validator_stake);
+    }
+
+    #[test]
+    fn test_delegated_amount_of_two_delegators() {
+        use crate::features::validators::{ValidatorsContract, ValidatorsContractInitArgs};
+        use odra::host::Deployer;
+        use odra::prelude::Addressable;
+
+        let test_env = odra_test::env();
+        let validator = test_env.get_validator(0);
+        test_env.set_caller(test_env.get_account(0));
+        let init_args = || ValidatorsContractInitArgs {
+            validator: validator.clone()
+        };
+        let first = ValidatorsContract::deploy(&test_env, init_args());
+        let second = ValidatorsContract::deploy(&test_env, init_args());
+        let minimum: U512 = first.get_minimum_delegation_amount().into();
+
+        // Two delegators of one validator
+        first.with_tokens(minimum + U512::from(10)).stake();
+        second.with_tokens(minimum + U512::from(20)).stake();
+
+        // Each of them has its own delegation, seen from the host and from the contract
+        assert_eq!(
+            test_env.delegated_amount(first.address(), validator.clone()),
+            minimum + U512::from(10)
+        );
+        assert_eq!(
+            test_env.delegated_amount(second.address(), validator),
+            minimum + U512::from(20)
+        );
+        assert_eq!(first.currently_delegated_amount(), minimum + U512::from(10));
+        assert_eq!(
+            second.currently_delegated_amount(),
+            minimum + U512::from(20)
+        );
+    }
+
+    #[test]
+    fn test_unstaking_more_than_delegated_unstakes_everything() {
+        use crate::features::validators::{ValidatorsContract, ValidatorsContractInitArgs};
+        use odra::host::Deployer;
+        use odra::prelude::Addressable;
+
+        let test_env = odra_test::env();
+        test_env.set_caller(test_env.get_account(0));
+        let mut staking = ValidatorsContract::deploy(
+            &test_env,
+            ValidatorsContractInitArgs {
+                validator: test_env.get_validator(0)
+            }
+        );
+        let minimum: U512 = staking.get_minimum_delegation_amount().into();
+        let staked = minimum + U512::from(10);
+        staking.with_tokens(staked).stake();
+
+        // As on Casper, the amount is capped at the delegation
+        staking.unstake(staked + U512::from(1));
+        assert_eq!(staking.currently_delegated_amount(), U512::zero());
+        assert_eq!(test_env.balance_of(&staking.address()), U512::zero());
+
+        // And the whole delegation comes back after the unbonding delay
+        test_env.advance_with_auctions(test_env.unbonding_delay() * 2);
+        assert_eq!(test_env.balance_of(&staking.address()), staked);
+    }
+
+    #[test]
+    fn test_unstaking_without_a_delegation_reverts() {
+        use crate::features::validators::{ValidatorsContract, ValidatorsContractInitArgs};
+        use odra::host::Deployer;
+
+        let test_env = odra_test::env();
+        test_env.set_caller(test_env.get_account(0));
+        let mut staking = ValidatorsContract::deploy(
+            &test_env,
+            ValidatorsContractInitArgs {
+                validator: test_env.get_validator(0)
+            }
+        );
+
+        // A delegation, all of it undelegated
+        let minimum: U512 = staking.get_minimum_delegation_amount().into();
+        staking.with_tokens(minimum).stake();
+        staking.unstake(minimum);
+
+        // As on Casper, there is nothing left to undelegate, so the call reverts
+        let error = staking.try_unstake(U512::from(1)).unwrap_err();
+        assert_eq!(
+            error,
+            odra::prelude::OdraError::VmError(odra::VmError::Other(
+                "Casper ExecError: ApiError::AuctionError(DelegatorNotFound) [64520]".into()
+            ))
+        );
         assert_eq!(staking.currently_delegated_amount(), U512::zero());
     }
 }

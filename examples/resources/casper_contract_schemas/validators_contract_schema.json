@@ -97,6 +97,16 @@
       "return_ty": "U64",
       "is_contract_context": true,
       "access": "public"
+    },
+    {
+      "name": "validator_staked_amount",
+      "description": "Get the amount staked with the validator, as the validator info reports it",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": "U512",
+      "is_contract_context": true,
+      "access": "public"
     }
   ],
   "events": [],

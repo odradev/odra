@@ -9,6 +9,16 @@ fn odra_module_of_crate(crate_name: &str, name: &str) -> syn::Attribute {
     parse_quote!(#[cfg(any(odra_module = #name, odra_module = #qualified))])
 }
 
+/// The `#[cfg(..)]` attributes among `attrs`, to be copied onto everything the macro generates
+/// for the item they are on, so that the generated code goes away with the item.
+pub fn cfg_attrs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
+    attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("cfg"))
+        .cloned()
+        .collect()
+}
+
 /// The name of the crate the macro is currently expanding in, with `-` already replaced by `_`
 /// by cargo.
 ///

@@ -33,8 +33,11 @@ impl OdraError {
 
     #[cfg(target_arch = "wasm32")]
     /// Creates a new user error with a given code.
+    ///
+    /// A code from [MaxUserError](ExecutionError::MaxUserError) up is Odra's, so it gives
+    /// [UserErrorTooHigh](ExecutionError::UserErrorTooHigh).
     pub fn user(code: u16) -> Self {
-        if code >= ExecutionError::UserErrorTooHigh.code() {
+        if code >= ExecutionError::MaxUserError.code() {
             ExecutionError::UserErrorTooHigh.into()
         } else {
             ExecutionError::User(code).into()
@@ -43,8 +46,11 @@ impl OdraError {
 
     #[cfg(not(target_arch = "wasm32"))]
     /// Creates a new user error with a given code.
+    ///
+    /// A code from [MaxUserError](ExecutionError::MaxUserError) up is Odra's, so it gives
+    /// [UserErrorTooHigh](ExecutionError::UserErrorTooHigh).
     pub fn user(code: u16, msg: &str) -> Self {
-        if code >= ExecutionError::UserErrorTooHigh.code() {
+        if code >= ExecutionError::MaxUserError.code() {
             ExecutionError::UserErrorTooHigh.into()
         } else {
             ExecutionError::User(UserError {
@@ -96,10 +102,10 @@ impl From<casper_types::bytesrepr::Error> for ExecutionError {
 ///
 /// It is represented by an error code and a human-readable message.
 ///
-/// Errors codes 0..64534 are available for the user to define custom error
+/// Errors codes 0..=64534 are available for the user to define custom error
 /// in smart contracts.
 /// 64535 code (`MaxUserError`) is the upper bound of the custom error code space and
-/// 64536 (`UserErrorTooHigh`) is reported when a custom error exceeds it.
+/// 64536 (`UserErrorTooHigh`) is reported when a custom error reaches it.
 ///
 /// The rest of codes 64537..[u16::MAX](u16::MAX) are used internally by the framework.
 /// The on-chain code of an internal error is `64536 + discriminant`.
@@ -192,9 +198,9 @@ pub enum ExecutionError {
     PathIndexOutOfBounds = 137,
     /// A named argument is present but cannot be read as the expected type.
     InvalidArg = 138,
-    /// Maximum code for user errors
+    /// The first code above the user error codes: the largest user code is 64534.
     MaxUserError = 64535,
-    /// User error too high. The code should be in range 0..32767.
+    /// A user error whose code is 64535 or more. User codes are 0..=64534.
     UserErrorTooHigh = 64536,
     /// User error
     #[cfg(target_arch = "wasm32")]
@@ -455,6 +461,23 @@ mod tests {
         assert_eq!(ExecutionError::from_code(1), None);
         assert_eq!(ExecutionError::from_code(60_000), None);
         assert_eq!(ExecutionError::from_code(65_535), None);
+    }
+
+    /// #835: the largest user code is one below [MaxUserError], so a user error never shares its
+    /// code with an Odra error.
+    #[test]
+    fn user_codes_stop_below_max_user_error() {
+        let largest = OdraError::user(64_534, "Largest");
+        assert_eq!(largest.code(), 64_534);
+        assert_eq!(ExecutionError::from_code(largest.code()), None);
+
+        for code in [MaxUserError.code(), UserErrorTooHigh.code(), u16::MAX] {
+            assert_eq!(
+                OdraError::user(code, "TooHigh"),
+                OdraError::ExecutionError(UserErrorTooHigh),
+                "{code}"
+            );
+        }
     }
 
     /// Every error but the user error. The match stops compiling when a variant is added: add it

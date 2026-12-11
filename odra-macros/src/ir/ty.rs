@@ -34,6 +34,7 @@ impl TypeIR {
                             .chain(v.fields.iter().flat_map(|f| f.attrs.iter()))
                     })
                 )?;
+                validate_no_cfg_on_tuple_fields(e)?;
                 let variants = VariantIR::try_all(&e.variants)?;
                 let is_unit = variants.iter().all(|v| v.fields.is_empty());
                 let kind = match is_unit {
@@ -54,7 +55,11 @@ impl TypeIR {
                     .map(|f| {
                         f.ident
                             .clone()
-                            .map(|i| (i, f.ty.clone()))
+                            .map(|ident| TypeField {
+                                ident,
+                                ty: f.ty.clone(),
+                                cfg_attrs: utils::attr::cfg_attrs(&f.attrs)
+                            })
                             .ok_or_else(|| errors::type_fields_unnamed(fields))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -77,18 +82,50 @@ impl TypeIR {
         &self.kind
     }
 
-    /// The variants of an `#[odra::odra_error]` enum: bare names, as an error is only its code.
+    /// The variants of an `#[odra::odra_error]` enum: bare names, as an error is only its code,
+    /// with codes up to [errors::MAX_USER_ERROR_CODE].
     pub fn error_variants(&self) -> syn::Result<&[VariantIR]> {
         let variants = match &self.kind {
             TypeKind::UnitEnum { variants } | TypeKind::Enum { variants } => variants,
             TypeKind::Struct { .. } => return Err(errors::error_on_struct(&self.code))
         };
-        errors::check_all(variants.iter().map(|v| match v.fields.is_empty() {
-            true => Ok(()),
-            false => Err(errors::error_variant_with_data(&v.ident, v.span))
+        errors::check_all(variants.iter().map(|v| {
+            if !v.fields.is_empty() {
+                Err(errors::error_variant_with_data(&v.ident, v.span))
+            } else if v.code > errors::MAX_USER_ERROR_CODE {
+                Err(errors::error_code_too_high(&v.ident, v.code, v.span))
+            } else {
+                Ok(())
+            }
         }))?;
         Ok(variants)
     }
+
+    /// A unit enum is serialized as one byte, its code, so every variant's code fits a `u8`;
+    /// otherwise two variants could share a byte (`A = 300` is written as `44`). Every variant
+    /// over 255 is reported. Other types have nothing to check.
+    pub fn check_unit_enum_codes(&self) -> syn::Result<()> {
+        let TypeKind::UnitEnum { variants } = &self.kind else {
+            return Ok(());
+        };
+        errors::check_all(variants.iter().map(|v| match u8::try_from(v.code) {
+            Ok(_) => Ok(()),
+            Err(_) => Err(errors::unit_enum_code_not_u8(&v.ident, v.code, v.span))
+        }))
+    }
+}
+
+/// No field of a tuple variant is behind `#[cfg]`: its fields are bound and read by position,
+/// which the generated code cannot do without the field. A named field can (see [TypeField]).
+fn validate_no_cfg_on_tuple_fields(e: &syn::ItemEnum) -> syn::Result<()> {
+    errors::check_all(
+        e.variants
+            .iter()
+            .filter(|v| matches!(v.fields, syn::Fields::Unnamed(_)))
+            .flat_map(|v| v.fields.iter())
+            .flat_map(|f| utils::attr::cfg_attrs(&f.attrs))
+            .map(|attr| Err(errors::cfg_on_tuple_field(&attr)))
+    )
 }
 
 /// The type is one concrete type, and `#[odra(..)]` is not an attribute of its fields or
@@ -127,8 +164,19 @@ pub enum TypeKind {
         variants: Vec<VariantIR>
     },
     Struct {
-        fields: Vec<(Ident, syn::Type)>
+        fields: Vec<TypeField>
     }
+}
+
+/// A named field of an Odra struct. A field behind `#[cfg]` is written, read and listed in the
+/// schema behind the same cfg: with the cfg off the type is serialized as if it had no such
+/// field, with the cfg on exactly as before.
+#[derive(Clone)]
+pub struct TypeField {
+    pub ident: Ident,
+    pub ty: syn::Type,
+    /// The field's `#[cfg]`s.
+    pub cfg_attrs: Vec<syn::Attribute>
 }
 
 /// A variant of the enum with the code Rust gives it: its discriminant when written, else the

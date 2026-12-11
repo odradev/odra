@@ -3,7 +3,7 @@ use quote::{format_ident, quote, ToTokens};
 use syn::{parse_quote, punctuated::Punctuated};
 
 use crate::{
-    ast::Target,
+    ast::{parts_utils::CfgGated, Target},
     ir::{FnArgIR, ModuleImplIR},
     utils
 };
@@ -29,7 +29,7 @@ impl DeployerItem {
                         role: ArgsRole::Init,
                         module_name: module_name.clone(),
                         ident: module.init_args_ident(),
-                        fields: f.args().iter().map(FnArgIR::name_and_ty).collect()
+                        fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
                     }),
                     _ => None
                 },
@@ -38,7 +38,7 @@ impl DeployerItem {
                         role: ArgsRole::Upgrade,
                         module_name,
                         ident: module.upgrade_args_ident(),
-                        fields: f.args().iter().map(FnArgIR::name_and_ty).collect()
+                        fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
                     }),
                     _ => None
                 },
@@ -48,11 +48,14 @@ impl DeployerItem {
                         .functions()
                         .iter()
                         .map(|f| {
-                            new_entry_point(
-                                f.name_str(),
-                                f.args(),
-                                f.is_payable(),
-                                f.is_offchain()
+                            CfgGated::new(
+                                f,
+                                new_entry_point(
+                                    f.name_str(),
+                                    f.args(),
+                                    f.is_payable(),
+                                    f.is_offchain()
+                                )
                             )
                         })
                         .collect(),
@@ -61,7 +64,7 @@ impl DeployerItem {
                         functions: module
                             .functions()
                             .iter()
-                            .map(|f| (f.name_str(), f.execute_name()))
+                            .map(|f| CfgGated::new(f, (f.name_str(), f.execute_name())))
                             .collect()
                     }
                 }
@@ -97,6 +100,7 @@ impl DeployerItem {
                                 )
                             })
                             .chain([batch_upgrade_entry_point])
+                            .map(CfgGated::ungated)
                             .collect(),
                         branches: CallerBranches::FactoryHelpers {
                             child_host_ref_ident: format_ident!(
@@ -148,7 +152,8 @@ struct ArgsStructItem {
     role: ArgsRole,
     module_name: String,
     ident: Ident,
-    fields: Vec<(String, syn::Type)>
+    /// The constructor's (or upgrader's) arguments, a raw identifier kept raw: `r#in: u32`.
+    fields: Vec<(Ident, syn::Type)>
 }
 
 impl ToTokens for ArgsStructItem {
@@ -165,7 +170,6 @@ impl ToTokens for ArgsStructItem {
             )
         };
         let fields = self.fields.iter().map(|(name, ty)| {
-            let name = format_ident!("{}", name);
             let ty = utils::ty::unreferenced_ty(ty);
             quote!(pub #name: #ty)
         });
@@ -187,7 +191,7 @@ impl ToTokens for ArgsStructItem {
 /// entry points with their arguments and dispatches a call by its entry point name.
 struct CallerProviderImplItem {
     host_ref_ident: Ident,
-    entry_points: Vec<syn::Expr>,
+    entry_points: Vec<CfgGated<syn::Expr>>,
     branches: CallerBranches
 }
 
@@ -196,8 +200,8 @@ enum CallerBranches {
     /// A module runs `__xxx_exec_parts::execute_<name>` and serializes its result.
     ExecParts {
         exec_parts_mod_ident: Ident,
-        /// Entry point name and the `execute_` function of each.
-        functions: Vec<(String, Ident)>
+        /// Entry point name and the `execute_` function of each, behind the function's `#[cfg]`s.
+        functions: Vec<CfgGated<(String, Ident)>>
     },
     /// A factory runs `odra::host::factory::<name>`, which deploys or upgrades a child with the
     /// child's entry points caller and emits `XxxContractDeployed`.
@@ -223,14 +227,17 @@ impl ToTokens for CallerProviderImplItem {
                 functions
             } => functions
                 .iter()
-                .map(|(name, execute_fn)| {
-                    quote! {
-                        #name => {
-                            let #result = #exec_parts_mod_ident::#execute_fn(#contract_env);
-                            odra::utils::try_serialize(&#result)
+                .map(|function| {
+                    function.map(|(name, execute_fn)| {
+                        quote! {
+                            #name => {
+                                let #result = #exec_parts_mod_ident::#execute_fn(#contract_env);
+                                odra::utils::try_serialize(&#result)
+                            }
                         }
-                    }
+                    })
                 })
+                .map(|arm| arm.into_token_stream())
                 .collect::<TokenStream>(),
             CallerBranches::FactoryHelpers {
                 child_host_ref_ident,

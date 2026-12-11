@@ -37,18 +37,20 @@ pub fn decode<'a>(
 /// Decodes an Odra event (its name followed by its members) as text.
 pub fn decode_event(bytes: &[u8], types: &CustomTypeSet) -> Result<String, DecodeError> {
     // Event name is stored as the first element in the bytes
-    let (mut name, rem): (String, _) =
+    let (name, rem): (String, _) =
         FromBytes::from_bytes(bytes).map_err(|_| Error::InvalidEventType("Unknown".to_string()))?;
     let mut bytes = rem;
-    // Ignore the `event_` prefix
-    let event_name = name.split_off(6);
+    // The name of an Odra event is its type's name after the `event_` prefix.
+    let Some(event_name) = name.strip_prefix("event_") else {
+        return Err(Error::InvalidEventType(name).into());
+    };
     let members = types
         .iter()
         .find_map(|ty| match ty {
             CustomType::Struct { name, members, .. } if name.0 == event_name => Some(members),
             _ => None
         })
-        .ok_or_else(|| Error::InvalidEventType(event_name.clone()))?;
+        .ok_or_else(|| Error::InvalidEventType(event_name.to_string()))?;
 
     let mut output = format!("'{}':\n", event_name);
     for m in members {
@@ -83,7 +85,16 @@ fn decode_custom_type<'a>(
             }
             Ok((to_pretty_json(&Value::Object(object))?, bytes))
         }
-        CustomType::Enum { variants, .. } => {
+        CustomType::Enum { name, variants, .. } => {
+            // An Odra enum is serialized with a one-byte tag: the discriminant of a unit enum
+            // (`#[odra::odra_type]` rejects one over 255) or the position of a variant of an
+            // enum with data (its discriminant in the schema), followed by the variant's fields.
+            if let Some(v) = variants.iter().find(|v| v.discriminant > u8::MAX as u16) {
+                return Err(DecodeError::Decoding(format!(
+                    "Enum `{}`: the discriminant {} of `{}` does not fit the one-byte tag",
+                    name.0, v.discriminant, v.name
+                )));
+            }
             let ty = Type(NamedCLType::U8);
             let (value, rem) = decode(bytes, &ty, types)?;
             let discriminant = super::parse_value::<u16>(&value)?;
@@ -93,15 +104,25 @@ fn decode_custom_type<'a>(
                 .find(|v| v.discriminant == discriminant)
                 .ok_or(DecodeError::Decoding("Variant not found".to_string()))?;
             bytes = rem;
-            Ok((variant.name.clone(), bytes))
+            match &variant.ty.0 {
+                // A unit variant is its name.
+                NamedCLType::Unit => Ok((variant.name.clone(), bytes)),
+                // A variant with data is an object with its name as the only key, e.g.
+                // `{"Circle": "7"}`, its fields decoded like a struct member of the variant's type.
+                ty => {
+                    let (value, rem) = decode(bytes, &variant.ty, types)?;
+                    let object = Map::from_iter([(variant.name.clone(), json_value(ty, value))]);
+                    Ok((to_pretty_json(&Value::Object(object))?, rem))
+                }
+            }
         }
     }
 }
 
 /// A decoded struct member or list item as a JSON value.
 ///
-/// Nested structs (and lists of them) are already decoded to JSON, so they are embedded as
-/// objects. Everything else stays a string, e.g. a `String` member `"123"` is not a number.
+/// Nested structs and enum variants with data (and lists of them) are already decoded to JSON, so
+/// they are embedded as objects. Everything else stays a string, e.g. a `String` member `"123"` is not a number.
 fn json_value(ty: &NamedCLType, value: String) -> Value {
     match ty {
         NamedCLType::Custom(_) => from_json_or_string(value),
@@ -112,7 +133,7 @@ fn json_value(ty: &NamedCLType, value: String) -> Value {
     }
 }
 
-// An enum decodes to its variant name, which is not JSON.
+// A unit enum variant decodes to its name, which is not JSON.
 fn from_json_or_string(value: String) -> Value {
     serde_json::from_str(&value).unwrap_or(Value::String(value))
 }
@@ -124,6 +145,7 @@ fn decode_list<'a>(
 ) -> Result<(String, &'a [u8]), DecodeError> {
     let ty = Type(inner.clone());
     let (len, mut bytes) = super::from_bytes_or_err::<u32>(bytes)?;
+    check_len(len, bytes)?;
     let mut items = Vec::with_capacity(len as usize);
     for _ in 0..len {
         let (value, rem) = decode(bytes, &ty, types)?;
@@ -231,6 +253,7 @@ fn decode_map<'a>(
     types: &'a CustomTypeSet
 ) -> Result<(String, &'a [u8]), DecodeError> {
     let (num_keys, mut stream) = super::from_bytes_or_err::<u32>(bytes)?;
+    check_len(num_keys, stream)?;
     let mut result = String::new();
     for _ in 0..num_keys {
         let k_ty = Type(key.clone());
@@ -246,6 +269,22 @@ fn decode_map<'a>(
         result.pop();
     }
     Ok((result, stream))
+}
+
+/// Rejects a list or map length larger than the bytes left, before anything is reserved for it.
+///
+/// An item that takes bytes needs at least one, so a longer list could not be decoded anyway. Items
+/// that take none (`()`) are bounded the same way, so the length in the input never sets the
+/// memory or the time spent.
+fn check_len(len: u32, rest: &[u8]) -> Result<(), DecodeError> {
+    if len as usize > rest.len() {
+        return Err(DecodeError::Decoding(format!(
+            "Length {} exceeds the {} bytes left",
+            len,
+            rest.len()
+        )));
+    }
+    Ok(())
 }
 
 fn to_pretty_json(json: &Value) -> Result<String, DecodeError> {
@@ -272,6 +311,9 @@ fn decode_simple_type<'a>(ty: &NamedCLType, input: &'a [u8]) -> TypeResult<(Stri
             .map_err(|_| Error::Deserialization),
         NamedCLType::ByteArray(n) => {
             let size = *n as usize;
+            if input.len() < size {
+                return Err(Error::Deserialization);
+            }
             let mut hex = PREFIX_HEX.to_string();
             let mut dec = "".to_string();
             for val in input.iter().take(size) {

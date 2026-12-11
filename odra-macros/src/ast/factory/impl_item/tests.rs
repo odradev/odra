@@ -92,7 +92,7 @@ fn test_factory_item() {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
                             odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_is_upgradable", &mut __odra_named_args);
                             odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_is_upgrade", &mut __odra_named_args);
-                            odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_allow_key_override", &mut __odra_named_args);
+                            odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_allow_key_override", &mut __odra_named_args);
                             odra::args::EntrypointArgument::insert_runtime_arg(contract_name.clone(), "odra_cfg_package_hash_key_name", &mut __odra_named_args);
                             odra::args::EntrypointArgument::insert_runtime_arg(contract_name, "contract_name", &mut __odra_named_args);
                             odra::args::EntrypointArgument::insert_runtime_arg(value, "value", &mut __odra_named_args);
@@ -232,7 +232,7 @@ fn test_factory_item() {
                                     let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
                                     odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_is_upgradable", &mut __odra_named_args);
                                     odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_is_upgrade", &mut __odra_named_args);
-                                    odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_allow_key_override", &mut __odra_named_args);
+                                    odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_allow_key_override", &mut __odra_named_args);
                                     odra::args::EntrypointArgument::insert_runtime_arg(contract_name.clone(), "odra_cfg_package_hash_key_name", &mut __odra_named_args);
                                     odra::args::EntrypointArgument::insert_runtime_arg(contract_name, "contract_name", &mut __odra_named_args);
                                     odra::args::EntrypointArgument::insert_runtime_arg(value, "value", &mut __odra_named_args);
@@ -374,28 +374,28 @@ fn test_factory_item() {
 
             #[inline]
             pub fn execute_init(__odra_env: odra::ContractEnv) {
-                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
                 let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
                 let value = __odra_exec_env.get_named_arg::<u32>("value");
-                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let mut __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.init(value);
                 return __odra_result;
             }
 
             #[inline]
             pub fn execute_total_supply(__odra_env: odra::ContractEnv) -> U256 {
-                let __odra_env_rc = Rc::new(__odra_env);
-                let __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
+                let __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.total_supply();
                 return __odra_result;
             }
 
             #[inline]
             pub fn execute_pay_to_mint(__odra_env: odra::ContractEnv) {
-                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
                 let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
                 __odra_exec_env.handle_attached_value();
-                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let mut __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.pay_to_mint();
                 __odra_exec_env.clear_attached_value();
                 return __odra_result;
@@ -403,13 +403,13 @@ fn test_factory_item() {
 
             #[inline]
             pub fn execute_approve(__odra_env: odra::ContractEnv) {
-                let __odra_env_rc = Rc::new(__odra_env);
+                let __odra_env_rc = odra::prelude::Rc::new(__odra_env);
                 let __odra_exec_env = odra::ExecutionEnv::new(__odra_env_rc.clone());
                 __odra_exec_env.non_reentrant_before();
                 let to = __odra_exec_env.get_named_arg::<Address>("to");
                 let amount = __odra_exec_env.get_named_arg::<U256>("amount");
                 let msg = __odra_exec_env.get_named_arg::<Maybe<String>>("msg");
-                let mut __odra_contract = <Erc20 as Module>::new(__odra_env_rc);
+                let mut __odra_contract = <Erc20 as odra::module::Module>::new(__odra_env_rc);
                 let __odra_result = __odra_contract.approve(&to, &amount, msg);
                 __odra_exec_env.non_reentrant_after();
                 return __odra_result;
@@ -544,10 +544,9 @@ fn test_factory_item() {
                     &mut __odra_named_args
                 );
 
-                let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_new_contract(
+                let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_child_contract(
                     child_contract_entry_points(),
                     schemas,
-                    None,
                     Some(__odra_named_args)
                 );
                 let address: odra::prelude::Address = contract_package_hash.into();

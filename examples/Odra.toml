@@ -44,6 +44,9 @@ fqn = "features::host_functions::HostContract"
 fqn = "features::handling_errors::OwnedContract"
 
 [[contracts]]
+fqn = "features::handling_errors::RawCodeContract"
+
+[[contracts]]
 fqn = "features::events::PartyContract"
 
 [[contracts]]
@@ -157,3 +160,9 @@ fqn = "odra_modules::cep18_token::Cep18"
 
 [[contracts]]
 fqn = "odra_modules::dapp::OwnedDappRegistry"
+
+[[contracts]]
+fqn = "features::raw_names::RawNames"
+
+[[contracts]]
+fqn = "features::cfg_entry_points::CfgEntryPoints"

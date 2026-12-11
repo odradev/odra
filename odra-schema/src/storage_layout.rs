@@ -16,7 +16,7 @@ use base64::prelude::{Engine, BASE64_STANDARD};
 use blake2::digest::VariableOutput;
 use blake2::Blake2bVar;
 use casper_contract_schema::{CustomType, KeyEncoding, NamedCLType, StorageKind, Type};
-use casper_types::bytesrepr::{FromBytes, ToBytes};
+use casper_types::bytesrepr::{self, FromBytes, ToBytes};
 use casper_types::CLTyped;
 use num_traits::{Num, One};
 use odra_core::prelude::*;
@@ -575,8 +575,8 @@ pub fn state_key(path: &[u8], mapping_data: &[u8]) -> String {
 
 fn encode_dictionary_key(key: &[u8], encoding: KeyEncoding) -> Result<String, String> {
     match encoding {
-        KeyEncoding::Utf8 => String::from_bytes(key)
-            .map(|(s, _)| s)
+        // The whole key is the string: bytes after it make it a key of another type.
+        KeyEncoding::Utf8 => bytesrepr::deserialize_from_slice::<_, String>(key)
             .map_err(|_| "expected a string".to_string()),
         KeyEncoding::Base64 => Ok(BASE64_STANDARD.encode(key)),
         KeyEncoding::HexHash => Ok(hex::encode(blake2b(key)))

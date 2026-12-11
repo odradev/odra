@@ -1,12 +1,14 @@
 use crate::{
-    ir::{TypeIR, TypeKind, VariantIR}
+    ast::parts_utils::gated_chain,
+    ir::{TypeField, TypeIR, TypeKind, VariantIR},
+    utils
 };
 use quote::ToTokens;
 use syn::Fields;
 
 /// Emits the schema impls of an `#[odra::odra_type]`: `SchemaCustomTypes` (the type itself as a
 /// custom struct or enum, the structs of its named-field variants, and the custom types of its
-/// fields), `NamedCLTyped` (its name) and the `SchemaCustomElement` marker.
+/// fields, or of its variants' fields), `NamedCLTyped` (its name) and the `SchemaCustomElement` marker.
 pub struct SchemaCustomTypeItem {
     ty_ident: syn::Ident,
     kind: TypeKind
@@ -23,15 +25,28 @@ impl ToTokens for SchemaCustomTypeItem {
             TypeKind::Struct { fields } => custom_struct(name, fields)
         };
 
-        let sub_types = match &self.kind {
+        // The custom types the fields use, of the struct or of every variant of the enum, each
+        // behind its field's cfg.
+        let field_types = match &self.kind {
             TypeKind::Struct { fields } => fields
                 .iter()
-                .map(|(_, ty)| {
-                    quote::quote!(.chain(<#ty as odra::schema::SchemaCustomTypes>::schema_types()))
-                })
+                .map(|f| (f.cfg_attrs.clone(), &f.ty))
                 .collect::<Vec<_>>(),
-            _ => Vec::new(),
+            TypeKind::Enum { variants } => variants
+                .iter()
+                .flat_map(|v| v.fields.iter().map(|f| (utils::attr::cfg_attrs(&f.attrs), &f.ty)))
+                .collect::<Vec<_>>(),
+            TypeKind::UnitEnum { .. } => Vec::new()
         };
+        let sub_types = field_types
+            .iter()
+            .map(|(cfg_attrs, ty)| {
+                gated_chain(
+                    cfg_attrs,
+                    quote::quote!(<#ty as odra::schema::SchemaCustomTypes>::schema_types())
+                )
+            })
+            .collect::<Vec<_>>();
 
         let enum_sub_types = match &self.kind {
             TypeKind::Enum { variants } => variants.iter().filter_map(|v| {
@@ -40,7 +55,8 @@ impl ToTokens for SchemaCustomTypeItem {
                         let fields = f.named.iter().filter_map(|f| {
                             let name = f.ident.as_ref()?.to_string();
                             let ty = &f.ty;
-                            Some(quote::quote!(odra::schema::struct_member::<#ty>(#name)))
+                            let cfg_attrs = utils::attr::cfg_attrs(&f.attrs);
+                            Some(quote::quote!(#(#cfg_attrs)* odra::schema::struct_member::<#ty>(#name)))
                         }).collect::<Vec<_>>();
                         let ty_name = format!("{}::{}", name, v.ident);
                         Some(quote::quote!(odra::schema::custom_struct(#ty_name, odra::prelude::vec![#(#fields),*])))
@@ -93,10 +109,12 @@ fn custom_enum(name: &str, variants: &[VariantIR]) -> proc_macro2::TokenStream {
     quote::quote!(odra::schema::custom_enum(#name, odra::prelude::vec![#(#variants)*]))
 }
 
+/// An enum with data is serialized with the variant's position as its tag (`OdraTypeItem`), so
+/// the position is the discriminant in the schema, whatever discriminant Rust gives the variant.
 fn custom_complex_enum(enum_name: &str, variants: &[VariantIR]) -> proc_macro2::TokenStream {
-    let variants = variants.iter().map(|v| {
+    let variants = variants.iter().enumerate().map(|(index, v)| {
         let name = v.ident.to_string();
-        let code = v.code;
+        let code = index as u16;
         match &v.fields {
             Fields::Named(_) => match v.fields.len() {
                 0 => quote::quote!(odra::schema::enum_variant(#name, #code),),
@@ -119,10 +137,13 @@ fn custom_complex_enum(enum_name: &str, variants: &[VariantIR]) -> proc_macro2::
     });
     quote::quote!(odra::schema::custom_enum(#enum_name, odra::prelude::vec![#(#variants)*]))
 }
-fn custom_struct(name: &str, fields: &[(syn::Ident, syn::Type)]) -> proc_macro2::TokenStream {
-    let members = fields.iter().map(|(ident, ty)| {
-        let name = ident.to_string();
-        quote::quote!(odra::schema::struct_member::<#ty>(#name))
+/// The struct's members, each behind its field's cfg.
+fn custom_struct(name: &str, fields: &[TypeField]) -> proc_macro2::TokenStream {
+    let members = fields.iter().map(|f| {
+        let name = f.ident.to_string();
+        let ty = &f.ty;
+        let cfg_attrs = &f.cfg_attrs;
+        quote::quote!(#(#cfg_attrs)* odra::schema::struct_member::<#ty>(#name))
     });
 
     quote::quote!(odra::schema::custom_struct(#name, odra::prelude::vec![#(#members,)*]))

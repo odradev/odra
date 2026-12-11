@@ -242,6 +242,59 @@ fn test_byte_array() {
 }
 
 #[test]
+fn test_byte_array_odd_hex_is_zero_padded() {
+    // An odd number of hex digits has a leading zero, as for a `u8`: `0x1` is `0x01`.
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(4), "0x1").unwrap(),
+        vec![1, 1, 1, 1]
+    );
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(2), "0xabc").unwrap(),
+        vec![0x0a, 0xbc]
+    );
+    // `0xabc` is two bytes, not the three bytes of `0xabcabc`.
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(3), "0xabc"),
+        Err(Error::Formatting(Format::PatternLength {
+            actual: 2,
+            expected: 3
+        }))
+    );
+    assert_eq!(super::parse_hex("0x1").unwrap(), vec![0x01]);
+    assert_eq!(super::parse_hex("0xabc").unwrap(), vec![0x0a, 0xbc]);
+    assert_eq!(super::parse_hex("0x12345").unwrap(), vec![0x01, 0x23, 0x45]);
+}
+
+#[test]
+fn test_byte_array_hex_items_are_length_checked() {
+    let ty = NamedCLType::ByteArray(4);
+    // Four items, five bytes.
+    assert_eq!(
+        into_bytes(&ty, "0x0102,0x03,0x04,0x05"),
+        Err(Error::Formatting(Format::InvalidLength {
+            actual: 5,
+            expected: 4
+        }))
+    );
+    assert_eq!(
+        into_bytes(&ty, "0x01,0x0203,0x04,0x0506"),
+        Err(Error::Formatting(Format::InvalidLength {
+            actual: 6,
+            expected: 4
+        }))
+    );
+    assert_eq!(
+        into_bytes(&ty, "0x01,0x02,0x03,0xff").unwrap(),
+        vec![1, 2, 3, 255]
+    );
+    // A pattern is never empty: `0x` without digits is no hex value.
+    assert_eq!(
+        into_bytes(&NamedCLType::ByteArray(1), "0x"),
+        Err(Error::InvalidHexString)
+    );
+}
+
+#[test]
 fn test_parse_hex_isolated() {
     assert_eq!(super::parse_hex("0x01").unwrap(), vec![1]);
     assert_eq!(

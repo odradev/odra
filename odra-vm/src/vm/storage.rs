@@ -4,6 +4,7 @@ use odra_core::casper_types::{
     U512
 };
 use odra_core::prelude::*;
+use odra_core::VmError;
 use std::{
     collections::{hash_map::DefaultHasher, BTreeMap},
     hash::{Hash, Hasher}
@@ -41,11 +42,44 @@ impl Storage {
         self.balances.insert(address, balance);
     }
 
-    pub fn transfer(&mut self, from: &Address, to: &Address, amount: &U512) -> Result<()> {
-        let from_balance = self.balances.get_mut(from).context("Unknown address")?;
-        from_balance.reduce(*amount)?;
-        let to_balance = self.balances.get_mut(to).context("Unknown address")?;
-        to_balance.increase(*amount)
+    /// Moves `amount` from `from` to `to`, or changes nothing and returns the reason.
+    ///
+    /// An account OdraVM has no balance for yet is created on its first incoming transfer, as Casper
+    /// creates a new account's purse. A contract must be known: a transfer to any other contract fails
+    /// with [VmError::InvalidContractAddress]. An unknown sender holds nothing, so it fails with
+    /// [VmError::BalanceExceeded].
+    pub fn transfer(
+        &mut self,
+        from: &Address,
+        to: &Address,
+        amount: &U512
+    ) -> core::result::Result<(), VmError> {
+        let from_value = self.balances.get(from).map(|b| b.value());
+        if from_value.unwrap_or_default() < *amount {
+            return Err(VmError::BalanceExceeded);
+        }
+        if to.is_contract() && !self.balances.contains_key(to) {
+            return Err(VmError::InvalidContractAddress);
+        }
+        if from == to {
+            return Ok(());
+        }
+        let to_value = self.balances.get(to).map(|b| b.value()).unwrap_or_default();
+        if to_value.checked_add(*amount).is_none() {
+            return Err(VmError::Other(String::from("Balance overflow")));
+        }
+
+        // Both checks passed, so neither update can fail.
+        self.balances
+            .get_mut(from)
+            .and_then(|b| b.reduce(*amount).ok())
+            .expect("the sender's balance was checked");
+        self.balances
+            .entry(*to)
+            .or_default()
+            .increase(*amount)
+            .expect("the recipient's balance was checked");
+        Ok(())
     }
 
     pub fn increase_balance(&mut self, address: &Address, amount: &U512) -> Result<()> {
@@ -148,12 +182,111 @@ impl Storage {
 #[cfg(test)]
 mod test {
     use odra_core::casper_types::bytesrepr::Bytes;
-    use odra_core::prelude::Address;
+    use odra_core::casper_types::U512;
+    use odra_core::prelude::{Address, BTreeMap};
     use odra_core::utils::serialize;
+    use odra_core::VmError;
 
+    use crate::vm::balance::AccountBalance;
     use crate::vm::utils;
 
     use super::Storage;
+
+    fn storage_with_balance(address: Address, amount: u64) -> Storage {
+        let mut balances = BTreeMap::new();
+        balances.insert(address, AccountBalance::new(U512::from(amount)));
+        Storage::new(balances)
+    }
+
+    fn balance(storage: &Storage, address: &Address) -> Option<U512> {
+        storage.balance_of(address).map(|b| b.value())
+    }
+
+    #[test]
+    fn transfer_to_an_unknown_account_creates_it() {
+        let from = utils::account_address_from_str("f0");
+        let to = utils::account_address_from_str("70");
+        let mut storage = storage_with_balance(from, 100);
+
+        assert_eq!(storage.transfer(&from, &to, &U512::from(30)), Ok(()));
+
+        assert_eq!(balance(&storage, &from), Some(U512::from(70)));
+        assert_eq!(balance(&storage, &to), Some(U512::from(30)));
+    }
+
+    #[test]
+    fn transfer_to_an_unknown_contract_changes_nothing() {
+        let from = utils::account_address_from_str("f0");
+        let to = utils::contract_address_from_u32(42);
+        let mut storage = storage_with_balance(from, 100);
+
+        assert_eq!(
+            storage.transfer(&from, &to, &U512::from(30)),
+            Err(VmError::InvalidContractAddress)
+        );
+
+        assert_eq!(balance(&storage, &from), Some(U512::from(100)));
+        assert_eq!(balance(&storage, &to), None);
+    }
+
+    #[test]
+    fn transfer_exceeding_the_balance_changes_nothing() {
+        let from = utils::account_address_from_str("f0");
+        let to = utils::account_address_from_str("70");
+        let mut storage = storage_with_balance(from, 100);
+
+        assert_eq!(
+            storage.transfer(&from, &to, &U512::from(101)),
+            Err(VmError::BalanceExceeded)
+        );
+
+        assert_eq!(balance(&storage, &from), Some(U512::from(100)));
+        assert_eq!(balance(&storage, &to), None);
+    }
+
+    #[test]
+    fn transfer_from_an_unknown_account_changes_nothing() {
+        let from = utils::account_address_from_str("f0");
+        let to = utils::account_address_from_str("70");
+        let mut storage = storage_with_balance(to, 100);
+
+        assert_eq!(
+            storage.transfer(&from, &to, &U512::from(1)),
+            Err(VmError::BalanceExceeded)
+        );
+
+        assert_eq!(balance(&storage, &from), None);
+        assert_eq!(balance(&storage, &to), Some(U512::from(100)));
+    }
+
+    #[test]
+    fn transfer_to_self_keeps_the_balance() {
+        let from = utils::account_address_from_str("f0");
+        let mut storage = storage_with_balance(from, 100);
+
+        assert_eq!(storage.transfer(&from, &from, &U512::from(100)), Ok(()));
+        assert_eq!(balance(&storage, &from), Some(U512::from(100)));
+
+        assert_eq!(
+            storage.transfer(&from, &from, &U512::from(101)),
+            Err(VmError::BalanceExceeded)
+        );
+        assert_eq!(balance(&storage, &from), Some(U512::from(100)));
+    }
+
+    #[test]
+    fn restoring_a_snapshot_forgets_a_created_account() {
+        let from = utils::account_address_from_str("f0");
+        let to = utils::account_address_from_str("70");
+        let mut storage = storage_with_balance(from, 100);
+
+        storage.take_snapshot();
+        storage.transfer(&from, &to, &U512::from(30)).unwrap();
+        storage.restore_snapshot();
+
+        assert_eq!(balance(&storage, &from), Some(U512::from(100)));
+        assert_eq!(balance(&storage, &to), None);
+    }
 
     fn setup() -> (Address, [u8; 3], u8) {
         let address = utils::account_address_from_str("add");

@@ -2,6 +2,7 @@
 pub mod access_control;
 pub mod arg_names;
 pub mod call_stack;
+pub mod cfg_entry_points;
 pub mod collecting_events;
 pub mod cross_calls;
 pub mod custom_types;
@@ -18,6 +19,7 @@ pub mod no_ret;
 pub mod offchain;
 pub mod optional_args;
 pub mod pauseable;
+pub mod raw_names;
 pub mod reentrancy_guard;
 pub mod signature_verifier;
 pub mod storage;

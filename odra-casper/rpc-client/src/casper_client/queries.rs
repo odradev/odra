@@ -1,14 +1,16 @@
 //! Query methods for interacting with Casper node state.
 
+use crate::casper_client::rpc;
 use crate::casper_client::Result;
 use crate::error::LivenetError::{ClientError, DictQueryError};
 use crate::log;
 use crate::utils::block_on;
 use crate::utils::{extract_stored_value, retry_on_rate_limit, RateLimited};
-use casper_client::cli::{get_account, get_dictionary_item, CliError, DictionaryItemStrParams};
-use casper_client::rpcs::results::{GetDeployResult, GetTransactionResult};
-use casper_client::rpcs::GlobalStateIdentifier;
-use casper_client::{get_balance, get_deploy, get_transaction, query_global_state};
+use casper_client::rpcs::results::{
+    GetBalanceResult, GetDeployResult, GetDictionaryItemResult, GetTransactionResult,
+    QueryGlobalStateResult
+};
+use casper_client::rpcs::{AccountIdentifier, DictionaryItemIdentifier, GlobalStateIdentifier};
 use casper_types::bytesrepr::{deserialize_from_slice, Bytes};
 use casper_types::StoredValue::CLValue;
 use casper_types::{
@@ -171,22 +173,24 @@ impl super::CasperClient {
         ))
     }
 
-    /// Returns the balance of the account.
+    /// Returns the balance of an account or a contract.
+    ///
+    /// A contract that has not moved CSPR yet has no main purse (Odra creates it on first use), so
+    /// its balance is zero, as `self_balance` answers on chain.
     pub fn get_balance(&self, address: &Address) -> Result<U512> {
         block_on(self.get_balance_async(address))
     }
 
-    /// Returns the balance of the account.
+    /// Returns the balance of an account or a contract, see [Self::get_balance].
     pub async fn get_balance_async(&self, address: &Address) -> Result<U512> {
-        let main_purse = self.get_main_purse(address).await?;
+        let Some(main_purse) = self.get_main_purse_maybe(address).await? else {
+            return Ok(U512::zero());
+        };
         let state_root_hash = self.get_state_root_hash_digest().await?;
         let response = retry_on_rate_limit("state_get_balance", || {
-            get_balance(
-                self.rpc_id_typed(),
-                self.configuration.node_address(),
-                self.configuration.verbosity_typed(),
-                state_root_hash,
-                main_purse
+            self.rpc_call::<GetBalanceResult>(
+                rpc::GET_BALANCE,
+                rpc::params::get_balance(state_root_hash, main_purse)
             )
         })
         .await
@@ -201,7 +205,21 @@ impl super::CasperClient {
     }
 
     /// Gets an uref for a main purse of an account or a contract.
+    ///
+    /// A contract without a main purse yet is an error here; [Self::get_balance] reads it as zero.
     pub async fn get_main_purse(&self, address: &Address) -> Result<URef> {
+        self.get_main_purse_maybe(address).await?.ok_or_else(|| {
+            ClientError(format!(
+                "Contract missing {} named key for address: {:?}",
+                CONTRACT_MAIN_PURSE,
+                address.to_formatted_string()
+            ))
+        })
+    }
+
+    /// The main purse of an account or a contract; `Ok(None)` for a contract that exists but has
+    /// no `__contract_main_purse` yet. An address that does not exist on chain is an error.
+    async fn get_main_purse_maybe(&self, address: &Address) -> Result<Option<URef>> {
         let maybe_purse_uref = self
             .query_global_state_maybe(address.as_key(), None)
             .await?;
@@ -213,15 +231,15 @@ impl super::CasperClient {
         })?;
 
         match purse_uref_value {
-            CLValue(value) => value.into_t().map_err(|e| {
+            CLValue(value) => value.into_t().map(Some).map_err(|e| {
                 ClientError(format!(
                     "Failed to convert CLValue to URef for address: {:?}, error: {:?}",
                     address.to_formatted_string(),
                     e
                 ))
             }),
-            StoredValue::AddressableEntity(entity) => Ok(entity.main_purse()),
-            StoredValue::Account(account) => Ok(account.main_purse()),
+            StoredValue::AddressableEntity(entity) => Ok(Some(entity.main_purse())),
+            StoredValue::Account(account) => Ok(Some(account.main_purse())),
             StoredValue::ContractPackage(contract_package) => {
                 let last_version = contract_package.current_contract_hash().ok_or_else(|| {
                     ClientError(format!(
@@ -240,18 +258,11 @@ impl super::CasperClient {
                 })?;
                 match contract_value {
                     StoredValue::Contract(contract) => {
-                        let purse_key =
-                            contract
-                                .named_keys()
-                                .get(CONTRACT_MAIN_PURSE)
-                                .ok_or_else(|| {
-                                    ClientError(format!(
-                                        "Contract missing {} named key for address: {:?}",
-                                        CONTRACT_MAIN_PURSE,
-                                        address.to_formatted_string()
-                                    ))
-                                })?;
-                        purse_key.into_uref().ok_or_else(|| {
+                        // Odra creates the purse the first time the contract needs it.
+                        let Some(purse_key) = contract.named_keys().get(CONTRACT_MAIN_PURSE) else {
+                            return Ok(None);
+                        };
+                        purse_key.into_uref().map(Some).ok_or_else(|| {
                             ClientError(format!(
                                 "{} named key is not a URef for address: {:?}",
                                 CONTRACT_MAIN_PURSE,
@@ -318,79 +329,64 @@ impl super::CasperClient {
         &self,
         transaction_hash: TransactionHash
     ) -> Result<GetTransactionResult> {
-        let t = get_transaction(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed(),
-            transaction_hash,
-            true
-        )
-        .await
-        .map_err(|e| {
-            log::error(format!("Couldn't get transaction: {:?}", e));
-            ClientError(format!(
-                "Couldn't get transaction: {}",
-                transaction_hash.to_hex_string()
-            ))
-        })?;
+        let t = self
+            .rpc_call::<GetTransactionResult>(
+                rpc::GET_TRANSACTION,
+                rpc::params::get_transaction(transaction_hash)
+            )
+            .await
+            .map_err(|e| {
+                log::error(format!("Couldn't get transaction: {:?}", e));
+                ClientError(format!(
+                    "Couldn't get transaction: {}",
+                    transaction_hash.to_hex_string()
+                ))
+            })?;
         Ok(t.result)
     }
 
     /// Query the node for the transaction state.
     pub async fn get_deploy(&self, deploy_hash: DeployHash) -> Result<GetDeployResult> {
-        let t = get_deploy(
-            self.rpc_id_typed(),
-            self.configuration.node_address(),
-            self.configuration.verbosity_typed(),
-            deploy_hash,
-            true
-        )
-        .await
-        .map_err(|e| {
-            log::error(format!("Couldn't get deploy: {:?}", e));
-            ClientError(format!(
-                "Couldn't get deploy: {}",
-                deploy_hash.to_hex_string()
-            ))
-        })?;
+        let t = self
+            .rpc_call::<GetDeployResult>(rpc::GET_DEPLOY, rpc::params::get_deploy(deploy_hash))
+            .await
+            .map_err(|e| {
+                log::error(format!("Couldn't get deploy: {:?}", e));
+                ClientError(format!(
+                    "Couldn't get deploy: {}",
+                    deploy_hash.to_hex_string()
+                ))
+            })?;
         Ok(t.result)
     }
 
-    /// Discover the contract address by name.
+    /// Discover the contract address by name: the named key the installation put under the
+    /// account the transaction ran as.
     pub(crate) async fn get_contract_address(&self, key_name: &str) -> Result<Address> {
-        let rpc_id = self.rpc_id();
-        let public_key = self.public_key().to_hex_string();
-        let result = retry_on_rate_limit("state_get_account_info", || {
-            get_account(
-                &rpc_id,
-                self.configuration.node_address(),
-                self.configuration.verbosity(),
-                "",
-                &public_key
-            )
-        })
-        .await
-        .map_err(|e| {
+        let account_identifier = match self.account() {
+            Some(account) => AccountIdentifier::AccountHash(account),
+            None => AccountIdentifier::PublicKey(self.public_key())
+        };
+        let account_name = self.caller().to_formatted_string();
+        let account = self.account_info(account_identifier).await.map_err(|e| {
             ClientError(format!(
                 "Couldn't get entity for key: {:?}, reason: {}",
-                key_name, e
+                key_name,
+                e.error_message()
             ))
         })?;
-        let account = result.result.account;
 
         let key = account.named_keys().get(key_name).ok_or_else(|| {
             ClientError(format!(
                 "Couldn't get named key {:?} for account: {:?}",
-                key_name,
-                self.public_key().to_hex_string()
+                key_name, account_name
             ))
         })?;
 
         let package_hash = key.into_package_hash().ok_or_else(|| {
             ClientError(format!(
                 "Couldn't get package hash from key {:?} for account: {:?}",
-                key_name,
-                self.public_key().to_hex_string()
+                key_name, account_name
             ))
         })?;
 
@@ -483,19 +479,15 @@ impl super::CasperClient {
         if let Some(cached) = self.cached_dictionary_item(state_root_hash_digest, &cache_key) {
             return Ok(cached);
         }
-        let state_root_hash = base16::encode_lower(&state_root_hash_digest);
-        let rpc_id = self.rpc_id();
+        let dictionary_identifier = DictionaryItemIdentifier::new_from_contract_info(
+            entity_addr.value(),
+            dictionary_name.clone(),
+            dictionary_item_key.clone()
+        );
         let r = retry_on_rate_limit("state_get_dictionary_item", || {
-            get_dictionary_item(
-                &rpc_id,
-                self.configuration.node_address(),
-                self.configuration.verbosity(),
-                &state_root_hash,
-                DictionaryItemStrParams::ContractNamedKey {
-                    hash_addr: &hash_addr,
-                    dictionary_name: &dictionary_name,
-                    dictionary_item_key: &dictionary_item_key
-                }
+            self.rpc_call::<GetDictionaryItemResult>(
+                rpc::GET_DICTIONARY_ITEM,
+                rpc::params::get_dictionary_item(state_root_hash_digest, &dictionary_identifier)
             )
         })
         .await;
@@ -503,9 +495,7 @@ impl super::CasperClient {
         let result = match r {
             Ok(result) => result,
             // The node answered and has no such item: a legitimate miss.
-            Err(CliError::Core(e @ casper_client::Error::ResponseIsRpcError { .. }))
-                if !e.is_rate_limited() =>
-            {
+            Err(e @ casper_client::Error::ResponseIsRpcError { .. }) if !e.is_rate_limited() => {
                 log::debug(format!(
                     "state_get_dictionary_item({dictionary_name}, {dictionary_item_key}): {e}"
                 ));
@@ -545,13 +535,13 @@ impl super::CasperClient {
             return Ok(cached);
         }
         let result = retry_on_rate_limit("query_global_state", || {
-            query_global_state(
-                self.rpc_id_typed(),
-                self.configuration.node_address(),
-                self.configuration.verbosity_typed(),
-                GlobalStateIdentifier::StateRootHash(state_root_hash),
-                key,
-                path.clone()
+            self.rpc_call::<QueryGlobalStateResult>(
+                rpc::QUERY_GLOBAL_STATE,
+                rpc::params::query_global_state(
+                    &GlobalStateIdentifier::StateRootHash(state_root_hash),
+                    &key,
+                    &path
+                )
             )
         })
         .await;
@@ -572,5 +562,110 @@ impl super::CasperClient {
                 "query_global_state({key:?}) failed: {e}"
             )))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::casper_client::configuration::CasperClientConfiguration;
+    use crate::casper_client::CasperClient;
+    use casper_types::account::AccountHash;
+    use casper_types::contracts::{
+        Contract, ContractHash, ContractPackage, ContractPackageHash, EntryPoints, NamedKeys
+    };
+    use casper_types::ContractWasmHash;
+    use casper_types::{AccessRights, Digest, Key, ProtocolVersion, StoredValue, URef, U512};
+    use odra_core::consts::CONTRACT_MAIN_PURSE;
+    use odra_core::prelude::Address;
+
+    const PACKAGE: [u8; 32] = [5; 32];
+    const CONTRACT: [u8; 32] = [6; 32];
+
+    /// A client pinned to one state root hash, so every query is answered from its cache and
+    /// nothing goes to the network.
+    fn client() -> (CasperClient, Digest) {
+        let state_root_hash = Digest::hash(b"state");
+        let client = CasperClient::new(CasperClientConfiguration {
+            node_address: "http://localhost:1".to_string(),
+            events_url: "http://localhost:1/events".to_string(),
+            chain_name: "casper-net-1".to_string(),
+            secret_keys: vec![],
+            secret_key_paths: vec![],
+            cspr_cloud_auth_token: None,
+            gas_price_tolerance: 1,
+            ttl: 300,
+            state_root_hash: Some(state_root_hash),
+            account: None,
+            signing_transport: Default::default()
+        });
+        (client, state_root_hash)
+    }
+
+    /// Stores an Odra contract (its package and the current version) with `named_keys`.
+    fn store_contract(client: &CasperClient, state_root_hash: Digest, named_keys: NamedKeys) {
+        let mut package = ContractPackage::default();
+        package.insert_contract_version(2, ContractHash::new(CONTRACT));
+        let contract = Contract::new(
+            ContractPackageHash::new(PACKAGE),
+            ContractWasmHash::new([7; 32]),
+            named_keys,
+            EntryPoints::new(),
+            ProtocolVersion::from_parts(2, 0, 0)
+        );
+        client.cache_global_state(
+            state_root_hash,
+            Key::Hash(PACKAGE),
+            vec![],
+            Some(StoredValue::ContractPackage(package))
+        );
+        client.cache_global_state(
+            state_root_hash,
+            Key::Hash(CONTRACT),
+            vec![],
+            Some(StoredValue::Contract(contract))
+        );
+    }
+
+    fn contract_address() -> Address {
+        Address::Contract(casper_types::contracts::ContractPackageHash::new(PACKAGE))
+    }
+
+    #[test]
+    fn a_contract_without_a_main_purse_has_zero_balance() {
+        let (client, state_root_hash) = client();
+        store_contract(&client, state_root_hash, NamedKeys::new());
+
+        assert_eq!(
+            client.get_balance(&contract_address()).unwrap(),
+            U512::zero()
+        );
+        // Asked for the purse itself, the client still says there is none.
+        let error = crate::utils::block_on(client.get_main_purse(&contract_address())).unwrap_err();
+        assert!(format!("{error:?}").contains(CONTRACT_MAIN_PURSE));
+    }
+
+    #[test]
+    fn a_contract_with_a_main_purse_reads_it() {
+        let (client, state_root_hash) = client();
+        let purse = URef::new([8; 32], AccessRights::READ_ADD_WRITE);
+        let mut named_keys = NamedKeys::new();
+        named_keys.insert(CONTRACT_MAIN_PURSE.to_string(), Key::URef(purse));
+        store_contract(&client, state_root_hash, named_keys);
+
+        assert_eq!(
+            crate::utils::block_on(client.get_main_purse(&contract_address())).unwrap(),
+            purse
+        );
+    }
+
+    #[test]
+    fn an_address_that_does_not_exist_is_still_an_error() {
+        let (client, state_root_hash) = client();
+        let account = Address::Account(AccountHash::new([9; 32]));
+        client.cache_global_state(state_root_hash, account.as_key(), vec![], None);
+        client.cache_global_state(state_root_hash, contract_address().as_key(), vec![], None);
+
+        assert!(client.get_balance(&account).is_err());
+        assert!(client.get_balance(&contract_address()).is_err());
     }
 }

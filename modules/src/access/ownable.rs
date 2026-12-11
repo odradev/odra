@@ -134,9 +134,11 @@ impl Ownable2Step {
     /// be accessed by the owner will no longer be available.
     ///
     /// The function can only be called by the current owner, and it will permanently
-    /// remove the owner's privileges.
+    /// remove the owner's privileges. A pending ownership transfer is cancelled, so the
+    /// pending owner can no longer accept it.
     pub fn renounce_ownership(&mut self) {
-        self.ownable.renounce_ownership()
+        self.ownable.renounce_ownership();
+        self.pending_owner.set(None);
     }
 
     /// The new owner accepts the ownership transfer. Replaces the current owner and clears
@@ -292,6 +294,30 @@ mod test {
         assert_eq!(contract.get_owner(), initial_owner);
         // then the pending owner remain the same
         assert_eq!(contract.get_pending_owner(), Some(new_owner));
+    }
+
+    #[test]
+    fn renounce_ownership_clears_pending_owner() {
+        // given a two-step transfer in progress
+        let (mut contract, _) = setup_ownable_2_step();
+        let new_owner = contract.env().get_account(1);
+        contract.transfer_ownership(&new_owner);
+        assert_eq!(contract.get_pending_owner(), Some(new_owner));
+
+        // when the owner renounces the ownership
+        contract.renounce_ownership();
+
+        // then the pending owner is cleared
+        assert_eq!(contract.get_pending_owner(), None);
+
+        // then the former pending owner cannot accept the ownership
+        contract.env().set_caller(new_owner);
+        let err = contract.try_accept_ownership().unwrap_err();
+        assert_eq!(err, Error::CallerNotTheNewOwner.into());
+
+        // then the contract still has no owner
+        let err = contract.try_get_owner().unwrap_err();
+        assert_eq!(err, Error::OwnerNotSet.into());
     }
 
     #[test]

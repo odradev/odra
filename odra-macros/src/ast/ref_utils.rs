@@ -8,7 +8,6 @@ use crate::{
     ir::{FnArgIR, FnIR},
     utils::{self, syn::visibility_pub}
 };
-use quote::format_ident;
 use syn::{parse_quote, Attribute, Visibility};
 
 pub fn host_try_function_item(fun: &FnIR) -> syn::ItemFn {
@@ -50,7 +49,7 @@ pub fn host_mut_no_ret_function_item(fun: &FnIR) -> syn::ItemFn {
     attrs.push(parse_quote!(#[doc = " Ignores the result of the call."]));
     let signature = function_signature(fun);
     let signature = syn::Signature {
-        ident: format_ident!("{}_no_ret", fun.name()),
+        ident: fun.no_ret_name(),
         output: syn::ReturnType::Default,
         ..signature
     };
@@ -151,7 +150,7 @@ fn factory_call_def_with_amount(fun: &FnIR) -> syn::Expr {
     let install_cfg = quote::quote! {
         odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_is_upgradable", &mut #args);
         odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_is_upgrade", &mut #args);
-        odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_allow_key_override", &mut #args);
+        odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_allow_key_override", &mut #args);
         odra::args::EntrypointArgument::insert_runtime_arg(contract_name.clone(), "odra_cfg_package_hash_key_name", &mut #args);
     };
     let inserts = match fun.fn_type() {

@@ -18,13 +18,18 @@ casper-types = { workspace = true, features = ["datasize"] }
 
 gloo-utils = { workspace = true, features = ["serde"] }
 hex = { workspace = true }
+jsonrpc-lite = { workspace = true }
 js-sys = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
 thiserror = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 web-sys = { workspace = true, features = ["HtmlInputElement", "Response"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt"] }
 
 [lib]
 crate-type = ["cdylib", "rlib"]

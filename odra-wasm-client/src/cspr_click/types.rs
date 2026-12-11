@@ -22,7 +22,9 @@ pub struct SignResult {
     pub signature_hex: Option<String>,
     /// A byte array with the cryptographic signature of the deploy.
     #[wasm_bindgen(readonly)]
+    #[serde(default, deserialize_with = "signature_bytes")]
     pub signature: Vec<u8>,
+    #[serde(default, deserialize_with = "transaction_if_readable")]
     transaction: Option<Transaction>,
     /// None if the deploy has been successfully signed. It contains an error message otherwise.
     #[wasm_bindgen(readonly)]
@@ -38,6 +40,255 @@ impl SignResult {
         } else {
             JsValue::NULL
         }
+    }
+}
+
+impl SignResult {
+    /// The signature in the form a transaction approval takes: the algorithm tag of the signer's
+    /// key followed by the signature. CSPR.click gives the 64 bytes of the signature without the tag.
+    pub(crate) fn approval_signature(&self, public_key: &str) -> Result<String, String> {
+        use casper_types::AsymmetricType;
+        if self.is_cancelled {
+            return Err(format!("Could not sign transaction for key {public_key}"));
+        }
+        if let Some(error) = &self.error {
+            return Err(format!(
+                "Could not sign transaction for key {public_key}: {error}"
+            ));
+        }
+        let bytes = match self.signature_hex.as_deref() {
+            Some(hex) if !hex.is_empty() => {
+                hex::decode(hex).map_err(|e| format!("Invalid signatureHex {hex:?}: {e}"))?
+            }
+            _ => self.signature.clone()
+        };
+        if bytes.is_empty() {
+            return Err(format!("No signature returned for key {public_key}"));
+        }
+        let bytes: [u8; 64] = bytes
+            .try_into()
+            .map_err(|b: Vec<u8>| format!("A signature has 64 bytes, got {}", b.len()))?;
+        let signature = match casper_types::PublicKey::from_hex(public_key)
+            .map_err(|e| format!("Invalid public key {public_key}: {e}"))?
+        {
+            casper_types::PublicKey::Ed25519(_) => casper_types::crypto::Signature::ed25519(bytes),
+            casper_types::PublicKey::Secp256k1(_) => {
+                casper_types::crypto::Signature::secp256k1(bytes)
+            }
+            _ => return Err(format!("Key {public_key} cannot sign a transaction"))
+        }
+        .map_err(|e| format!("Invalid signature: {e}"))?;
+        Ok(signature.to_hex())
+    }
+}
+
+/// CSPR.click returns `signature` as a `Uint8Array` or `null`. `into_serde` reads a `JsValue`
+/// through `JSON.stringify`, which writes a `Uint8Array` as an object (`{"0":1,"1":2}`).
+fn signature_bytes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Bytes {
+        Array(Vec<u8>),
+        Indexed(HashMap<String, u8>)
+    }
+    let indexed = match <Option<Bytes> as serde::Deserialize>::deserialize(deserializer)? {
+        None => return Ok(vec![]),
+        Some(Bytes::Array(bytes)) => return Ok(bytes),
+        Some(Bytes::Indexed(indexed)) => indexed
+    };
+    (0..indexed.len())
+        .map(|i| indexed.get(&i.to_string()).copied())
+        .collect::<Option<Vec<u8>>>()
+        .ok_or_else(|| serde::de::Error::custom("signature: the keys are not 0..length"))
+}
+
+/// The shape of the `transaction` CSPR.click returns is not documented: one that cannot be read
+/// as a [Transaction] is left out rather than hiding the signature.
+fn transaction_if_readable<'de, D: serde::Deserializer<'de>>(
+    deserializer: D
+) -> Result<Option<Transaction>, D::Error> {
+    let value = <Option<Value> as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+#[cfg(test)]
+mod sign_result_tests {
+    use super::*;
+    use crate::extensions::TransactionExt;
+    use casper_client::cli::TransactionV1Builder;
+    use casper_types::{
+        account::AccountHash, bytesrepr::ToBytes, crypto, AsymmetricType, PublicKey, SecretKey,
+        Timestamp, TransferTarget, U512
+    };
+    use serde_json::json;
+
+    fn transfer(sk: &SecretKey) -> Transaction {
+        let transaction = TransactionV1Builder::new_transfer(
+            U512::from(2_500_000_000u64),
+            None,
+            TransferTarget::AccountHash(AccountHash::new([2; 32])),
+            None
+        )
+        .unwrap()
+        .with_initiator_addr(PublicKey::from(sk))
+        .with_chain_name("casper-test")
+        .with_timestamp(Timestamp::from(1_700_000_000_000))
+        .build()
+        .unwrap();
+        Transaction::V1(transaction)
+    }
+
+    /// What CSPR.click returns for a signed transaction, as `into_serde` reads it: the
+    /// `Uint8Array` comes through `JSON.stringify` as an object.
+    fn signed(signature: &[u8]) -> SignResult {
+        let indexed: serde_json::Map<String, Value> = signature
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (i.to_string(), json!(b)))
+            .collect();
+        serde_json::from_value(json!({
+            "cancelled": false,
+            "signatureHex": hex::encode(signature),
+            "signature": indexed,
+            "deploy": null,
+            "transaction": null,
+            "error": null
+        }))
+        .unwrap()
+    }
+
+    fn sign_and_add(sk: SecretKey) {
+        let public_key = PublicKey::from(&sk);
+        let transaction = transfer(&sk);
+        let signature = crypto::sign(transaction.hash().digest(), &sk, &public_key);
+        // CSPR.click: the signature without its algorithm tag (#810).
+        let raw = &signature.to_bytes().unwrap()[1..];
+        assert_eq!(raw.len(), 64);
+        let result = signed(raw);
+        assert_eq!(result.signature, raw);
+
+        let approval = result.approval_signature(&public_key.to_hex()).unwrap();
+        assert_eq!(approval, signature.to_hex());
+        let signed = transaction
+            .add_signature(&public_key.to_hex(), &approval)
+            .unwrap();
+        assert!(signed.verify().is_ok());
+        assert!(signed
+            .approvals()
+            .iter()
+            .any(|a| *a.signer() == public_key && *a.signature() == signature));
+    }
+
+    #[test]
+    fn an_ed25519_signature_signs_the_transaction() {
+        sign_and_add(SecretKey::ed25519_from_bytes([1u8; 32]).unwrap());
+    }
+
+    #[test]
+    fn a_secp256k1_signature_signs_the_transaction() {
+        sign_and_add(SecretKey::secp256k1_from_bytes([1u8; 32]).unwrap());
+    }
+
+    /// The bytes of the signature are not UTF-8 text, and without the tag the approval is not a
+    /// signature: what `sign_transaction` used to pass to `add_signature`.
+    #[test]
+    fn a_signature_without_its_tag_is_not_an_approval() {
+        let sk = SecretKey::ed25519_from_bytes([1u8; 32]).unwrap();
+        let public_key = PublicKey::from(&sk);
+        let transaction = transfer(&sk);
+        let signature = crypto::sign(transaction.hash().digest(), &sk, &public_key);
+        let raw = &signature.to_bytes().unwrap()[1..];
+        assert!(transaction
+            .add_signature(&public_key.to_hex(), &hex::encode(raw))
+            .is_err());
+        assert!(transaction.add_signature(&public_key.to_hex(), "").is_err());
+    }
+
+    #[test]
+    fn the_signature_bytes_stand_in_for_a_missing_hex() {
+        let key = PublicKey::from(&SecretKey::ed25519_from_bytes([1u8; 32]).unwrap()).to_hex();
+        let mut result = signed(&[7; 64]);
+        result.signature_hex = None;
+        assert_eq!(
+            result.approval_signature(&key).unwrap(),
+            format!("01{}", "07".repeat(64))
+        );
+    }
+
+    #[test]
+    fn a_sign_result_without_a_signature_is_an_error() {
+        let key = PublicKey::from(&SecretKey::ed25519_from_bytes([1u8; 32]).unwrap()).to_hex();
+        let cancelled: SignResult = serde_json::from_value(json!({
+            "cancelled": true, "signatureHex": null, "signature": null, "transaction": null, "error": null
+        }))
+        .unwrap();
+        assert!(cancelled.signature.is_empty());
+        assert_eq!(
+            cancelled.approval_signature(&key),
+            Err(format!("Could not sign transaction for key {key}"))
+        );
+
+        let failed: SignResult = serde_json::from_value(json!({
+            "cancelled": false, "signatureHex": null, "signature": null, "error": "locked"
+        }))
+        .unwrap();
+        assert_eq!(
+            failed.approval_signature(&key),
+            Err(format!("Could not sign transaction for key {key}: locked"))
+        );
+
+        let empty: SignResult = serde_json::from_value(json!({ "cancelled": false })).unwrap();
+        assert_eq!(
+            empty.approval_signature(&key),
+            Err(format!("No signature returned for key {key}"))
+        );
+
+        assert_eq!(
+            signed(&[7; 63]).approval_signature(&key),
+            Err("A signature has 64 bytes, got 63".to_string())
+        );
+        let mut not_hex = signed(&[7; 64]);
+        not_hex.signature_hex = Some("zz".to_string());
+        assert!(not_hex
+            .approval_signature(&key)
+            .unwrap_err()
+            .starts_with("Invalid signatureHex \"zz\""));
+        assert!(signed(&[7; 64])
+            .approval_signature("zz")
+            .unwrap_err()
+            .starts_with("Invalid public key zz"));
+        assert_eq!(
+            signed(&[7; 64]).approval_signature("00"),
+            Err("Key 00 cannot sign a transaction".to_string())
+        );
+    }
+
+    #[test]
+    fn the_signature_reads_from_an_array_and_rejects_gaps() {
+        let result: SignResult =
+            serde_json::from_value(json!({ "cancelled": false, "signature": [1, 2] })).unwrap();
+        assert_eq!(result.signature, vec![1, 2]);
+        let gap = serde_json::from_value::<SignResult>(
+            json!({ "cancelled": false, "signature": { "0": 1, "2": 2 } })
+        );
+        assert!(gap.is_err());
+    }
+
+    #[test]
+    fn an_unreadable_transaction_does_not_hide_the_signature() {
+        let sk = SecretKey::ed25519_from_bytes([1u8; 32]).unwrap();
+        let transaction = transfer(&sk);
+        let result: SignResult = serde_json::from_value(json!({
+            "cancelled": false, "signatureHex": "07", "transaction": { "hash": "unknown shape" }
+        }))
+        .unwrap();
+        assert_eq!(result.signature_hex.as_deref(), Some("07"));
+        assert!(result.transaction.is_none());
+        let result: SignResult = serde_json::from_value(json!({
+            "cancelled": false, "transaction": serde_json::to_value(&transaction).unwrap()
+        }))
+        .unwrap();
+        assert_eq!(result.transaction, Some(transaction));
     }
 }
 

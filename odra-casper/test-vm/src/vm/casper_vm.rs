@@ -27,6 +27,7 @@ use casper_engine_test_support::{
 use casper_event_standard::try_full_name_from_bytes;
 use casper_execution_engine::{engine_state, execution};
 use casper_storage::data_access_layer::{DataAccessLayer, GenesisRequest, RewardItem, StepRequest};
+use casper_storage::system::transfer::TransferError;
 use odra_core::{casper_event_standard, DeployReport, GasReport};
 use std::rc::Rc;
 
@@ -178,19 +179,18 @@ impl CasperVm {
 
     /// Returns the delegated amount.
     pub fn delegated_amount(&mut self, delegator: Address, validator: PublicKey) -> U512 {
-        let purse_uref = self.get_main_purse(delegator);
-        let account_hash = validator.to_account_hash();
-
-        let bid = self
-            .context
+        // A contract delegates from its main purse, so its bid is the one of that purse.
+        let delegator_kind = DelegatorKind::Purse(self.get_main_purse(delegator).addr());
+        self.context
             .get_bids()
             .into_iter()
-            .find(|bid| bid.validator_public_key() == validator && bid.is_delegator());
-
-        match bid {
-            None => U512::zero(),
-            Some(bid_kind) => bid_kind.staked_amount().unwrap_or_default()
-        }
+            .find(|bid| {
+                bid.is_delegator()
+                    && bid.validator_public_key() == validator
+                    && bid.delegator_kind().as_ref() == Some(&delegator_kind)
+            })
+            .and_then(|bid| bid.staked_amount())
+            .unwrap_or_default()
     }
 
     fn total_delegated_amount(&mut self, validator: PublicKey) -> U512 {
@@ -673,12 +673,12 @@ impl CasperVm {
     }
 
     fn get_account_cspr_balance(&self, account_hash: &AccountHash) -> U512 {
-        let account: AddressableEntity = self
-            .context
-            .get_entity_by_account_hash(*account_hash)
-            .unwrap();
-        let purse = account.main_purse();
-        self.context.get_purse_balance(purse)
+        // An account that does not exist yet holds nothing, as on OdraVM. A transfer creates it.
+        let account: Option<AddressableEntity> =
+            self.context.get_entity_by_account_hash(*account_hash);
+        account
+            .map(|account| self.context.get_purse_balance(account.main_purse()))
+            .unwrap_or_default()
     }
 
     fn get_contract_cspr_balance(&self, package_hash: &PackageHash) -> U512 {
@@ -1038,6 +1038,12 @@ fn parse_error(err: engine_state::Error) -> OdraError {
             }
             _ => OdraError::VmError(VmError::Other(format!("Casper ExecError: {exec_err}")))
         }
+    } else if let engine_state::Error::Transfer(TransferError::Mint(
+        odra_core::casper_types::system::mint::Error::InsufficientFunds
+    )) = err
+    {
+        // A native transfer of more than the sender holds, the same error as on OdraVM.
+        OdraError::VmError(VmError::BalanceExceeded)
     } else {
         OdraError::VmError(VmError::Other(format!("Casper EngineStateError: {}", err)))
     }

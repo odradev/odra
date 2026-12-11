@@ -37,6 +37,16 @@ ignore = [
     # to ^0.5. The fix needs >=0.7.6; no elliptic-curve/k256 release using a
     # patched crypto-bigint exists yet. Remove this once one does.
     "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1.3 (wrong scalar multiplication in the AVX-512
+    # backend), pulled in by casper-types -> ed25519-dalek 2.2.0. The fix is
+    # 5.1.0, a major version that only ed25519-dalek 3 uses; casper-types 6
+    # and 7 both require ed25519-dalek ^2, and 4.1.3 is the last 4.x. Contract
+    # wasm uses the serial backend and is not affected. Host builds on
+    # Odra's nightly toolchain do compile the AVX-512 backend and pick it at
+    # run time on CPUs with avx512ifma/avx512vl; the worst case for ed25519 is
+    # a valid signature under an attacker-chosen key read as invalid. Remove
+    # this once casper-types moves to ed25519-dalek 3.
+    "RUSTSEC-2026-0620",
 ]
 
 [licenses]
@@ -62,8 +72,12 @@ confidence-threshold = 0.8
 # MPL-2.0 is file-level copyleft: linking it from an MIT crate is fine as long
 # as the crate itself is not modified, which we do not do. Scoped to this one
 # crate rather than allowing MPL-2.0 across the board.
+# CDLA-Permissive-2.0 is a permissive data license; webpki-roots ships Mozilla's root
+# certificates under it (pulled in by ureq for odra-casper-signing's cspr-cloud feature,
+# as in cargo-odra). Scoped to this one crate.
 exceptions = [
     { allow = ["MPL-2.0"], crate = "memory_units" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]

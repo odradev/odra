@@ -3,6 +3,7 @@ use quote::{format_ident, quote, ToTokens};
 use syn::parse_quote;
 
 use crate::{
+    ast::parts_utils::CfgGated,
     ir::{FnIR, FnType, ModuleImplIR},
     utils
 };
@@ -12,8 +13,8 @@ use crate::{
 /// point, and `schema_offchain_entrypoints` when the module has offchain functions.
 pub struct SchemaEntrypointsItem {
     module_ident: Ident,
-    entry_points: Vec<SchemaEntryPoint>,
-    offchain_entry_points: Vec<SchemaEntryPoint>
+    entry_points: Vec<CfgGated<SchemaEntryPoint>>,
+    offchain_entry_points: Vec<CfgGated<SchemaEntryPoint>>
 }
 
 impl TryFrom<&ModuleImplIR> for SchemaEntrypointsItem {
@@ -25,12 +26,12 @@ impl TryFrom<&ModuleImplIR> for SchemaEntrypointsItem {
             entry_points: module
                 .onchain_functions()
                 .into_iter()
-                .map(SchemaEntryPoint::new)
+                .map(SchemaEntryPoint::gated)
                 .collect(),
             offchain_entry_points: module
                 .offchain_functions()
                 .into_iter()
-                .map(SchemaEntryPoint::new)
+                .map(SchemaEntryPoint::gated)
                 .collect()
         })
     }
@@ -97,6 +98,7 @@ impl TryFrom<&ModuleImplIR> for FactorySchemaEntrypointsItem {
             entry_points: bare_constructor
                 .into_iter()
                 .chain(factory_fns.iter().map(SchemaEntryPoint::new))
+                .map(CfgGated::ungated)
                 .collect(),
             offchain_entry_points: vec![]
         }))
@@ -134,6 +136,11 @@ enum Description {
 }
 
 impl SchemaEntryPoint {
+    /// [SchemaEntryPoint::new] behind the function's `#[cfg]`s.
+    fn gated(f: &FnIR) -> CfgGated<Self> {
+        CfgGated::new(f, Self::new(f))
+    }
+
     fn new(f: &FnIR) -> Self {
         let docs = utils::syn::docs_description(&f.docs());
         let description = match f.inherits_description_from() {

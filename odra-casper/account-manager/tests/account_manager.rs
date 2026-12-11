@@ -10,7 +10,9 @@ use casper_engine_test_support::{
 };
 use casper_execution_engine::{engine_state, execution::ExecError};
 use casper_types::{account::AccountHash, ApiError};
-use odra_casper_account_manager::{plan, AccountChange, AccountState, Error, ACCOUNT_MANAGER_WASM};
+use odra_casper_account_manager::{
+    plan, AccountChange, AccountState, Error, ValidationError, ACCOUNT_MANAGER_WASM
+};
 
 fn key(n: u8) -> AccountHash {
     AccountHash::new([n; 32])
@@ -320,6 +322,32 @@ fn updates_a_key_of_a_full_account() {
     // The engine reports MaxKeysLimit before it looks for the key; the wasm then updates it.
     let after = chain.apply_planned(&AccountChange::new().set_key(key(5), 3), &[Chain::owner()]);
     assert_eq!(after.associated_keys[&key(5)], 3);
+}
+
+#[test]
+fn a_full_account_cannot_swap_a_key() {
+    let mut chain = Chain::new();
+    let mut change = AccountChange::new();
+    for n in 1..=99u8 {
+        change = change.set_key(key(n), 1);
+    }
+    chain.apply_planned(&change, &[Chain::owner()]);
+    // The wasm adds key 200 before it removes key 5, and the engine refuses a 101st key: plan
+    // rejects the change before it is sent.
+    let swap = AccountChange::new().set_key(key(200), 1).remove_key(key(5));
+    let own: BTreeSet<_> = [Chain::owner()].into_iter().collect();
+    assert_eq!(
+        plan(&chain.state(), &swap, &own),
+        Err(ValidationError::TooManyKeys { count: 101 })
+    );
+    chain.apply_err(&swap, &[Chain::owner()], Error::MaxKeysLimit);
+    // Removing first, in a change of its own, makes room for the new key.
+    chain.apply_planned(&AccountChange::new().remove_key(key(5)), &[Chain::owner()]);
+    let after = chain.apply_planned(
+        &AccountChange::new().set_key(key(200), 1),
+        &[Chain::owner()]
+    );
+    assert_eq!(after.associated_keys.len(), 100);
 }
 
 #[test]

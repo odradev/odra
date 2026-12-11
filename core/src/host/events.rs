@@ -10,12 +10,20 @@ use casper_types::bytesrepr::{Bytes, FromBytes, ToBytes};
 
 impl HostEnv {
     /// Sets the `captures_events` flag, which determines whether events should be captured.
+    ///
+    /// The events emitted while capturing was off belong to nobody's `last_call()`: switching it
+    /// on starts every known contract from the events it has now.
     pub fn set_captures_events(&self, captures: bool) {
-        *self.captures_events.borrow_mut() = captures;
-        if captures {
-            // Initialize events for all deployed contracts if capturing is enabled
-            let contract_addresses: Vec<Address> =
-                self.deployed_contracts.borrow().keys().copied().collect();
+        let was_capturing = self.captures_events.replace(captures);
+        if captures && !was_capturing {
+            let contract_addresses: Vec<Address> = {
+                let mut contracts = self.deployed_contracts.borrow_mut();
+                // The counters of a contract known before capturing went off are stale.
+                contracts
+                    .values_mut()
+                    .for_each(|contract| contract.events_initialized = false);
+                contracts.keys().copied().collect()
+            };
 
             for contract_address in contract_addresses {
                 self.init_events(&contract_address);
@@ -28,7 +36,8 @@ impl HostEnv {
     /// # Returns
     ///
     /// Returns the event as an instance of the specified type, or an error if the event
-    /// couldn't be retrieved or parsed.
+    /// couldn't be retrieved or parsed. An event of another type, even one with the same
+    /// fields, is [`EventError::UnexpectedType`] with the name of the stored event.
     pub fn get_event<T: FromBytes + EventInstance, R: Addressable>(
         &self,
         addr: &R,
@@ -41,13 +50,7 @@ impl HostEnv {
             .ok_or(EventError::IndexOutOfBounds)?;
 
         let bytes = backend.get_event(&contract_address, event_absolute_position)?;
-        let (event, remainder) = T::from_bytes(&bytes).map_err(|_| EventError::Parsing)?;
-
-        if remainder.is_empty() {
-            Ok(event)
-        } else {
-            Err(EventError::Formatting)
-        }
+        parse_event(&bytes)
     }
 
     /// Retrieves a native event with the specified index from the specified contract.
@@ -55,7 +58,8 @@ impl HostEnv {
     /// # Returns
     ///
     /// Returns the event as an instance of the specified type, or an error if the event
-    /// couldn't be retrieved or parsed.
+    /// couldn't be retrieved or parsed. An event of another type, even one with the same
+    /// fields, is [`EventError::UnexpectedType`] with the name of the stored event.
     pub fn get_native_event<T: FromBytes + EventInstance, R: Addressable>(
         &self,
         addr: &R,
@@ -68,9 +72,7 @@ impl HostEnv {
             .ok_or(EventError::IndexOutOfBounds)?;
 
         let bytes = backend.get_native_event(&contract_address, event_absolute_position)?;
-        T::from_bytes(&bytes)
-            .map_err(|_| EventError::Parsing)
-            .map(|r| r.0)
+        parse_event(&bytes)
     }
 
     /// Retrieves a raw event (serialized) with the specified index from the specified contract.
@@ -302,6 +304,27 @@ impl HostEnv {
     }
 }
 
+/// Parses `bytes` as the event `T`.
+///
+/// The derived `FromBytes` of an event skips its name, so any event with the same fields would
+/// parse as `T`: the name is compared with `T::name()` first.
+fn parse_event<T: FromBytes + EventInstance>(bytes: &[u8]) -> Result<T, EventError> {
+    let name = match utils::extract_event_name(bytes) {
+        Err(EventError::CouldntExtractName) => return Err(EventError::Parsing),
+        result => result?
+    };
+    if name != T::name() {
+        return Err(EventError::UnexpectedType(name));
+    }
+
+    let (event, remainder) = T::from_bytes(bytes).map_err(|_| EventError::Parsing)?;
+    if remainder.is_empty() {
+        Ok(event)
+    } else {
+        Err(EventError::Formatting)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +371,84 @@ mod tests {
         assert_eq!(
             env.get_event::<TestEv, _>(&addr, -3),
             Err(EventError::IndexOutOfBounds)
+        );
+    }
+
+    #[derive(Debug, Event, PartialEq)]
+    struct Minted {
+        amount: u32
+    }
+
+    #[derive(Debug, Event, PartialEq)]
+    struct Burned {
+        amount: u32
+    }
+
+    #[test]
+    fn get_event_rejects_an_event_of_another_type_with_the_same_fields() {
+        let addr = Address::Account(AccountHash::new([0; 32]));
+
+        let mut ctx = MockHostContext::new();
+        ctx.expect_get_events_count().returning(|_| Ok(1));
+        ctx.expect_get_event()
+            .returning(|_, _| Ok(Burned { amount: 1 }.to_bytes().unwrap().into()));
+
+        let env = HostEnv::new(Rc::new(ctx));
+
+        assert_eq!(env.get_event(&addr, 0), Ok(Burned { amount: 1 }));
+        assert_eq!(
+            env.get_event::<Minted, _>(&addr, 0),
+            Err(EventError::UnexpectedType("Burned".to_string()))
+        );
+        assert_eq!(
+            env.get_event::<Minted, _>(&addr, -1),
+            Err(EventError::UnexpectedType("Burned".to_string()))
+        );
+    }
+
+    #[test]
+    fn get_native_event_rejects_an_event_of_another_type_with_the_same_fields() {
+        let addr = Address::Account(AccountHash::new([0; 32]));
+
+        let mut ctx = MockHostContext::new();
+        ctx.expect_get_native_events_count().returning(|_| Ok(2));
+        ctx.expect_get_native_event()
+            .with(predicate::always(), predicate::eq(0))
+            .returning(|_, _| Ok(Burned { amount: 1 }.to_bytes().unwrap().into()));
+        ctx.expect_get_native_event()
+            .with(predicate::always(), predicate::eq(1))
+            .returning(|_, _| Ok(vec![1].into()));
+
+        let env = HostEnv::new(Rc::new(ctx));
+
+        assert_eq!(env.get_native_event(&addr, 0), Ok(Burned { amount: 1 }));
+        assert_eq!(
+            env.get_native_event::<Minted, _>(&addr, 0),
+            Err(EventError::UnexpectedType("Burned".to_string()))
+        );
+        assert_eq!(
+            env.get_native_event::<Minted, _>(&addr, 1),
+            Err(EventError::Parsing)
+        );
+    }
+
+    #[test]
+    fn get_event_rejects_bytes_whose_name_lacks_the_event_prefix() {
+        let addr = Address::Account(AccountHash::new([0; 32]));
+
+        let mut ctx = MockHostContext::new();
+        ctx.expect_get_events_count().returning(|_| Ok(1));
+        ctx.expect_get_event().returning(|_, _| {
+            let mut bytes = "Minted".to_string().to_bytes().unwrap();
+            bytes.extend(1u32.to_bytes().unwrap());
+            Ok(bytes.into())
+        });
+
+        let env = HostEnv::new(Rc::new(ctx));
+
+        assert_eq!(
+            env.get_event::<Minted, _>(&addr, 0),
+            Err(EventError::UnexpectedType("Minted".to_string()))
         );
     }
 

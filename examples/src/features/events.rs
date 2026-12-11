@@ -99,6 +99,7 @@ mod tests {
     use core::time::Duration;
     use odra::host::{Deployer, HostRef, InstallConfig, NoArgs};
     use odra::prelude::*;
+    use odra::EventError;
 
     #[test]
     fn test_party() {
@@ -143,6 +144,41 @@ mod tests {
         ));
         assert_eq!(test_env.events_count(&party_contract), 2);
         assert_eq!(test_env.native_events_count(&party_contract), 2);
+    }
+
+    #[test]
+    fn an_event_is_not_read_as_another_type_with_the_same_fields() {
+        let test_env = odra_test::env();
+        let party = PartyContract::deploy(&test_env, NoArgs);
+        let caller = test_env.get_account(0);
+
+        // `PartyStarted` and `NativePartyStarted` have the same fields: only the name differs.
+        assert_eq!(
+            test_env.get_event(&party, 0),
+            Ok(PartyStarted {
+                caller,
+                block_time: 0
+            })
+        );
+        assert_eq!(
+            test_env.get_event::<NativePartyStarted, _>(&party, 0),
+            Err(EventError::UnexpectedType("PartyStarted".to_string()))
+        );
+        assert_eq!(
+            party.get_event::<NativePartyStarted>(-1),
+            Err(EventError::UnexpectedType("PartyStarted".to_string()))
+        );
+        assert_eq!(
+            test_env.get_native_event(&party, 0),
+            Ok(NativePartyStarted {
+                caller,
+                block_time: 0
+            })
+        );
+        assert_eq!(
+            test_env.get_native_event::<PartyStarted, _>(&party, 0),
+            Err(EventError::UnexpectedType("NativePartyStarted".to_string()))
+        );
     }
 
     #[test]
@@ -237,6 +273,30 @@ mod tests {
         // An event emitted in the call, not the one of `init`.
         party.emit();
         assert_eq!(test_env.events_count(&party), 3);
+    }
+
+    #[test]
+    fn events_emitted_while_not_capturing_are_not_in_a_later_last_call() {
+        let test_env = odra_test::env();
+        let mut party = PartyContract::deploy(&test_env, NoArgs);
+
+        test_env.set_captures_events(false);
+        party.emit();
+        assert!(party.last_call().events().is_empty());
+
+        test_env.set_captures_events(true);
+        party.emit();
+
+        // Only the events of this call: the ones emitted while not capturing belong to nobody.
+        assert_eq!(party.last_call().events().len(), 1);
+        assert_eq!(party.last_call().native_events().len(), 1);
+        assert_eq!(test_env.events_count(&party), 3);
+        assert_eq!(test_env.native_events_count(&party), 3);
+
+        // Switching capturing on again while it is on keeps counting from the last call.
+        test_env.set_captures_events(true);
+        party.emit();
+        assert_eq!(party.last_call().events().len(), 1);
     }
 }
 

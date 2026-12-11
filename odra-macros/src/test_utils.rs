@@ -65,6 +65,26 @@ pub mod mock {
         ModuleImplIR::try_from((&attr, &module)).unwrap()
     }
 
+    /// A module with an entry point behind `#[cfg]`, whose argument and return types may exist
+    /// only with the cfg on.
+    pub fn module_with_cfg() -> ModuleImplIR {
+        let module = quote! {
+            impl Erc20 {
+                pub fn total_supply(&self) -> U256 {
+                    self.total_supply.get_or_default()
+                }
+
+                /// Exists only with the feature on.
+                #[cfg(feature = "extra")]
+                pub fn extra(&mut self, value: Extra) -> Extra {
+                    value
+                }
+            }
+        };
+        let attr = quote!();
+        ModuleImplIR::try_from((&attr, &module)).unwrap()
+    }
+
     pub fn module_factory_on() -> ModuleImplIR {
         let module = quote! {
             impl Erc20 {
@@ -200,6 +220,19 @@ pub mod mock {
         ModuleImplIR::try_from((&attr, &module))
     }
 
+    /// A module with a field behind `#[cfg]`, whose type may exist only with the cfg on.
+    pub fn module_definition_with_cfg() -> ModuleStructIR {
+        let module = quote!(
+            pub struct CounterPack {
+                counter: Var<u32>,
+                #[cfg(feature = "extra")]
+                extra: SubModule<Extra>
+            }
+        );
+        let attr = quote!();
+        ModuleStructIR::try_from((&attr, &module)).unwrap()
+    }
+
     pub fn module_definition() -> ModuleStructIR {
         let module = quote!(
             pub struct CounterPack {
@@ -264,6 +297,17 @@ pub mod mock {
         TypeIR::try_from(&ty).unwrap()
     }
 
+    pub fn custom_struct_with_cfg_field() -> TypeIR {
+        let ty = quote!(
+            struct MyType {
+                a: String,
+                #[cfg(feature = "extra")]
+                b: u32
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
     pub fn custom_enum() -> TypeIR {
         let ty = quote!(
             enum MyType {
@@ -300,6 +344,32 @@ pub mod mock {
                 C(),
                 /// Description of D
                 D {}
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
+    pub fn custom_complex_enum_with_cfg_field() -> TypeIR {
+        let ty = quote!(
+            enum MyType {
+                A {
+                    #[cfg(feature = "extra")]
+                    a: Point,
+                    b: u32
+                },
+                B(u32)
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
+    pub fn custom_complex_enum_with_discriminants() -> TypeIR {
+        let ty = quote!(
+            #[repr(u8)]
+            enum MyType {
+                A = 3,
+                B(Point) = 5,
+                C
             }
         );
         TypeIR::try_from(&ty).unwrap()

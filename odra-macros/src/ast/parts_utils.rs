@@ -69,3 +69,62 @@ impl<T: ToTokens> ToTokens for OdraModuleCfgItem<T> {
         ));
     }
 }
+
+/// Something generated for one function, behind the function's `#[cfg]` attributes, so that it
+/// goes away with the function. Emitted as the attributes then the item, which fits an item, a
+/// statement, a match arm and a `vec![..]` element.
+pub struct CfgGated<T> {
+    cfg_attrs: Vec<syn::Attribute>,
+    item: T
+}
+
+impl<T> CfgGated<T> {
+    pub fn new(func: &crate::ir::FnIR, item: T) -> Self {
+        Self {
+            cfg_attrs: func.cfg_attrs(),
+            item
+        }
+    }
+
+    /// Generated for no function in particular: never gated.
+    pub fn ungated(item: T) -> Self {
+        Self {
+            cfg_attrs: vec![],
+            item
+        }
+    }
+
+    /// The same gate around another item.
+    pub fn map<U>(&self, f: impl FnOnce(&T) -> U) -> CfgGated<U> {
+        CfgGated {
+            cfg_attrs: self.cfg_attrs.clone(),
+            item: f(&self.item)
+        }
+    }
+}
+
+impl<T: ToTokens> ToTokens for CfgGated<T> {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        let cfg_attrs = &self.cfg_attrs;
+        let item = &self.item;
+        tokens.extend(quote!(#(#cfg_attrs)* #item));
+    }
+}
+
+/// `.chain(<items>)` in an iterator chain, with `items` read behind `cfg_attrs`: with the cfg off
+/// it chains nothing, so a type that exists only with the cfg on is never named. Without cfgs,
+/// the plain `.chain(<items>)`.
+pub fn gated_chain(
+    cfg_attrs: &[syn::Attribute],
+    items: proc_macro2::TokenStream
+) -> proc_macro2::TokenStream {
+    if cfg_attrs.is_empty() {
+        return quote!(.chain(#items));
+    }
+    quote!(.chain({
+        let mut items = odra::prelude::vec::Vec::new();
+        #(#cfg_attrs)*
+        items.extend(#items);
+        items
+    }))
+}

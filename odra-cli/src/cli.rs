@@ -304,6 +304,18 @@ impl OdraCli {
         args: &ArgMatches,
         container: &mut DeployedContractsContainer
     ) -> Result<()> {
+        // A multisig account gets one round of signatures per command: each transaction needs
+        // the other signers again, and a script cannot tell in advance how many it sends.
+        let _rounds = (cmd != REPL_SUBCOMMAND).then(|| {
+            odra_casper_livenet_env::limit_signing_rounds(
+                1,
+                format!(
+                    "`{cmd}` already handed one transaction to the signing transport, and a \
+                     command gets one round of signatures from the other keys of a multisig \
+                     account"
+                )
+            )
+        });
         match cmd {
             DEPLOY_SUBCOMMAND => self
                 .deploy_cmd
@@ -358,6 +370,7 @@ impl OdraCli {
     fn host_env(&self) -> &HostEnv {
         self.host_env.get_or_init(|| {
             env_setup::apply_state_root_hash_arg(std::env::args());
+            env_setup::apply_signing_transport_arg(std::env::args());
             env_setup::create_host_env()
         })
     }
@@ -370,6 +383,7 @@ impl OdraCli {
             return Ok(env);
         }
         env_setup::apply_state_root_hash_arg(std::env::args());
+        env_setup::apply_signing_transport_arg(std::env::args());
         let env = env_setup::try_create_host_env()?;
         Ok(self.host_env.get_or_init(|| env))
     }

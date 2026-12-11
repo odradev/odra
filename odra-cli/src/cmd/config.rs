@@ -13,6 +13,7 @@ const ENV_NODE_ADDRESS: &str = "ODRA_CASPER_LIVENET_NODE_ADDRESS";
 const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
 const ENV_EVENTS_URL: &str = "ODRA_CASPER_LIVENET_EVENTS_URL";
 const ENV_SECRET_KEY_PATH: &str = "ODRA_CASPER_LIVENET_SECRET_KEY_PATH";
+use odra_casper_livenet_env::{cspr_cloud_serves, ENV_ACCOUNT, ENV_SIGNING_TRANSPORT};
 
 /// Prints the resolved livenet configuration so a user can verify which network and account the
 /// CLI is bound to before sending anything. Only the secret key *path* is shown, never its content.
@@ -29,6 +30,10 @@ pub(crate) struct ConfigReport {
     chain_name: Option<String>,
     events_url: Option<String>,
     secret_key_path: Option<String>,
+    /// The account the transactions run as, when it is not the signing key's own.
+    account: Option<String>,
+    /// Where a transaction of a multisig account waits for the other signatures.
+    signing_transport: Option<String>,
     /// `None` when the configuration is incomplete; `problem` then says why.
     caller_address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,6 +52,15 @@ impl CmdOutput for ConfigReport {
             &self.secret_key_path,
             ENV_SECRET_KEY_PATH
         );
+        if let Some(account) = &self.account {
+            prettycli::info(&format!("  Account: {account}"));
+        }
+        if let Some(transport) = &self.signing_transport {
+            prettycli::info(&format!("  Signing transport: {transport}"));
+        }
+        if let Some(warning) = self.transport_warning() {
+            prettycli::warn(&warning);
+        }
         match &self.caller_address {
             Some(caller) => log(format!("Caller address:  {caller}")),
             None => prettycli::warn("Caller address:  <unavailable>")
@@ -55,6 +69,22 @@ impl CmdOutput for ConfigReport {
         if let Some(problem) = &self.problem {
             prettycli::warn(problem);
         }
+    }
+}
+
+impl ConfigReport {
+    /// A warning when the signing transport is CSPR.cloud on a chain CSPR.cloud does not serve:
+    /// a multisig transaction could never be collected there.
+    fn transport_warning(&self) -> Option<String> {
+        let chain = self.chain_name.as_deref()?.trim();
+        let transport = self.signing_transport.as_deref()?.trim();
+        (transport == "cspr-cloud" && !chain.is_empty() && !cspr_cloud_serves(chain)).then(|| {
+            format!(
+                "CSPR.cloud serves only casper-test and casper, not {chain}: transactions of a \
+                 multisig account cannot be collected there. Use {ENV_SIGNING_TRANSPORT}=offline:<dir> \
+                 (--offline <dir>)."
+            )
+        })
     }
 }
 
@@ -78,6 +108,8 @@ impl ConfigCmd {
             chain_name: env_var(ENV_CHAIN_NAME),
             events_url: env_var(ENV_EVENTS_URL),
             secret_key_path: env_var(ENV_SECRET_KEY_PATH),
+            account: env_var(ENV_ACCOUNT),
+            signing_transport: env_var(ENV_SIGNING_TRANSPORT),
             caller_address,
             problem,
             contracts_file: get_default_contracts_file()
@@ -129,5 +161,35 @@ mod tests {
         assert_eq!(report.problem, None);
         let json = serde_json::to_value(&report).unwrap();
         assert!(json.get("problem").is_none());
+    }
+
+    #[test]
+    fn warns_about_cspr_cloud_on_a_chain_it_does_not_serve() {
+        let report = |chain: &str, transport: &str| ConfigReport {
+            node_address: None,
+            chain_name: Some(chain.to_string()),
+            events_url: None,
+            secret_key_path: None,
+            account: None,
+            signing_transport: Some(transport.to_string()),
+            caller_address: None,
+            problem: None,
+            contracts_file: String::new()
+        };
+        let warning = report("casper-net-1", "cspr-cloud")
+            .transport_warning()
+            .unwrap();
+        assert!(warning.contains("not casper-net-1"), "{warning}");
+        assert!(warning.contains("offline:<dir>"), "{warning}");
+        assert_eq!(
+            report("casper-test", "cspr-cloud").transport_warning(),
+            None
+        );
+        assert_eq!(report("casper", "cspr-cloud").transport_warning(), None);
+        assert_eq!(report("casper-net-1", "none").transport_warning(), None);
+        assert_eq!(
+            report("casper-net-1", "offline:/tmp/x").transport_warning(),
+            None
+        );
     }
 }

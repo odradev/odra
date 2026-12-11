@@ -60,8 +60,15 @@ impl<T> List<T> {
 
 impl<T: FromBytes + CLTyped> List<T> {
     /// Reads collection's n-th value from the storage or returns `None`.
+    ///
+    /// An index at or past [`len`](Self::len) is `None`, also where [`pop`](Self::pop) left the
+    /// popped value in the storage.
     pub fn get(&self, index: u32) -> Option<T> {
-        self.values.get(&index)
+        if index < self.len() {
+            self.values.get(&index)
+        } else {
+            None
+        }
     }
 }
 
@@ -174,5 +181,76 @@ impl<T: ToBytes + FromBytes + CLTyped + Default> List<T> {
     /// Reads `key` from the storage or the default value is returned.
     pub fn get_or_default(&self, index: u32) -> T {
         self.get(index).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract_context::MockContractContext;
+    use alloc::collections::BTreeMap;
+    use casper_types::bytesrepr::Bytes;
+    use core::cell::RefCell;
+    use std::sync::{Arc, Mutex};
+
+    /// A list on a mocked context that keeps the storage in memory.
+    fn list() -> List<u32> {
+        let storage: Arc<Mutex<BTreeMap<Vec<u8>, Bytes>>> = Default::default();
+        let mut ctx = MockContractContext::new();
+        ctx.expect_hash().returning(|input| {
+            // Any injective-enough mixing does: the keys only have to differ.
+            let mut result = [0u8; 32];
+            for (i, byte) in input.iter().enumerate() {
+                result[i % 32] = result[i % 32].wrapping_mul(31).wrapping_add(*byte);
+            }
+            result
+        });
+        let reads = storage.clone();
+        ctx.expect_get_value()
+            .returning(move |key| reads.lock().unwrap().get(key).cloned());
+        ctx.expect_set_value().returning(move |key, value| {
+            storage.lock().unwrap().insert(key.to_vec(), value);
+        });
+        ctx.expect_revert().returning(|error| panic!("{error:?}"));
+        let env = Rc::new(ContractEnv::new(Rc::new(RefCell::new(ctx))));
+        List::instance(env, 0)
+    }
+
+    #[test]
+    fn get_reads_the_values_below_the_length() {
+        let mut list = list();
+        list.push(1);
+        list.push(2);
+
+        assert_eq!(list.get(0), Some(1));
+        assert_eq!(list.get(1), Some(2));
+        assert_eq!(list.get(2), None);
+    }
+
+    #[test]
+    fn a_popped_value_is_gone() {
+        let mut list = list();
+        list.push(1);
+        list.push(2);
+
+        assert_eq!(list.pop(), Some(2));
+
+        assert_eq!(list.len(), 1);
+        assert_eq!(list.get(1), None);
+        assert_eq!(list.get_or_default(1), 0);
+        assert_eq!(list.iter().collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[test]
+    fn a_push_after_a_pop_takes_the_freed_index() {
+        let mut list = list();
+        list.push(1);
+        list.push(2);
+        list.pop();
+
+        list.push(3);
+
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.get(1), Some(3));
     }
 }

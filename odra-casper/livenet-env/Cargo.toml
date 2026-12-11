@@ -10,6 +10,10 @@ readme = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }
 
+[features]
+# CSPR.cloud's awaiting transactions as a signing transport for multisig accounts.
+cspr-cloud = ["odra-casper-rpc-client/cspr-cloud"]
+
 [dependencies]
 odra-casper-rpc-client = { workspace = true }
 odra-core = { workspace = true }

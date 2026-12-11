@@ -3,13 +3,211 @@
 Changelog for `odra`.
 
 ## [2.12.0]
+
+- **Can break a build:** the macros read an entry point's mutability from the receiver's reference, not
+  from a `mut` binding of it (#736). `self: &mut Self` was taken as read-only and did not compile
+  (`cannot borrow as mutable` on `#[odra::module]`); now it is `&mut self`. `mut self: &Self` was taken as
+  mutable: its `HostRef` method took `&mut self` and had `<x>_no_ret` variants, the schema and the contract
+  def said `is_mutable: true` and livenet sent a deploy for it; now it is `&self`, and code calling its
+  `_no_ret` variants no longer builds. `#[odra(offchain)]` now accepts `mut self: &Self` and rejects
+  `self: &mut Self`.
+### Added
+- `odra-casper-signing`: collects the signatures of one Casper transaction made on several machines, for an
+  account whose thresholds need more than one key (#725). The hash of a transaction does not cover its
+  approvals, so every associated key signs the same transaction file on its own machine and the approvals are
+  merged afterwards (`sign`, `merge`, which checks every signature and the 100-approval limit). An approval
+  also travels as one line, `odra-sig:<v1|deploy>:<hash>:<public key>:<signature>` (`SignatureString`).
+  `inspect` tells, against the account the transaction runs as, who signed with what weight, which signers
+  are not associated keys (the node would reject it), how much weight is missing and whether it expired;
+  an account manager transaction needs `key_management`, any other `deployment`. `decode_account_change`
+  reads the change an account manager transaction makes from the transaction itself, so a signer reviews
+  what they sign. `SigningTransport` is where a transaction is kept while it is signed; `FileTransport`
+  keeps it in a directory. Only casper-types, no network code.
+- `AccountChange::from_runtime_args` reads a change back from the account manager's arguments.
 ### Fixed
+- The `odra::named_keys` macros need nothing but the `odra` dependency. `base64_encoded_key_value_storage!`
+  expanded to `use base64::...`, so the calling crate had to depend on `base64` itself; it now encodes the key with
+  the new `odra::utils::base64_encode` (the same standard encoding, so the dictionary keys do not change). The
+  macros no longer need `use odra::prelude::*` for `String` and `UnwrapOrRevert`, nor `Module` for `env()`, and the
+  4-argument `compound_key_value_storage!` no longer needs the macro imported by name. `odra-modules` drops its
+  `base64` dependency (#837).
+- `Self` in an entry point's argument or return type means the module in the code generated from it too. In the
+  contract and host refs it meant the ref, and in the generated functions outside an impl it did not resolve, so
+  `pub fn get(&self) -> [u8; Self::LEN]` failed with "no associated item named `LEN` found for struct
+  `TokenContractRef`" and "`Self` is only available in impls". `Self` in an `#[odra::external_contract]` signature,
+  which has no module to stand for, is reported on the type (#759).
+- `Ownable2Step::renounce_ownership` clears the pending owner. Before, an owner who started a transfer and then
+  renounced left the pending owner set, and that account could still call `accept_ownership` and take over a
+  contract that was meant to have no owner. It now reverts with `CallerNotTheNewOwner`, as in OpenZeppelin's
+  `Ownable2Step` (#774).
+- OdraVM: a transfer of CSPR to an account it has no balance for (any account but the 20 default ones) creates
+  that account with the transferred amount, as Casper does for a new account. It used to debit the sender, keep
+  the debit and fail with `BalanceExceeded`, so `HostEnv::transfer` lost the tokens. A failed transfer now changes
+  no balance and returns its cause: `BalanceExceeded` when the sender is short of funds, `InvalidContractAddress`
+  when a contract sends to a contract OdraVM does not know (#777).
+- CasperVM, to match OdraVM: `balance_of` an account that does not exist yet returns zero instead of panicking, and
+  a native transfer of more than the sender holds fails with `VmError::BalanceExceeded` instead of
+  `VmError::Other("Casper EngineStateError: Transfer error: Insufficient funds")` (#777).
+- An entry point or an argument named with a raw identifier (`pub fn r#type(&self, r#in: u32)`) is named
+  without the `r#` (`type`, `in`) in the contract's entry points, its schema, the contract and host refs
+  and the deployer, as its wasm export already was. The entry point was registered as `r#type`, so the
+  contract failed to install on Casper (`Function not found: r#type`), and an argument named `r#in` made
+  `#[odra::module]` panic (`"r#in" is not a valid identifier`). `#[derive(IntoRuntimeArgs)]` names the
+  argument of a field `r#in` `in` too. A raw name is also the same name for the function kinds and the
+  checks: `r#init` is the constructor, `r#env` is reserved (#757).
+- `HostEnv::get_event::<T>` and `get_native_event::<T>` (and `HostRef::get_event`) check the name of the stored
+  event: an event of another type returns `EventError::UnexpectedType(<its name>)`. They used to parse any event
+  with the same fields as `T`, so a `Burn` read as `Withdrawal` and a test asserting `Paused` passed after
+  `Unpaused`. Such tests now fail. `get_native_event` also returns `EventError::Formatting` for trailing bytes,
+  like `get_event` (#827).
+- **Can break a build:** the schema of an `#[odra::odra_type]` enum with data gives each variant the tag
+  its value is serialized with, its position. It gave the Rust discriminant, so `Circle(u32) = 5` under
+  `#[repr(u8)]` was listed as `5` and written as `1`. The bytes do not change; the schema of such an enum
+  with explicit discriminants does, so a committed schema or a client generated from it is out of date (#733).
+- **Can break a build:** the schema of an `#[odra::odra_type]` enum with data lists the custom types its
+  variants' fields use, as the schema of a struct lists those of its fields; a contract schema had
+  `Paint::Solid(Color)` without `Color`. A type in a variant field now has to implement `SchemaCustomTypes`,
+  as a struct field's type does: Odra types and the built-in types do (#734).
+- `odra-build` reads an `Odra.toml` `fqn` with a trailing comment (`fqn = "odra_modules::erc20::Erc20" # erc20`)
+  or in single quotes (`fqn = 'odra_modules::erc20::Erc20'`) as the bare path. The comment or the quotes used
+  to be part of the name, so the contract was not linked by `odra::link_contract_crates!()` (single quotes)
+  and a wasm build without its schema did not warn that the schema was missing (#773).
+- `odra-build` finds the `[lib]` section of a manifest whose header has a trailing comment (`[lib] # the library`)
+  or spaces inside the brackets (`[ lib ]`). It used to miss it and build the `odra_module` cfg from the package
+  name instead of the library name, so with `ODRA_BUILD_PROTOCOL=2` the module of a crate with
+  `[lib] name = ".."` was not selected (#779).
+- `Erc721Token::mint` emits `Transfer { from: None, to: Some(to), token_id }`, as ERC-721 requires and as `burn`
+  already does the other way round. Before, a mint emitted no event, so indexers that follow `Transfer` missed
+  every minted token. Deployed contracts that are upgraded emit one more event per mint (#789).
+- `odra-bdd`: `utils::to_motes` reads an amount the same way as `{cspr_amount}`, through
+  `TokenAmount::<9>::from_str`. It cut off nothing past the ninth decimal, so `0.1234567891` was read as
+  1234567891 motes (1.23 CSPR) instead of 123456789, and it panicked on `.5`, `1.` and a whole part above
+  `u64::MAX` (#786).
+- `odra-bdd`: `CSPRAmount::from_str` (`{cspr_amount}`) reads an amount above `u128::MAX` motes instead of
+  panicking, and `TokenAmount::from_str` returns an error for an amount that does not fit in a `U256` instead of
+  panicking on the multiplication (#791).
+- `odra-bdd`: the step parameters accept only what they can read. `{cspr_amount}` no longer matches
+  `roughly 5 Motes` or `2.5 Motes`, which matched and then failed to parse (#795), and a token amount or
+  `{cspr_amount}` reads `roughly` followed by any whitespace, such as a tab, as its regex allows (#799).
+- `odra-bdd`: comparing a `CSPRAmount` or `TokenAmount` built with `new` and a precision above its decimals no
+  longer panics; such a precision means full precision (#804).
+- `HostEnv::set_captures_events(true)` after `set_captures_events(false)` starts every contract the host knows
+  from the events it has at that moment. A contract known before capturing went off kept its old counters, so
+  the events of the calls made while capturing was off showed up in the `last_call()` of the next call (#829).
+- `List::get` returns `None` for an index at or past `len()`, and `get_or_default` the default. After `pop` it
+  returned the popped value, which stays in the storage until the next `push` overwrites it. The storage layout
+  does not change; `get` reads the length too (#828).
+- `Address::try_from(&[u8; 33])` rejects a zero contract package hash (`[1, 0, …, 0]`) with `ZeroAddress`, as it
+  did a zero account. It compared all 33 bytes, the key tag included, so only the zero account was caught (#831).
+- `Address::from_str` (and so serde and the wasm client's `new Address(..)`) reads the forms an `Address`
+  writes itself in: `account-hash-` and `hash-` (`to_string`, serde) and now also `entity-account-` and
+  `contract-package-` (`to_formatted_string`). Before, `to_formatted_string` did not parse back, nor did the wasm
+  client's `Address.value`. Other forms (`package-`, `contract-package-wasm`, `entity-contract-`, ...) are still
+  rejected by `from_str` (#805).
+- `Address::new` checks the prefix. It read the kind of address from the length alone, so any string of the right
+  length ending in 64 hex digits was accepted (`"account_hash-01…01"` was an account). It now accepts
+  `account-hash-` and `entity-account-` (an account), `hash-`, `contract-package-`, `package-` and
+  `contract-package-wasm` (a contract), and returns `AddressCreationFailed` for any other prefix (#832).
+- Livenet: a direct contract call (`HostEnv::raw_call_contract(.., use_proxy = false)` or
+  `CasperClient::deploy_entrypoint_call`) pays the gas set with `set_gas`, nothing more. A call that attached a
+  value used to add the value to the payment limit, so the value was charged as payment and never reached the
+  contract, and a value above `u64::MAX` motes panicked. Such a call now fails with
+  `LivenetError::ExecutionError` (`VmError::Other` through `HostEnv`) before anything is sent; send a value
+  through the proxy (`HostEnv::call_contract` does). Calls without a value pay the same as before (#784).
+- `#[cfg(..)]` on an entry point applies to everything `#[odra::module]` generates for it: its exec part, its
+  wasm export and its entry in `entry_points()`, the deployer's entry point list and dispatch arm,
+  `HasEntrypoints`, the schema entry points and the custom types of its arguments and return type. Only the
+  contract and host refs had it, so with the cfg off the module did not compile (the generated code called a
+  function that did not exist) (#758).
+- **Can break a build:** `Erc721Base::transfer` is split in two. `Erc721Base::transfer_from_owner` reverts with
+  `NotAnOwnerOrApproved` when `from` is not the owner of the token, and `transfer_from`, `safe_transfer_from` and
+  `safe_transfer_from_with_data` go through it. `Erc721Base::raw_transfer` moves the token without that check, as
+  `transfer` did, for modules that check ownership themselves. Before, a caller allowed to move a token could name
+  any account as `from`: the token moved, but the balance of `from` went down instead of the owner's, which
+  corrupted balances and made later transfers and burns of that account's tokens fail with an arithmetic
+  overflow. Deployed contracts that are upgraded now revert on such calls, as ERC-721 and `Cep95` require. Code
+  that called `Erc721Base::transfer` calls `transfer_from_owner` (or `raw_transfer` to keep the old behaviour)
+  (#785).
+- `odra-wasm-client`: signing with CSPR.click reads what CSPR.click returns. `signMessage` (and the internal
+  `sign_transaction`) never awaited the wallet's promise and read the promise object itself, so they failed
+  with `missing field cancelled`; a `signature` that comes through as a `Uint8Array` or `null` is read too,
+  and a `transaction` of an unknown shape is left out instead of failing the result. `sign_transaction` adds
+  the approval from `signatureHex` with the algorithm tag of the signer's key in front (CSPR.click returns
+  the 64 bytes without it); it used to read the signature bytes as UTF-8 text, which gave an empty
+  signature. A result with an `error` or without a signature is an error (#810).
+- `odra-wasm-client`: the error of a failed `switchAccount` call reads `[switchAccount]: ...`, with the closing
+  bracket, like the other CSPR.click calls (#823).
+- `odra-wasm-client`: a call to an address that is not a contract (an account) fails with
+  `Address is not a contract package hash: ...` (`ClientError::InvalidContractAddress`), as the proxy calls
+  already did. It said `Invalid account address: ...`, naming the contract address as a bad account (#814).
+- Livenet: the client connects to the node's event stream before it sends a transaction, as
+  `TransactionWatcher::start_watching` documented. The connection used to be opened only after the transaction
+  was sent, so a transaction the node processed before the stream was open had its `TransactionProcessed` event
+  missed, and the call failed with "Timeout waiting for transaction to be processed." after 120 s although the
+  transaction succeeded (#776). Changed behaviour: when the stream cannot be opened (a wrong or unreachable
+  `ODRA_CASPER_LIVENET_EVENTS_URL`) or does not open within 30 s, the transaction is no longer sent; the call
+  fails at once with a `ClientError` ("Error connecting to event stream: ..." or "Timeout connecting to event
+  stream.").
+- `odra-schema` codec: `decode` of a `ByteArray(n)` from fewer than `n` bytes returns
+  `Error::Deserialization` instead of panicking, so odra-cli and odra-storage-reader no longer crash on
+  truncated or mis-typed bytes (#844).
+- `odra-schema`: `resolve_storage` refuses a key of a UTF-8 dictionary that has bytes after the string
+  (`InvalidKey`, "expected a string"). It used the string and ignored the rest, so a key of another type
+  could resolve to a dictionary item (#847).
+- `odra-schema` codec: `decode_event` requires the `event_` prefix of an event name and returns
+  `Error::InvalidEventType` with the whole name without it. It cut the first six bytes off any name, so a name
+  shorter than six bytes (or with a multi-byte character across the sixth byte) panicked and `xyzabcTransfer`
+  was decoded as a `Transfer` event (#845).
+- **Can break a build**: `#[odra::odra_type]` rejects a unit enum variant whose discriminant is over 255. A
+  unit enum is serialized as one byte, and such a discriminant was truncated to it, so `A = 300` was written
+  as `44` and read back as whichever variant came first with that byte (#732). `#[odra::odra_error]` keeps
+  its `u16` codes (up to 64534).
+- An entry point named like a function the host ref generates for another one (`try_transfer` next to
+  `transfer`, `swap_no_ret` or `try_swap_no_ret` next to a `swap` that takes `&mut self` and returns a value,
+  or two generated names that meet, like `try_swap_no_ret` of `try_swap` and of `swap_no_ret`) is reported by
+  the macro on that function's name. It never compiled: rustc reported a duplicate definition on the macro
+  attribute and pointed at the other function (#735).
+- `odra-casper-account-manager`: `plan` counts the keys before the removals, as the wasm applies them (it adds
+  every key first). On an account with the maximum number of keys, a change that adds one key and removes
+  another was accepted by `plan` and then reverted on chain with `MaxKeysLimit`; `plan` now rejects it with
+  `TooManyKeys` (#775).
+- `odra-schema` codec: `decode` of an enum with data decodes the fields of the variant after its tag, as an
+  object with the variant's name as its only key (`{"Circle": "7"}`, `{"Dot": {"at": {...}}}`); a unit variant
+  is still its name. It returned the variant's name only and left the fields in the input, so the struct
+  members, list items or map entries after it were read from the wrong bytes (#850).
+- `odra-schema` codec: `decode` of an enum whose schema has a variant discriminant over 255 returns a
+  `Decoding` error naming the variant. The tag is one byte on the wire, so such a variant could never be
+  matched, and its low byte could match another variant. `#[odra::odra_type]` rejects such a discriminant
+  at compile time (#732) (#846).
+- OdraVM: an undelegation that leaves less than the validator's minimum delegation takes the whole delegation
+  out of the validator's stake, as the Casper auction does. It used to return the rest but lower the stake only by
+  the requested amount, so the validator kept stake no delegation backed: `get_validator_info` reported it and
+  it diluted every later auction reward. The delegation now comes back in one transfer after the unbonding
+  delay, and a full undelegation no longer queues an extra zero-amount transfer (#781).
+
+- `odra-storage-reader`: `decode` and `decodeRaw` unwrap a `List<U8>` dictionary item from `Bytes` only in
+  Odra's `state` dictionary. Named dictionaries (CEP-18's, or one a layout declares with
+  `odra::schema::dictionary`) store plain values, so a `Vec<u8>`/`Bytes` item there lost its length prefix:
+  `decode` failed and `decodeRaw` returned the bytes without it (#782).
+- Livenet: `HostEnv::delegated_amount(account, validator)` (`CasperClient::delegated_amount`) reads the stake an
+  account delegated with its public key, as `casper-client` and wallets delegate (`BidAddr::DelegatedAccount`).
+  It read the delegation of the account's main purse (`BidAddr::DelegatedPurse`), so an account delegator read
+  zero. A contract still reads the delegation of its main purse, the way `ContractEnv::delegate` delegates
+  (#792).
+- `odra-wasm-client-builder`: a client generated from a single schema file has its `<Contract>Errors` enum, as one
+  generated from a directory of schemas already had (#794).
 - The client `cargo odra generate-client` writes takes its `Address`, `U128`, `U256`, `U512`, `URef`,
   `PublicKey` and custom-type arguments by reference, the `<Contract>WasmClient` constructor its address too.
   Taken by value, wasm-bindgen moved the object into the call and freed it, so a page that used the same
   `Address` for a second call, or read its `.value` after the first, stopped with `null pointer passed to
   rust`. Callers keep their objects now; nothing changes in the TypeScript signatures or in how a page calls
-  the client. Regenerate the client (`cargo odra generate-client`) to get it.
+  the client. Regenerate the client (`cargo odra generate-client`) to get it (#730).
+
+### Changed
+- **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
+  them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
+  which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
+  the module (#758).
 
 ## [2.11.0]
 ### Added

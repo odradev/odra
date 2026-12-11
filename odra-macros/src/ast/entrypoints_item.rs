@@ -2,7 +2,7 @@ use proc_macro2::{Ident, TokenStream};
 use quote::{quote, ToTokens};
 
 use crate::{
-    ast::wasm_parts,
+    ast::{parts_utils::CfgGated, wasm_parts},
     ir::{FnIR, FnType, ModuleImplIR},
     utils
 };
@@ -12,7 +12,7 @@ use crate::{
 /// schema read.
 pub struct HasEntrypointsImplItem {
     module_ident: Ident,
-    entry_points: Vec<EntrypointDef>
+    entry_points: Vec<CfgGated<EntrypointDef>>
 }
 
 impl TryFrom<&ModuleImplIR> for HasEntrypointsImplItem {
@@ -24,7 +24,7 @@ impl TryFrom<&ModuleImplIR> for HasEntrypointsImplItem {
             entry_points: module
                 .onchain_functions()
                 .into_iter()
-                .map(EntrypointDef::try_new)
+                .map(|f| EntrypointDef::try_new(f).map(|def| CfgGated::new(f, def)))
                 .collect::<syn::Result<_>>()?
         })
     }

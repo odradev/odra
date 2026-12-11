@@ -5,6 +5,7 @@ target
 *.env
 !/.gitignore
 !/.codecov.yml
+!/.changelog/
 !odra-casper/proxy-caller/.cargo/
 !odra-casper/proxy-caller/.cargo/config.toml
 !odra-casper/account-manager-wasm/.cargo/

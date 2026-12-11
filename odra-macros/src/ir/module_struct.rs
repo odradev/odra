@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use proc_macro2::Ident;
-use quote::ToTokens;
 
 use super::config::ModuleConfig;
 use super::{errors, generated_mod_ident};
+use crate::utils;
 
 /// A module has at most this many fields: the storage index of a field is a `u8`.
 const MAX_FIELDS: usize = 255;
@@ -47,7 +47,8 @@ impl ModuleStructIR {
                     idx: idx as u8 + 1,
                     // The field is named: the fields are.
                     ident: f.ident.clone().unwrap_or_else(|| unreachable!()),
-                    ty: f.ty.clone()
+                    ty: f.ty.clone(),
+                    cfg_attrs: utils::attr::cfg_attrs(&f.attrs)
                 })
                 .collect(),
             fields => return Err(errors::module_fields_unnamed(fields))
@@ -116,12 +117,16 @@ impl ModuleStructIR {
         &self.fields
     }
 
-    /// The types of the fields, each once, ordered by their spelling so the generated code is
-    /// stable.
-    pub fn unique_fields_ty(&self) -> Vec<syn::Type> {
+    /// The types of the fields with the fields' `#[cfg]`s, each pair once, ordered by their
+    /// spelling so the generated code is stable.
+    pub fn unique_fields_ty(&self) -> Vec<(Vec<syn::Attribute>, syn::Type)> {
         self.fields
             .iter()
-            .map(|f| (f.ty.to_token_stream().to_string(), f.ty.clone()))
+            .map(|f| {
+                let (cfg_attrs, ty) = (&f.cfg_attrs, &f.ty);
+                let key = quote::quote!(#(#cfg_attrs)* #ty).to_string();
+                (key, (f.cfg_attrs.clone(), f.ty.clone()))
+            })
             .collect::<BTreeMap<_, _>>()
             .into_values()
             .collect()
@@ -158,10 +163,13 @@ impl ModuleStructIR {
     }
 }
 
-/// A field of the module struct with its 1-based position, which is its storage index.
+/// A field of the module struct with its 1-based position, which is its storage index. A field
+/// behind `#[cfg]` keeps its index, so the fields after it do not move with the cfg.
 #[derive(Clone)]
 pub struct EnumeratedTypedField {
     pub idx: u8,
     pub ident: syn::Ident,
-    pub ty: syn::Type
+    pub ty: syn::Type,
+    /// The field's `#[cfg]`s, copied onto everything generated for it.
+    pub cfg_attrs: Vec<syn::Attribute>
 }

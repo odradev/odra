@@ -62,6 +62,12 @@ required-features = ["livenet"]
 test = false
 
 [[bin]]
+name = "multisig_owner_removed"
+path = "bin/multisig_owner_removed.rs"
+required-features = ["livenet"]
+test = false
+
+[[bin]]
 name = "odra_cli"
 path = "bin/odra_cli.rs"
 required-features = ["livenet"]

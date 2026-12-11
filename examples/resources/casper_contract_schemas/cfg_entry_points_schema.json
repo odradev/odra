@@ -1,0 +1,145 @@
+{
+  "casper_contract_schema_version": 1,
+  "toolchain": "rustc 1.94.0-nightly (8d670b93d 2025-12-31)",
+  "toolkit": {
+    "name": "Odra",
+    "version": "2.11.0"
+  },
+  "authors": [
+    "Jakub Płaskonka <kuba@odra.dev>",
+    "Krzysztof Pobiarżyn <krzysztof@odra.dev>",
+    "Maciej Zieliński <maciej@odra.dev>"
+  ],
+  "repository": "https://github.com/odradev/odra",
+  "homepage": "https://odra.dev/docs",
+  "contract_name": "CfgEntryPoints",
+  "contract_version": "2.11.0",
+  "types": [
+    {
+      "struct": {
+        "name": "Reading",
+        "description": null,
+        "members": [
+          {
+            "name": "value",
+            "description": null,
+            "ty": "U32"
+          },
+          {
+            "name": "calls",
+            "description": null,
+            "ty": "U32"
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [],
+  "entry_points": [
+    {
+      "name": "value",
+      "description": "The stored value.",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": "U32",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
+      "name": "calls",
+      "description": "How many times [CfgEntryPoints::set] was called.",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": "U32",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
+      "name": "last",
+      "description": "The value and the number of calls of the last [CfgEntryPoints::set], if any.",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": {
+        "Option": "Reading"
+      },
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
+      "name": "set",
+      "description": "Stores `value`: its cfg is set, so it is an entry point.",
+      "is_mutable": true,
+      "is_payable": false,
+      "arguments": [
+        {
+          "name": "value",
+          "description": null,
+          "ty": "U32",
+          "optional": false
+        }
+      ],
+      "return_ty": "Unit",
+      "is_contract_context": true,
+      "access": "public"
+    }
+  ],
+  "events": [],
+  "call": {
+    "wasm_file_name": "CfgEntryPoints.wasm",
+    "description": null,
+    "arguments": [
+      {
+        "name": "odra_cfg_package_hash_key_name",
+        "description": "The arg name for the package hash key name.",
+        "ty": "String",
+        "optional": false
+      },
+      {
+        "name": "odra_cfg_allow_key_override",
+        "description": "If true and the key specified in odra_cfg_package_hash_key_name already exists, it will be overwritten.",
+        "ty": "Bool",
+        "optional": false
+      },
+      {
+        "name": "odra_cfg_is_upgradable",
+        "description": "The arg name for the contract upgradeability setting.",
+        "ty": "Bool",
+        "optional": false
+      },
+      {
+        "name": "odra_cfg_is_upgrade",
+        "description": "The arg name for telling the installer that the contract is being upgraded.",
+        "ty": "Bool",
+        "optional": false
+      }
+    ]
+  },
+  "storage": {
+    "kind": "module",
+    "fields": [
+      {
+        "name": "value",
+        "index": 2,
+        "kind": "value",
+        "ty": "U32"
+      },
+      {
+        "name": "calls",
+        "index": 3,
+        "kind": "value",
+        "ty": "U32"
+      },
+      {
+        "name": "last",
+        "index": 4,
+        "kind": "value",
+        "ty": {
+          "Option": "Reading"
+        }
+      }
+    ]
+  }
+}

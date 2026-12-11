@@ -304,3 +304,37 @@ fn test_factory_entrypoints() {
     let actual = FactorySchemaEntrypointsItem::try_from(&module).unwrap();
     test_utils::assert_eq(actual, expected);
 }
+
+#[test]
+fn test_cfg_entrypoints() {
+    let module = test_utils::mock::module_with_cfg();
+    let expected = quote!(
+        #[automatically_derived]
+        #[cfg(not(target_arch = "wasm32"))]
+        impl odra::schema::SchemaEntrypoints for Erc20 {
+            fn schema_entrypoints(
+            ) -> odra::prelude::vec::Vec<odra::schema::casper_contract_schema::Entrypoint>
+            {
+                odra::prelude::vec![
+                    odra::schema::entry_point::<U256>(
+                        "total_supply",
+                        "",
+                        false,
+                        false,
+                        odra::prelude::vec![]
+                    ),
+                    #[cfg(feature = "extra")]
+                    odra::schema::entry_point::<Extra>(
+                        "extra",
+                        "Exists only with the feature on.",
+                        true,
+                        false,
+                        odra::prelude::vec![odra::schema::argument::<Extra>("value")]
+                    )
+                ]
+            }
+        }
+    );
+    let actual = SchemaEntrypointsItem::try_from(&module).unwrap();
+    test_utils::assert_eq(actual, expected);
+}

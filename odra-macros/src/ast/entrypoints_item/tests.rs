@@ -183,3 +183,35 @@ fn test_delegated_entrypoints() {
     let actual = HasEntrypointsImplItem::try_from(&module).unwrap();
     test_utils::assert_eq(actual, expected);
 }
+
+#[test]
+fn test_cfg_entrypoints() {
+    let module = test_utils::mock::module_with_cfg();
+    let expected = quote!(
+        impl odra::contract_def::HasEntrypoints for Erc20 {
+            fn entrypoints() -> odra::prelude::vec::Vec<odra::contract_def::Entrypoint> {
+                odra::prelude::vec![
+                    odra::contract_def::Entrypoint {
+                        name: odra::prelude::string::String::from("total_supply"),
+                        args: odra::prelude::vec![],
+                        is_mutable: false,
+                        return_ty: <U256 as odra::casper_types::CLTyped>::cl_type(),
+                        ty: odra::contract_def::EntrypointType::Public,
+                        attributes: odra::prelude::vec![]
+                    },
+                    #[cfg(feature = "extra")]
+                    odra::contract_def::Entrypoint {
+                        name: odra::prelude::string::String::from("extra"),
+                        args: odra::prelude::vec![odra::args::odra_argument::<Extra>("value")],
+                        is_mutable: true,
+                        return_ty: <Extra as odra::casper_types::CLTyped>::cl_type(),
+                        ty: odra::contract_def::EntrypointType::Public,
+                        attributes: odra::prelude::vec![]
+                    }
+                ]
+            }
+        }
+    );
+    let actual = HasEntrypointsImplItem::try_from(&module).unwrap();
+    test_utils::assert_eq(actual, expected);
+}

@@ -133,10 +133,9 @@ fn test() {
                     &mut __odra_named_args
                 );
 
-                let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_new_contract(
+                let (contract_package_hash, access_uref) = odra::odra_casper_wasm_env::host_functions::install_child_contract(
                     child_contract_entry_points(),
                     schemas,
-                    None,
                     Some(__odra_named_args)
                 );
                 let address: odra::prelude::Address = contract_package_hash.into();

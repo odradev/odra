@@ -10,8 +10,14 @@ readme = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }
 
+[features]
+# CSPR.cloud's awaiting transactions as a signing transport (ODRA_CASPER_LIVENET_SIGNING_TRANSPORT=
+# cspr-cloud); adds the blocking HTTP client of odra-casper-signing.
+cspr-cloud = ["odra-casper-signing/cspr-cloud"]
+
 [dependencies]
 odra-core = { workspace = true }
+odra-casper-signing = { workspace = true }
 
 casper-client = { workspace = true }
 casper-types = { workspace = true, features = ["std-fs-io"] }
@@ -21,11 +27,12 @@ bytes = { workspace = true }
 dotenvy = { workspace = true }
 futures-util = { workspace = true }
 itertools = { workspace = true }
+jsonrpc-lite = { workspace = true }
 prettycli = { workspace = true }
 project-root = { workspace = true }
-rand = { workspace = true, features = ["default"] }
 reqwest = { workspace = true, features = ["stream"] }
 reqwest-eventsource = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "time"] }
