@@ -12,8 +12,8 @@ version = { workspace = true }
 
 [dependencies]
 jiff = { workspace = true }
-odra = { path = "../odra", version = "2.11.0", default-features = false }
-odra-casper-livenet-env = { path = "../odra-casper/livenet-env", version = "2.11.0", features = ["cspr-cloud"] }
+odra = { path = "../odra", version = "2.12.0", default-features = false }
+odra-casper-livenet-env = { path = "../odra-casper/livenet-env", version = "2.12.0", features = ["cspr-cloud"] }
 odra-schema = { workspace = true, features = ["codec"] }
 
 anyhow = { workspace = true }

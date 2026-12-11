@@ -2,15 +2,7 @@
 
 Changelog for `odra`.
 
-## [2.12.0]
-
-- **Can break a build:** the macros read an entry point's mutability from the receiver's reference, not
-  from a `mut` binding of it (#736). `self: &mut Self` was taken as read-only and did not compile
-  (`cannot borrow as mutable` on `#[odra::module]`); now it is `&mut self`. `mut self: &Self` was taken as
-  mutable: its `HostRef` method took `&mut self` and had `<x>_no_ret` variants, the schema and the contract
-  def said `is_mutable: true` and livenet sent a deploy for it; now it is `&self`, and code calling its
-  `_no_ret` variants no longer builds. `#[odra(offchain)]` now accepts `mut self: &Self` and rejects
-  `self: &mut Self`.
+## [2.12.0] - 2026-12-11
 ### Added
 - `odra-casper-signing`: collects the signatures of one Casper transaction made on several machines, for an
   account whose thresholds need more than one key (#725). The hash of a transaction does not cover its
@@ -24,7 +16,124 @@ Changelog for `odra`.
   what they sign. `SigningTransport` is where a transaction is kept while it is signed; `FileTransport`
   keeps it in a directory. Only casper-types, no network code.
 - `AccountChange::from_runtime_args` reads a change back from the account manager's arguments.
+- `odra-casper-signing`, feature `cspr-cloud`: `CsprCloudTransport`, a `SigningTransport` over the CSPR.cloud
+  awaiting transaction API (#726). The first signer creates the awaiting transaction (a `TransactionV1` on
+  `/awaiting-transactions`, a legacy `Deploy` on `/awaiting-deploys`), every other signer adds an approval, and
+  CSPR.cloud sends the transaction to the network once the approvals reach the account's `deployment` threshold
+  (so not for a key or threshold change when `key_management` is above `deployment`: it would fail);
+  `wait_for_execution` reads how it ended from a node. Nothing CSPR.cloud returns is trusted: a fetched transaction
+  must have the requested hash and verifying approvals. Blocking `ureq`, no async runtime, so cargo-odra can use it.
+  The API needs a CSPR.cloud access token (not on the free tier). `examples/awaiting-testnet.sh` checks the API on
+  Casper testnet with your own keys and token.
+- Livenet: `ODRA_CASPER_LIVENET_ACCOUNT=<account hash>` runs every transaction as that account, e.g. a multisig
+  account, with an `AccountHash` initiator (#727). The loaded keys (`ODRA_CASPER_LIVENET_SECRET_KEY_PATH`,
+  `ODRA_CASPER_LIVENET_KEY_n`) that are associated keys of the account sign it; a loaded key that is not is left out,
+  since its signature would make the node reject the transaction, and a warning names its account hash.
+  `env.caller()`, the address of a deployed contract and the result of a proxy call are read from that account.
+  `CasperClient::signing_plan` tells which keys sign and whether their weight reaches the account's `deployment`
+  threshold. When it does not, the transaction goes to the `SigningTransport` set with
+  `CasperClient::set_signing_transport` (e.g. `odra-casper-signing`'s CSPR.cloud transport) with the longest TTL the
+  node accepts (`transactions.max_ttl` of its chainspec, read once per client; 2 hours when the node does not tell),
+  and the client waits until the node has executed it; without a transport it is refused before anything is sent.
+  Without the variable nothing changes: the transaction is built, signed and sent as before.
+- odra-cli: calls from a multisig account (#728). When the loaded keys do not reach the `deployment` threshold of
+  the account set by `ODRA_CASPER_LIVENET_ACCOUNT`, `contract`, `transfer`, `deploy`, `upgrade` and `scenario` hand
+  the transaction to a signing transport instead of refusing it: by default an awaiting transaction on CSPR.cloud
+  (needs `CSPR_CLOUD_AUTH_TOKEN`, on `casper-test` and `casper`), or with the global `--offline <DIR>` a transaction
+  file `DIR/<hash>.json`. The CLI prints the hash, the missing weight, the expiry and what the other signers run
+  (`cargo odra tx sign`), waits until the node executes it and returns the result as before. A command hands at most
+  one transaction to the transport: a second one stops it before it is sent.
+- odra-cli: `ScenarioMetadata::SINGLE_TX` (default `false`). On a multisig account whose loaded keys do not reach
+  `deployment`, only a scenario declaring it runs, with one transaction; any other is refused before it starts. The
+  examples' `erc20-transfer` declares it (#728).
+- Livenet: `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT=none|cspr-cloud|offline:<dir>` chooses the signing transport of a
+  multisig account without code (`none`, the library's default, refuses such a transaction as before);
+  `limit_signing_rounds` limits the transactions a process hands to it. CSPR.cloud needs the new `cspr-cloud` feature
+  of `odra-casper-rpc-client` and `odra-casper-livenet-env` (odra-cli enables it) (#728).
+- odra-cli: `config` shows the account and the signing transport (#728).
+- `odra-wasm-client`: `OdraWasmClient.setNodeHeaders(headers)` and `setSpeculativeNodeHeaders(headers)` set the HTTP
+  headers of every request to the node and to the speculative execution node, e.g.
+  `{ Authorization: "<CSPR.cloud token>" }` or `{ Authorization: proxy.RpcDigestToken }` from CSPR.click's
+  `getCsprCloudProxy()` (#927). So a page can read through CSPR.cloud (`https://node.testnet.cspr.cloud`,
+  `https://node-specexec.testnet.cspr.cloud/rpc`) instead of the public odra.dev proxies. Each endpoint has its own
+  headers, so a token is not sent to the other one; contract clients made earlier from the same client send them too.
+  The requests go through the client's own HTTP client instead of `casper-client`'s, which cannot carry a header,
+  with the same JSON-RPC bodies and the same `casper_client::Error`s.
+
+### Changed
+- **Can break a build:** `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
+  them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
+  which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
+  the module (#758).
+- **Can break a build:** `CasperClientConfiguration` has two new fields, `account: Option<AccountHash>` (#727)
+  and `signing_transport: SigningTransportConfig` (#728); a configuration written out field by field needs
+  `account: None` and `signing_transport: Default::default()`.
+- **Can break a build:** `#[cfg(..)]` on a field of a tuple variant of an `#[odra::odra_type]` enum
+  (`Circle(#[cfg(..)] u32)`) is rejected with a message: its fields are read and written by position. Before, it
+  compiled only with the cfg on. Give the variant named fields to put one behind a cfg (#764).
+- `odra-storage-reader` is published to crates.io with the other crates (`release-odra.sh`), so a frontend can
+  build it with `wasm-pack` from a released version instead of an Odra checkout. Its crates.io page shows the
+  crate's own README (#931).
+- `odra-cli`: every amount takes the same notation (#926). A plain whole number is taken as it is (motes for a CSPR
+  amount), and `X.Y cspr` (`20cspr`, `2.5 cspr`, any case) is CSPR converted to motes. This now holds for arguments of
+  every unsigned integer type from `U32` up (`U32`, `U64`, `U128`, `U256`, `U512`, also struct fields, list elements
+  and `some:<value>`), not only for `--gas` and `--attached_value`, so `--amount 20cspr` works for a `U512` or a
+  `U256` argument. The help and `inspect` show such a type as e.g. `DECIMAL|<X.Y>cspr`. A decimal without the suffix
+  (`--gas 2.5`), which `--gas` and `--attached_value` used to read as CSPR, is refused with a hint to add `cspr`;
+  a whole number of motes in `--attached_value` may now exceed `u64`.
+- `odra-cli`: the default signing transport depends on the chain. It is `cspr-cloud` only on `casper-test` and
+  `casper`, the chains CSPR.cloud serves, and `none` on any other chain, e.g. NCTL. There, a transaction that
+  needs other signatures is refused with a hint to `--offline <dir>`, where before it failed with a CSPR.cloud
+  error. A transport set in `ODRA_CASPER_LIVENET_SIGNING_TRANSPORT` is kept, and `config` warns when it is
+  `cspr-cloud` on another chain. `SigningTransportConfig::default_for_chain` and `cspr_cloud_serves` are new in
+  `odra-casper-livenet-env` (#938).
+
 ### Fixed
+- **Can break a build:** the macros read an entry point's mutability from the receiver's reference, not
+  from a `mut` binding of it (#736). `self: &mut Self` was taken as read-only and did not compile
+  (`cannot borrow as mutable` on `#[odra::module]`); now it is `&mut self`. `mut self: &Self` was taken as
+  mutable: its `HostRef` method took `&mut self` and had `<x>_no_ret` variants, the schema and the contract
+  def said `is_mutable: true` and livenet sent a deploy for it; now it is `&self`, and code calling its
+  `_no_ret` variants no longer builds. `#[odra(offchain)]` now accepts `mut self: &Self` and rejects
+  `self: &mut Self`.
+- **Can break a build:** the schema of an `#[odra::odra_type]` enum with data gives each variant the tag
+  its value is serialized with, its position. It gave the Rust discriminant, so `Circle(u32) = 5` under
+  `#[repr(u8)]` was listed as `5` and written as `1`. The bytes do not change; the schema of such an enum
+  with explicit discriminants does, so a committed schema or a client generated from it is out of date (#733).
+- **Can break a build:** the schema of an `#[odra::odra_type]` enum with data lists the custom types its
+  variants' fields use, as the schema of a struct lists those of its fields; a contract schema had
+  `Paint::Solid(Color)` without `Color`. A type in a variant field now has to implement `SchemaCustomTypes`,
+  as a struct field's type does: Odra types and the built-in types do (#734).
+- **Can break a build:** `Erc721Base::transfer` is split in two. `Erc721Base::transfer_from_owner` reverts with
+  `NotAnOwnerOrApproved` when `from` is not the owner of the token, and `transfer_from`, `safe_transfer_from` and
+  `safe_transfer_from_with_data` go through it. `Erc721Base::raw_transfer` moves the token without that check, as
+  `transfer` did, for modules that check ownership themselves. Before, a caller allowed to move a token could name
+  any account as `from`: the token moved, but the balance of `from` went down instead of the owner's, which
+  corrupted balances and made later transfers and burns of that account's tokens fail with an arithmetic
+  overflow. Deployed contracts that are upgraded now revert on such calls, as ERC-721 and `Cep95` require. Code
+  that called `Erc721Base::transfer` calls `transfer_from_owner` (or `raw_transfer` to keep the old behaviour)
+  (#785).
+- **Can break a build:** `#[odra::odra_type]` rejects a unit enum variant whose discriminant is over 255. A
+  unit enum is serialized as one byte, and such a discriminant was truncated to it, so `A = 300` was written
+  as `44` and read back as whichever variant came first with that byte (#732). `#[odra::odra_error]` keeps
+  its `u16` codes (up to 64534).
+- **Can break a build:** a user error code is from 0 to 64534. 64535 is `ExecutionError::MaxUserError`, but
+  `OdraError::user` accepted it as a user code, so a contract error 64535 and Odra's `MaxUserError` had one code
+  and `ExecutionError::from_code` read it as `MaxUserError`. `OdraError::user` now gives `UserErrorTooHigh`
+  (64536) for every code from 64535 up, and `#[odra::odra_error]` rejects a variant whose code, written or
+  implied, is 64535 or more: such a variant always reverted with `UserErrorTooHigh` instead of its own code (#835).
+- **Can break a build:** a factory no longer installs a child under a name that is taken. `new_contract`
+  reverts with `ExecutionError::CannotOverrideKeys` when the name is already a named key of the factory
+  (another child, the child's `<name>_access_token`, or the factory's own `state` and `__events*` keys),
+  and when it is reserved: empty, starting with `__` or ending with `_access_token`. Before, anyone could
+  call `new_contract` with the name of an existing child: the name and the access URef moved to the new
+  child, `upgrade_child_contract` upgraded the new child instead, and the first child could no longer be
+  upgraded through the factory; a child named `state` replaced the factory's own `state` key. The
+  factory's wasm now ignores the `odra_cfg_*` arguments of a `new_contract` call (the key is the
+  `contract_name`, the child is upgradable, no override), so a caller cannot ask for an override either;
+  the generated ref and `odra-cli` send `odra_cfg_allow_key_override = false`, which a factory built with
+  an earlier Odra still reads. A deployed factory gets the check when it is upgraded to a wasm built with
+  this version. OdraVM refuses the same names (#939).
 - The `odra::named_keys` macros need nothing but the `odra` dependency. `base64_encoded_key_value_storage!`
   expanded to `use base64::...`, so the calling crate had to depend on `base64` itself; it now encodes the key with
   the new `odra::utils::base64_encode` (the same standard encoding, so the dictionary keys do not change). The
@@ -60,14 +169,6 @@ Changelog for `odra`.
   with the same fields as `T`, so a `Burn` read as `Withdrawal` and a test asserting `Paused` passed after
   `Unpaused`. Such tests now fail. `get_native_event` also returns `EventError::Formatting` for trailing bytes,
   like `get_event` (#827).
-- **Can break a build:** the schema of an `#[odra::odra_type]` enum with data gives each variant the tag
-  its value is serialized with, its position. It gave the Rust discriminant, so `Circle(u32) = 5` under
-  `#[repr(u8)]` was listed as `5` and written as `1`. The bytes do not change; the schema of such an enum
-  with explicit discriminants does, so a committed schema or a client generated from it is out of date (#733).
-- **Can break a build:** the schema of an `#[odra::odra_type]` enum with data lists the custom types its
-  variants' fields use, as the schema of a struct lists those of its fields; a contract schema had
-  `Paint::Solid(Color)` without `Color`. A type in a variant field now has to implement `SchemaCustomTypes`,
-  as a struct field's type does: Odra types and the built-in types do (#734).
 - `odra-build` reads an `Odra.toml` `fqn` with a trailing comment (`fqn = "odra_modules::erc20::Erc20" # erc20`)
   or in single quotes (`fqn = 'odra_modules::erc20::Erc20'`) as the bare path. The comment or the quotes used
   to be part of the name, so the contract was not linked by `odra::link_contract_crates!()` (single quotes)
@@ -119,15 +220,6 @@ Changelog for `odra`.
   `HasEntrypoints`, the schema entry points and the custom types of its arguments and return type. Only the
   contract and host refs had it, so with the cfg off the module did not compile (the generated code called a
   function that did not exist) (#758).
-- **Can break a build:** `Erc721Base::transfer` is split in two. `Erc721Base::transfer_from_owner` reverts with
-  `NotAnOwnerOrApproved` when `from` is not the owner of the token, and `transfer_from`, `safe_transfer_from` and
-  `safe_transfer_from_with_data` go through it. `Erc721Base::raw_transfer` moves the token without that check, as
-  `transfer` did, for modules that check ownership themselves. Before, a caller allowed to move a token could name
-  any account as `from`: the token moved, but the balance of `from` went down instead of the owner's, which
-  corrupted balances and made later transfers and burns of that account's tokens fail with an arithmetic
-  overflow. Deployed contracts that are upgraded now revert on such calls, as ERC-721 and `Cep95` require. Code
-  that called `Erc721Base::transfer` calls `transfer_from_owner` (or `raw_transfer` to keep the old behaviour)
-  (#785).
 - `odra-wasm-client`: signing with CSPR.click reads what CSPR.click returns. `signMessage` (and the internal
   `sign_transaction`) never awaited the wallet's promise and read the promise object itself, so they failed
   with `missing field cancelled`; a `signature` that comes through as a `Uint8Array` or `null` is read too,
@@ -158,10 +250,6 @@ Changelog for `odra`.
   `Error::InvalidEventType` with the whole name without it. It cut the first six bytes off any name, so a name
   shorter than six bytes (or with a multi-byte character across the sixth byte) panicked and `xyzabcTransfer`
   was decoded as a `Transfer` event (#845).
-- **Can break a build**: `#[odra::odra_type]` rejects a unit enum variant whose discriminant is over 255. A
-  unit enum is serialized as one byte, and such a discriminant was truncated to it, so `A = 300` was written
-  as `44` and read back as whichever variant came first with that byte (#732). `#[odra::odra_error]` keeps
-  its `u16` codes (up to 64534).
 - An entry point named like a function the host ref generates for another one (`try_transfer` next to
   `transfer`, `swap_no_ret` or `try_swap_no_ret` next to a `swap` that takes `&mut self` and returns a value,
   or two generated names that meet, like `try_swap_no_ret` of `try_swap` and of `swap_no_ret`) is reported by
@@ -184,7 +272,6 @@ Changelog for `odra`.
   the requested amount, so the validator kept stake no delegation backed: `get_validator_info` reported it and
   it diluted every later auction reward. The delegation now comes back in one transfer after the unbonding
   delay, and a full undelegation no longer queues an extra zero-amount transfer (#781).
-
 - `odra-storage-reader`: `decode` and `decodeRaw` unwrap a `List<U8>` dictionary item from `Bytes` only in
   Odra's `state` dictionary. Named dictionaries (CEP-18's, or one a layout declares with
   `odra::schema::dictionary`) store plain values, so a `Vec<u8>`/`Bytes` item there lost its length prefix:
@@ -202,12 +289,118 @@ Changelog for `odra`.
   `Address` for a second call, or read its `.value` after the first, stopped with `null pointer passed to
   rust`. Callers keep their objects now; nothing changes in the TypeScript signatures or in how a page calls
   the client. Regenerate the client (`cargo odra generate-client`) to get it (#730).
-
-### Changed
-- **Can break a build**: `#[cfg(..)]` on `init` or `upgrade` is rejected with a message, as `#[odra(..)]` on
-  them already is. They define how the contract is installed (its init and upgrade arguments, `call()`),
-  which cannot follow a cfg; before, it compiled only with the cfg on. Put the cfg inside the function or on
-  the module (#758).
+- `#[odra::module]` on a struct compiles without the `Module` trait in scope: the generated `impl` names
+  `odra::module::Module` by its full path, as the rest of the generated code names the prelude's items since #403.
+  A crate without `use odra::prelude::*` failed with ``cannot find trait `Module` in this scope`` on every module
+  struct, and so on every `odra::named_keys` macro (#838).
+- `odra-wasm-client-builder`: the client generated for a payable entry point no longer puts `attached_value`
+  into the contract's own arguments. The amount goes only to the proxy caller, which passes it to the contract
+  in `__cargo_purse`; the contract used to receive an extra `attached_value` argument it ignored. An entry
+  point is payable when the schema says `is_payable` or lists a `__cargo_purse` argument; before, only the
+  argument counted, so a schema with `is_payable` alone gave a plain call with no `attachedValue`. The
+  generated JS API of payable entry points is unchanged (#778).
+- Livenet: `CSPR_CLOUD_AUTH_TOKEN` is sent. It was read and never used, so CSPR.cloud nodes
+  (`https://node.cspr.cloud`, `https://node.testnet.cspr.cloud`) answered every request with
+  `401 authorization is not provided`, token or not. When it is set, every JSON-RPC request and the
+  event stream now carry the header `authorization: <token>`; without it, no such header (#903).
+  On the wire the requests are otherwise the same: the client sends them through its own HTTP
+  client instead of `casper-client`'s, which cannot carry a header, with the same JSON-RPC bodies
+  and the same `casper_client::Error`s. A token that is not a valid header value is refused by
+  `CasperClientConfiguration::from_env`; `CasperClient::new` and `TransactionWatcher::new` panic on one.
+- `Erc721Base::exists` is false for a burned token. `Erc721Token::burn` leaves `owners[id]` set to `None`, and
+  `exists` only checked that the entry was there, so a burned id still existed: `get_approved` returned
+  `Ok(None)` instead of reverting with `InvalidTokenId`, and minting the id again reverted with
+  `TokenAlreadyExists`. A burned id now behaves like one never minted, as in OpenZeppelin and `Cep95`: every call
+  on it reverts with `InvalidTokenId` and it can be minted again. In a deployed contract that is upgraded, ids
+  burned before the upgrade become mintable again (#793).
+- `ContractEnv::verify_signature` rejects a signature with bytes after it. It read the signature with
+  `Signature::from_bytes` and dropped the remainder, so a valid signature with any bytes appended still verified
+  and returned `true`. The signature now has to be exactly one serialized `Signature` (the tag byte and the
+  signature bytes); anything left over reverts with `CouldNotDeserializeSignature`, like a signature that is too
+  short or has an unknown tag. This also applies to `Cep2612::permit` and the `Cep3009` authorizations, which call
+  it. A caller that passed a signature with extra bytes after it, and relied on it verifying, now gets the revert
+  and has to pass the signature alone (#915).
+- `odra-casper-signing`, feature `cspr-cloud`: `CsprCloudTransport` sends a `TransactionV1` to
+  `/awaiting-transactions` in the node's JSON (`args`, `entry_point`, `scheduling` and `target` by name) instead of
+  the bare serde form with raw payload fields under `"0".."3"`, which CSPR.cloud answered with an empty 500. `fetch`
+  reads the node's JSON CSPR.cloud returns (`{"data": <TransactionV1>}`); the bare form is still accepted (#919).
+- `odra-casper-signing`: a transaction file is written without the `parsed` field of its `CLValue`s and read with or
+  without it, and so is a transaction fetched from CSPR.cloud. casper-types writes `parsed` only with its
+  `json-schema` feature (on in odra-cli through casper-client) and refuses it without that feature (cargo-odra), so a
+  file written by odra-cli could not be signed with `cargo odra tx sign`. The field is not part of the hash (#728).
+- `odra-schema` codec: decoding a list or map whose length prefix is larger than the bytes left is an
+  error. `decode` reserved memory for the declared length before reading any item, so a list of
+  `u32::MAX` items in a few bytes aborted the process on a failed allocation, and a list or map of `()`
+  items looped over the declared length (#914).
+- `odra-storage-reader`: `decode` returns a `Decode` error ("N bytes left after the value", with the raw bytes)
+  when the value does not use all the stored bytes. It returned the value and dropped the rest, so a field read
+  with the wrong type (an outdated schema file, say) showed a plausible value instead of an error: a `U8` with
+  the bytes `0203` read as `2`. Values that decoded with bytes left over now fail; `decodeRaw` is unchanged
+  (#780).
+- `odra_bdd::run`: the doc said it exits the process. It panics with a summary when a step failed or has no
+  definition, or a feature file could not be parsed, and returns otherwise, so code after `run(...)` runs only
+  when every scenario passed (#809).
+- `Cep18AllowancesStorage::subtract` reverts with `ExecutionError::SubtractionOverflow` when the allowance would go
+  below zero, like the balance and total supply storages. It reported `AdditionOverflow` (#797).
+- Livenet, `odra-casper-rpc-client` and `odra-wasm-client`: the balance of a contract that has not moved CSPR yet is
+  zero instead of an error (#925). Odra creates a contract's `__contract_main_purse` the first time it needs one,
+  and until then `ContractEnv::self_balance` in a livenet getter and `HostEnv::balance_of` of the contract panicked
+  with `Contract missing __contract_main_purse named key`, and the wasm client's `getBalance` rejected; on chain
+  `self_balance` answers 0. An address that does not exist on chain is still an error, and `get_main_purse` still
+  reports the missing purse.
+- `#[cfg(..)]` on a field of a module applies to everything `#[odra::module]` generates for it: its instance
+  in `Module::new`, its storage layout entry, and the events, errors and schema custom types read from its
+  type. Only the struct had it, so with the cfg off the module did not compile. A field behind a cfg keeps its
+  storage index, so the fields after it keep theirs with the cfg on or off (#763).
+- `odra-cli` and `odra-storage-reader` (the `odra-schema` codec) read hex with an odd number of digits with a
+  leading zero, as they already did for a `u8`: a byte array given as `0x1` is `0x01` repeated, `0xabc` is
+  `0x0abc`. The digits used to be written twice, so `0x1` was `0x11` and `0xabc` was `0xabcabc`. An argument or a
+  storage key written that way now gives other bytes (#839).
+- `odra-wasm-client-builder`: `generate_wasm_client_code` returns the new `Error::CommandFailed` when `cargo fmt`
+  or `wasm-pack build` exits with an error. It only checked that the command started, so a client whose generated
+  code did not compile still returned `Ok`, and `cargo odra generate-client` reported success without a built
+  `pkg-web`. Such a build now fails, and so does one where `cargo fmt` fails (e.g. `rustfmt` is not installed)
+  (#798).
+- OdraVM: `get_validator_info(..).staked_amount` is the validator's own stake, without the delegations to it, as on
+  Casper. Delegating and undelegating no longer change it; the auction rewards are still split by the validator's own
+  stake plus its delegations (#917).
+- OdraVM: undelegating more than the delegation unbonds the whole delegation, as the Casper auction caps the amount. It
+  panicked. Undelegating without a delegation reverts with the error CasperVM reports for the auction's
+  `DelegatorNotFound` instead of panicking (#917).
+- CasperVM: `HostEnv::delegated_amount(delegator, validator)` returns the delegation of `delegator`. It returned the
+  first delegation to `validator`, whoever made it (#917).
+- Livenet: a read right after a transaction shows that transaction's effects. The read used the node's latest
+  state root, which could still be the block before the transaction's when the event stream reports the
+  transaction before the node has its block. This happens when the event stream and the RPC node are different
+  nodes, for example a validator's stream next to CSPR.cloud's RPC. On testnet, an `erc20-transfer` scenario
+  printed the balances from before its own transfer. The first read after a transaction now uses the state root of
+  the block named in the `TransactionProcessed` event, asking the node for that block for up to 30 seconds. If the
+  node still doesn't have it, the read falls back to the latest state with a warning (#937).
+- `odra-casper-rpc-client`: an events stream from another network than the node (e.g. a mainnet
+  `ODRA_CASPER_LIVENET_EVENTS_URL` next to a testnet node) used to keep a transaction waiting until its timeout,
+  and with a signing transport that is the TTL, up to 2 hours. Now it fails at the first block of the stream:
+  the watcher asks the node for the block at that height (`chain_get_block`). If the node's block there has
+  another hash, the error names both URLs. If the node still has no block there after 2 minutes, it fails too (#938).
+- `#[cfg(..)]` on a named field of an `#[odra::odra_type]` struct or enum variant applies to everything the macro
+  generates for it: `FromBytes`, `ToBytes` (with `serialized_length`) and the schema (its member and the custom
+  types of its type). Only the type had it, so with the cfg off the type did not compile. With the cfg on the
+  bytes are the same as before; with it off the field takes no bytes, so the same type has a different wire
+  format in builds with different cfgs (features): a contract and its clients must agree on them (#764).
+- `odra-cli` and `odra-storage-reader` (the `odra-schema` codec) check the length of a byte array given as hex
+  items: `0x0102,0x03,0x04,0x05` for a `[u8; 4]` is four items but five bytes, and is now rejected with
+  `Format::InvalidLength`. It used to give the five bytes, which the contract then rejected or misread (#841).
+- `odra-cli`: `--gas` above `u64::MAX` motes (e.g. `20000000000 cspr`) is rejected with a validation error,
+  "Gas must be at most 18446744073.709551615 CSPR", instead of panicking (#851).
+- Payable calls: a balance found in the cargo purse before a payable call (an account's
+  `__cargo_purse`, a contract's `__contract_cargo_purse`) is moved back to the main purse. Before,
+  the proxy caller refused the call (`ApiError::Unhandled`), and from a contract the balance reached
+  the callee on top of the attached amount. The callee now gets exactly the attached amount (#941).
+- `odra-cli` and `odra-storage-reader` (the `odra-schema` codec) write a map given as text (`2=5,1=6`) as
+  `BTreeMap::to_bytes` does: sorted by the keys' order (`Ord`, not their bytes, so `256` comes after `2` and `"aa"`
+  before `"b"`), each key once. The entries were written in the order they were typed. A contract reads the same
+  map either way, but a `Mapping` key that is a map hashed to another storage key than the contract's, so the
+  lookup missed. Changed behaviour: a key written twice (`1=5,1=6`, also `1` and `0x01`) is
+  `Error::InvalidMap`; it used to be sent twice and the contract kept the last value (#840).
 
 ## [2.11.0]
 ### Added
