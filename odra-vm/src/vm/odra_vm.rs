@@ -182,6 +182,20 @@ impl OdraVm {
         init_args: RuntimeArgs,
         entry_points_caller: EntryPointsCallerFn
     ) -> OdraResult<(Address, URef)> {
+        // As on Casper, where the child's package hash and access URef become named keys of the
+        // factory: a name already taken (by a child or by the factory's own keys) is refused.
+        if name.is_empty()
+            || name == "state"
+            || name.starts_with("__")
+            || name.ends_with("_access_token")
+            || self
+                .get_dict_value(FACTORY_CHILDREN_DICT, name.as_bytes())
+                .is_some()
+        {
+            return Err(OdraError::ExecutionError(
+                ExecutionError::CannotOverrideKeys
+            ));
+        }
         let mut entry_points_caller = entry_points_caller();
         entry_points_caller.remove_entry_point("upgrade");
         let has_init = entry_points_caller.has_entry_point("init");

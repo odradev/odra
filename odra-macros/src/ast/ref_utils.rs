@@ -150,7 +150,7 @@ fn factory_call_def_with_amount(fun: &FnIR) -> syn::Expr {
     let install_cfg = quote::quote! {
         odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_is_upgradable", &mut #args);
         odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_is_upgrade", &mut #args);
-        odra::args::EntrypointArgument::insert_runtime_arg(true, "odra_cfg_allow_key_override", &mut #args);
+        odra::args::EntrypointArgument::insert_runtime_arg(false, "odra_cfg_allow_key_override", &mut #args);
         odra::args::EntrypointArgument::insert_runtime_arg(contract_name.clone(), "odra_cfg_package_hash_key_name", &mut #args);
     };
     let inserts = match fun.fn_type() {

@@ -296,4 +296,81 @@ mod tests {
         assert_eq!(counter.value(), 13);
         assert_ne!(address, factory.address());
     }
+
+    /// A child name is never reused: not by another account, not by the creator, not through
+    /// raw `odra_cfg_*` arguments, and not when it names a key of the factory itself.
+    #[test]
+    fn test_factory_refuses_taken_and_reserved_child_names() {
+        use odra::casper_types::{runtime_args, URef};
+        use odra::prelude::ExecutionError;
+        use odra::CallDef;
+
+        let env = odra_test::env();
+        let (alice, bob) = (env.get_account(0), env.get_account(1));
+        let mut factory = CounterFactory::deploy_with_cfg(
+            &env,
+            NoArgs,
+            InstallConfig::upgradable::<CounterFactory>()
+        );
+        let (alices, _) = factory.new_contract(String::from("x"), 1);
+
+        let taken = Err(ExecutionError::CannotOverrideKeys.into());
+        env.set_caller(bob);
+        assert_eq!(
+            factory.try_new_contract(String::from("x"), 2).map(|r| r.0),
+            taken
+        );
+        for name in [
+            "state",
+            "__events",
+            "__anything",
+            "x_access_token",
+            "y_access_token",
+            ""
+        ] {
+            assert_eq!(
+                factory.try_new_contract(String::from(name), 2).map(|r| r.0),
+                taken,
+                "name {name:?}"
+            );
+        }
+        // Raw arguments that ask for an override are ignored.
+        let raw = |name: &str, key: &str| {
+            CallDef::new(
+                "new_contract",
+                true,
+                runtime_args! {
+                    "contract_name" => name.to_string(),
+                    "value" => 2u32,
+                    "odra_cfg_is_upgradable" => true,
+                    "odra_cfg_is_upgrade" => false,
+                    "odra_cfg_allow_key_override" => true,
+                    "odra_cfg_package_hash_key_name" => key.to_string()
+                }
+            )
+        };
+        assert_eq!(
+            env.call_contract::<(Address, URef)>(factory.address(), raw("x", "x"))
+                .map(|r| r.0),
+            taken
+        );
+        // The key is the name, whatever `odra_cfg_package_hash_key_name` says.
+        let (bobs, _) = env
+            .call_contract::<(Address, URef)>(factory.address(), raw("bobs", "x"))
+            .unwrap();
+        env.set_caller(alice);
+        assert_eq!(
+            factory.try_new_contract(String::from("x"), 3).map(|r| r.0),
+            taken
+        );
+
+        // The name still points to Alice's child.
+        let mut factory =
+            BetterCounterFactory::try_upgrade(&env, factory.address(), NoArgs).unwrap();
+        factory.upgrade_child_contract(String::from("x"), 42);
+        assert_eq!(CounterHostRef::new(alices, env.clone()).value(), 42);
+        assert_eq!(CounterHostRef::new(bobs, env.clone()).value(), 2);
+        factory.upgrade_child_contract(String::from("bobs"), 7);
+        assert_eq!(CounterHostRef::new(bobs, env.clone()).value(), 7);
+    }
 }
