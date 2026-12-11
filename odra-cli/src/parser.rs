@@ -290,7 +290,9 @@ mod tests {
 
     use odra::schema::casper_contract_schema::NamedCLType;
 
-    use super::{cspr_amounts_to_motes, motes_to_cspr, parse_cspr_token_amount};
+    use clap::{builder::TypedValueParser, Command};
+
+    use super::{cspr_amounts_to_motes, motes_to_cspr, parse_cspr_token_amount, GasParser};
 
     const CSPR: u64 = 1_000_000_000;
 
