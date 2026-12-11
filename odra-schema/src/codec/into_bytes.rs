@@ -1,4 +1,8 @@
+use std::{collections::BTreeMap, str::FromStr};
+
 use casper_contract_schema::NamedCLType;
+use casper_types::{bytesrepr::ToBytes, U256};
+use odra_core::prelude::Address;
 
 use crate::codec::{into_bytes, Error, Format};
 
@@ -208,6 +212,178 @@ fn test_map() {
     assert_eq!(
         into_bytes(&ty, r#"1=a,2=b"#).unwrap(),
         vec![2, 0, 0, 0, 1, 1, 0, 0, 0, 97, 2, 1, 0, 0, 0, 98]
+    );
+}
+
+fn map_of(key: NamedCLType, value: NamedCLType) -> NamedCLType {
+    NamedCLType::Map {
+        key: Box::new(key),
+        value: Box::new(value)
+    }
+}
+
+#[test]
+fn test_map_is_sorted_like_a_btree_map() {
+    let ty = map_of(NamedCLType::U8, NamedCLType::U8);
+    let expected = BTreeMap::from([(2u8, 5u8), (1, 6)]).to_bytes().unwrap();
+    assert_eq!(into_bytes(&ty, "2=5,1=6").unwrap(), expected);
+    assert_eq!(into_bytes(&ty, "1=6,2=5").unwrap(), expected);
+
+    // Sorted by the keys' `Ord`, not their bytes: these orders differ for each type below.
+    let ty = map_of(NamedCLType::U32, NamedCLType::U8);
+    let expected = BTreeMap::from([(256u32, 1u8), (1, 2), (2, 3)]);
+    assert_eq!(
+        into_bytes(&ty, "256=1,1=2,2=3").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(NamedCLType::I64, NamedCLType::U8);
+    let expected = BTreeMap::from([(1i64, 1u8), (-1, 2), (0, 3)]);
+    assert_eq!(
+        into_bytes(&ty, "1=1,-1=2,0=3").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(NamedCLType::U256, NamedCLType::U8);
+    let expected = BTreeMap::from([
+        (U256::from(256), 1u8),
+        (U256::from(1), 2),
+        (U256::zero(), 3)
+    ]);
+    assert_eq!(
+        into_bytes(&ty, "256=1,1=2,0=3").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(NamedCLType::String, NamedCLType::U8);
+    let expected = BTreeMap::from([("b".to_string(), 1u8), ("aa".to_string(), 2)]);
+    assert_eq!(
+        into_bytes(&ty, "b=1,aa=2").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(
+        NamedCLType::Option(Box::new(NamedCLType::U8)),
+        NamedCLType::U8
+    );
+    let expected = BTreeMap::from([(Some(1u8), 1u8), (None, 2), (Some(0), 3)]);
+    assert_eq!(
+        into_bytes(&ty, "some:1=1,none=2,some:0=3").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(
+        NamedCLType::Result {
+            ok: Box::new(NamedCLType::U8),
+            err: Box::new(NamedCLType::U8)
+        },
+        NamedCLType::U8
+    );
+    let expected = BTreeMap::from([(Err::<u8, u8>(0), 1u8), (Ok(5), 2), (Ok(4), 3)]);
+    assert_eq!(
+        into_bytes(&ty, "err:0=1,ok:5=2,ok:4=3").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(
+        NamedCLType::Tuple2([Box::new(NamedCLType::U32), Box::new(NamedCLType::String)]),
+        NamedCLType::U8
+    );
+    let expected = BTreeMap::from([
+        ((256u32, "a".to_string()), 1u8),
+        ((1, "b".to_string()), 2),
+        ((1, "a".to_string()), 3)
+    ]);
+    assert_eq!(
+        into_bytes(&ty, "256:a=1,1:b=2,1:a=3").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let ty = map_of(NamedCLType::ByteArray(2), NamedCLType::U8);
+    let expected = BTreeMap::from([([2u8, 1u8], 1u8), ([1, 2], 2)]);
+    assert_eq!(
+        into_bytes(&ty, "0x0201=1,0x0102=2").unwrap(),
+        expected.to_bytes().unwrap()
+    );
+
+    let account = "account-hash-0000000000000000000000000000000000000000000000000000000000000002";
+    let contract = "hash-0000000000000000000000000000000000000000000000000000000000000001";
+    let ty = map_of(NamedCLType::Key, NamedCLType::U8);
+    let expected = BTreeMap::from([
+        (Address::from_str(contract).unwrap(), 1u8),
+        (Address::from_str(account).unwrap(), 2)
+    ]);
+    assert_eq!(
+        into_bytes(&ty, &format!("{contract}=1,{account}=2")).unwrap(),
+        expected.to_bytes().unwrap()
+    );
+}
+
+#[test]
+fn test_map_duplicate_key() {
+    let ty = map_of(NamedCLType::U8, NamedCLType::U8);
+    assert_eq!(into_bytes(&ty, "1=5,1=6"), Err(Error::InvalidMap));
+    assert_eq!(into_bytes(&ty, "1=5,2=6, 1 =5"), Err(Error::InvalidMap));
+    // The same key written two ways.
+    assert_eq!(into_bytes(&ty, "1=5,0x01=6"), Err(Error::InvalidMap));
+    let ty = map_of(NamedCLType::U256, NamedCLType::U8);
+    assert_eq!(into_bytes(&ty, "1=5,01=6"), Err(Error::InvalidMap));
+}
+
+#[test]
+fn test_cmp_value_of_lists_and_maps() {
+    use std::cmp::Ordering::*;
+
+    let cmp = |ty: &NamedCLType, a: Vec<u8>, b: Vec<u8>| super::cmp_value(ty, &a, &b).unwrap();
+    let list = NamedCLType::List(Box::new(NamedCLType::U32));
+    let bytes = |v: Vec<u32>| v.to_bytes().unwrap();
+    assert_eq!(cmp(&list, bytes(vec![256]), bytes(vec![1])), Greater);
+    assert_eq!(cmp(&list, bytes(vec![1]), bytes(vec![1, 0])), Less);
+    assert_eq!(cmp(&list, bytes(vec![2]), bytes(vec![1, 3])), Greater);
+    assert_eq!(cmp(&list, bytes(vec![1, 3]), bytes(vec![1, 3])), Equal);
+    assert_eq!(cmp(&list, bytes(vec![]), bytes(vec![])), Equal);
+
+    let map = map_of(NamedCLType::String, NamedCLType::U32);
+    let bytes = |v: &[(&str, u32)]| {
+        v.iter()
+            .map(|(k, v)| (k.to_string(), *v))
+            .collect::<BTreeMap<_, _>>()
+            .to_bytes()
+            .unwrap()
+    };
+    assert_eq!(cmp(&map, bytes(&[("aa", 1)]), bytes(&[("b", 1)])), Less);
+    assert_eq!(cmp(&map, bytes(&[("a", 256)]), bytes(&[("a", 1)])), Greater);
+    assert_eq!(
+        cmp(&map, bytes(&[("a", 1)]), bytes(&[("a", 1), ("b", 0)])),
+        Less
+    );
+    assert_eq!(
+        cmp(
+            &map,
+            bytes(&[("a", 1), ("b", 2)]),
+            bytes(&[("a", 1), ("b", 2)])
+        ),
+        Equal
+    );
+
+    let unit = NamedCLType::Unit;
+    assert_eq!(cmp(&unit, vec![], vec![]), Equal);
+    let custom = NamedCLType::Custom("Point".into());
+    assert!(super::cmp_value(&custom, &[], &[]).is_err());
+    // Bytes that are not a value of the type are an error.
+    assert_eq!(
+        super::cmp_value(&list, &[1], &[1]),
+        Err(Error::Deserialization)
+    );
+    let option = NamedCLType::Option(Box::new(NamedCLType::U8));
+    assert_eq!(
+        super::cmp_value(&option, &[2], &[0]),
+        Err(Error::Deserialization)
+    );
+    let array = NamedCLType::ByteArray(2);
+    assert_eq!(
+        super::cmp_value(&array, &[1], &[1, 2]),
+        Err(Error::Deserialization)
     );
 }
 

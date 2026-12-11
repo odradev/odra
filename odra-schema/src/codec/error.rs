@@ -31,7 +31,7 @@ pub enum Error {
     /// A public key is malformed.
     #[error("Invalid public key")]
     InvalidPublicKey,
-    /// A map is malformed.
+    /// A map is malformed: a key is written twice.
     #[error("Invalid map")]
     InvalidMap,
     /// A value does not match the expected text format.

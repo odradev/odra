@@ -7,7 +7,7 @@
 //! - [resolve_storage_from_text] resolves a storage path with keys written as text.
 //!
 //! Used by `odra-cli` and `odra-storage-reader`; enabled by the `codec` feature.
-use std::{collections::BTreeSet, fmt::Debug, str::FromStr};
+use std::{cmp::Ordering, collections::BTreeSet, fmt::Debug, str::FromStr};
 
 use casper_contract_schema::{CustomType, NamedCLType, Type};
 use casper_types::{
@@ -246,10 +246,28 @@ pub fn into_bytes(ty: &NamedCLType, input: &str) -> TypeResult<Vec<u8>> {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
 
-            let mut result = to_bytes_or_err(parts.len() as u32)?;
+            // A `BTreeMap` is written sorted by its keys' `Ord`, which for most types is not the
+            // order of their bytes (`256u32` is `[0, 1, 0, 0]`), with each key once.
+            let mut entries: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(parts.len());
             for (k, v) in parts.iter() {
-                result.extend(into_bytes(key, k)?);
-                result.extend(into_bytes(value, v)?);
+                let k = into_bytes(key, k)?;
+                let v = into_bytes(value, v)?;
+                let (mut low, mut high) = (0, entries.len());
+                while low < high {
+                    let mid = (low + high) / 2;
+                    match cmp_value(key, &entries[mid].0, &k)? {
+                        Ordering::Less => low = mid + 1,
+                        Ordering::Greater => high = mid,
+                        Ordering::Equal => return Err(Error::InvalidMap)
+                    }
+                }
+                entries.insert(low, (k, v));
+            }
+
+            let mut result = to_bytes_or_err(entries.len() as u32)?;
+            for (k, v) in entries {
+                result.extend(k);
+                result.extend(v);
             }
             Ok(result)
         }
@@ -307,6 +325,133 @@ pub fn into_bytes(ty: &NamedCLType, input: &str) -> TypeResult<Vec<u8>> {
         }
         NamedCLType::Custom(ty) => Err(Error::Other(format!("Unsupported type: {ty}")))
     }
+}
+
+/// How two serialized values of a type compare: decided, or equal with the bytes after them.
+enum ValueOrdering<'a> {
+    Decided(Ordering),
+    Equal(&'a [u8], &'a [u8])
+}
+
+/// Compares two serialized values of type `ty` as their Rust types' `Ord` does (which is how a
+/// `BTreeMap` orders its keys), not by their bytes.
+fn cmp_value(ty: &NamedCLType, a: &[u8], b: &[u8]) -> TypeResult<Ordering> {
+    Ok(match cmp_value_prefix(ty, a, b)? {
+        ValueOrdering::Decided(ordering) => ordering,
+        ValueOrdering::Equal(_, _) => Ordering::Equal
+    })
+}
+
+fn cmp_value_prefix<'a>(
+    ty: &NamedCLType,
+    a: &'a [u8],
+    b: &'a [u8]
+) -> TypeResult<ValueOrdering<'a>> {
+    match ty {
+        NamedCLType::Bool => cmp_decoded::<bool>(a, b),
+        NamedCLType::I32 => cmp_decoded::<i32>(a, b),
+        NamedCLType::I64 => cmp_decoded::<i64>(a, b),
+        NamedCLType::U8 => cmp_decoded::<u8>(a, b),
+        NamedCLType::U32 => cmp_decoded::<u32>(a, b),
+        NamedCLType::U64 => cmp_decoded::<u64>(a, b),
+        NamedCLType::U128 => cmp_decoded::<U128>(a, b),
+        NamedCLType::U256 => cmp_decoded::<U256>(a, b),
+        NamedCLType::U512 => cmp_decoded::<U512>(a, b),
+        NamedCLType::String => cmp_decoded::<String>(a, b),
+        NamedCLType::Key => cmp_decoded::<Address>(a, b),
+        NamedCLType::URef => cmp_decoded::<URef>(a, b),
+        NamedCLType::PublicKey => cmp_decoded::<PublicKey>(a, b),
+        NamedCLType::Unit => Ok(ValueOrdering::Equal(a, b)),
+        NamedCLType::ByteArray(n) => {
+            let n = *n as usize;
+            if a.len() < n || b.len() < n {
+                return Err(Error::Deserialization);
+            }
+            let ((a, rest_a), (b, rest_b)) = (a.split_at(n), b.split_at(n));
+            Ok(decided_or_equal(a.cmp(b), rest_a, rest_b))
+        }
+        NamedCLType::Option(ty) => {
+            let (tag_a, a) = from_bytes_or_err::<u8>(a)?;
+            let (tag_b, b) = from_bytes_or_err::<u8>(b)?;
+            match (tag_a, tag_b) {
+                (OPTION_NONE_TAG, OPTION_NONE_TAG) => Ok(ValueOrdering::Equal(a, b)),
+                (OPTION_SOME_TAG, OPTION_SOME_TAG) => cmp_value_prefix(ty, a, b),
+                (OPTION_NONE_TAG, OPTION_SOME_TAG) => Ok(ValueOrdering::Decided(Ordering::Less)),
+                (OPTION_SOME_TAG, OPTION_NONE_TAG) => Ok(ValueOrdering::Decided(Ordering::Greater)),
+                _ => Err(Error::Deserialization)
+            }
+        }
+        NamedCLType::Result { ok, err } => {
+            let (tag_a, a) = from_bytes_or_err::<u8>(a)?;
+            let (tag_b, b) = from_bytes_or_err::<u8>(b)?;
+            // `Ok` comes before `Err`, though its tag is the larger one.
+            match (tag_a, tag_b) {
+                (RESULT_OK_TAG, RESULT_OK_TAG) => cmp_value_prefix(ok, a, b),
+                (RESULT_ERR_TAG, RESULT_ERR_TAG) => cmp_value_prefix(err, a, b),
+                (RESULT_OK_TAG, RESULT_ERR_TAG) => Ok(ValueOrdering::Decided(Ordering::Less)),
+                (RESULT_ERR_TAG, RESULT_OK_TAG) => Ok(ValueOrdering::Decided(Ordering::Greater)),
+                _ => Err(Error::Deserialization)
+            }
+        }
+        NamedCLType::List(item) => cmp_sequence(&[item.as_ref()], a, b),
+        NamedCLType::Map { key, value } => cmp_sequence(&[key.as_ref(), value.as_ref()], a, b),
+        NamedCLType::Tuple1(ty) => cmp_fields(&[&ty[0]], a, b),
+        NamedCLType::Tuple2(ty) => cmp_fields(&[&ty[0], &ty[1]], a, b),
+        NamedCLType::Tuple3(ty) => cmp_fields(&[&ty[0], &ty[1], &ty[2]], a, b),
+        NamedCLType::Custom(ty) => Err(Error::Other(format!("Unsupported map key type: {ty}")))
+    }
+}
+
+fn cmp_decoded<'a, T: FromBytes + Ord>(a: &'a [u8], b: &'a [u8]) -> TypeResult<ValueOrdering<'a>> {
+    let (a, rest_a) = from_bytes_or_err::<T>(a)?;
+    let (b, rest_b) = from_bytes_or_err::<T>(b)?;
+    Ok(decided_or_equal(a.cmp(&b), rest_a, rest_b))
+}
+
+fn decided_or_equal<'a>(ordering: Ordering, a: &'a [u8], b: &'a [u8]) -> ValueOrdering<'a> {
+    match ordering {
+        Ordering::Equal => ValueOrdering::Equal(a, b),
+        ordering => ValueOrdering::Decided(ordering)
+    }
+}
+
+/// Compares the values of `fields` one after another, as a tuple does.
+fn cmp_fields<'a>(
+    fields: &[&NamedCLType],
+    mut a: &'a [u8],
+    mut b: &'a [u8]
+) -> TypeResult<ValueOrdering<'a>> {
+    for field in fields {
+        match cmp_value_prefix(field, a, b)? {
+            ValueOrdering::Equal(rest_a, rest_b) => {
+                a = rest_a;
+                b = rest_b;
+            }
+            decided => return Ok(decided)
+        }
+    }
+    Ok(ValueOrdering::Equal(a, b))
+}
+
+/// Compares two length-prefixed sequences of items made of `fields` (a list, or a map's
+/// key-value pairs) item by item; a sequence that is a prefix of the other is the smaller one.
+fn cmp_sequence<'a>(
+    fields: &[&NamedCLType],
+    a: &'a [u8],
+    b: &'a [u8]
+) -> TypeResult<ValueOrdering<'a>> {
+    let (len_a, mut a) = from_bytes_or_err::<u32>(a)?;
+    let (len_b, mut b) = from_bytes_or_err::<u32>(b)?;
+    for _ in 0..len_a.min(len_b) {
+        match cmp_fields(fields, a, b)? {
+            ValueOrdering::Equal(rest_a, rest_b) => {
+                a = rest_a;
+                b = rest_b;
+            }
+            decided => return Ok(decided)
+        }
+    }
+    Ok(decided_or_equal(len_a.cmp(&len_b), a, b))
 }
 
 fn parse_value<T: FromStr>(value: &str) -> TypeResult<T>
