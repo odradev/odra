@@ -84,6 +84,11 @@ impl TypedValueParser for GasParser {
                 ErrorKind::ValueValidation,
                 "Gas must be at least 2.5 CSPR (2,500,000,000 motes).\n"
             ))
+        } else if parsed_value > U512::from(u64::MAX) {
+            Err(Error::raw(
+                ErrorKind::ValueValidation,
+                "Gas must be at most 18446744073.709551615 CSPR (u64::MAX motes).\n"
+            ))
         } else {
             Ok(parsed_value.as_u64())
         }
@@ -446,6 +451,19 @@ mod tests {
         assert_eq!(motes_to_cspr(U512::from(123_000_000u64)), "0.123");
         assert_eq!(motes_to_cspr(U512::from(1u64)), "0.000000001");
         assert_eq!(motes_to_cspr(U512::from(1_000_000_000_000u64)), "1000");
+    }
+
+    #[test]
+    fn gas_parser_rejects_amount_over_u64_max_motes() {
+        // 20,000,000,000 CSPR is 2e19 motes, more than u64::MAX (about 1.8e19).
+        let result = GasParser.parse_ref(&Command::new("t"), None, "20000000000 cspr".as_ref());
+        assert!(result.is_err());
+        let max = GasParser.parse_ref(
+            &Command::new("t"),
+            None,
+            "18446744073.709551615 cspr".as_ref()
+        );
+        assert_eq!(max.unwrap(), u64::MAX);
     }
 
     #[test]
