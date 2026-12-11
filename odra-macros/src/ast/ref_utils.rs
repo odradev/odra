@@ -127,7 +127,7 @@ fn env_call(
 
 fn call_def_with_amount(fun: &FnIR) -> syn::Expr {
     let fun_name_str = fun.name_str();
-    let args_block = runtime_args_with_amount_block(fun);
+    let args_block = runtime_args_block(fun);
     let is_mut = fun.is_mut();
     let fun_name = string_from(fun_name_str);
 
@@ -197,30 +197,20 @@ fn try_function_signature(fun: &FnIR) -> syn::Signature {
         fn #fun_name #generics(& #mutability self #(, #args)*) #return_type)
 }
 
-/// `{ let mut args = RuntimeArgs::new(); <amount, if any>; <one insert per argument>; args }`.
-fn runtime_args_with_amount_block(fun: &FnIR) -> syn::Block {
+/// `{ let mut args = RuntimeArgs::new(); <one insert per argument>; args }`.
+///
+/// The attached value is not one of the arguments: it travels in `CallDef::with_amount`, so an
+/// entry point may have an argument of any name, `amount` too (#936).
+fn runtime_args_block(fun: &FnIR) -> syn::Block {
     let runtime_args = new_runtime_args();
     let args = utils::ident::named_args();
-    let insert_amount = insert_amount_arg_stmt();
     let insert_args = fun.args().iter().map(insert_arg_stmt);
 
     syn::parse_quote!({
         let mut #args = #runtime_args;
-        #insert_amount
         #(#insert_args)*
         #args
     })
-}
-
-fn insert_amount_arg_stmt() -> syn::Stmt {
-    let ident = utils::ident::named_args();
-    let zero = u512_zero();
-
-    syn::parse_quote!(
-        if self.attached_value > #zero {
-            let _ = #ident.insert("amount", self.attached_value);
-        }
-    )
 }
 
 fn insert_arg_stmt(arg: &FnArgIR) -> syn::Stmt {
@@ -232,9 +222,6 @@ fn insert_arg_stmt(arg: &FnArgIR) -> syn::Stmt {
 
 fn new_runtime_args() -> syn::Expr {
     parse_quote!(odra::casper_types::RuntimeArgs::new())
-}
-fn u512_zero() -> syn::Expr {
-    parse_quote!(odra::casper_types::U512::zero())
 }
 fn string_from(string: String) -> syn::Expr {
     parse_quote!(odra::prelude::string::String::from(#string))

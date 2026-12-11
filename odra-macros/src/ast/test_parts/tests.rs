@@ -110,9 +110,6 @@ fn test_parts() {
                                 true,
                                 {
                                     let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                    if self.attached_value > odra::casper_types::U512::zero() {
-                                        let _ = __odra_named_args.insert("amount", self.attached_value);
-                                    }
                                     odra::args::EntrypointArgument::insert_runtime_arg(total_supply, "total_supply", &mut __odra_named_args);
                                     __odra_named_args
                                 },
@@ -131,9 +128,6 @@ fn test_parts() {
                                 true,
                                 {
                                     let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                    if self.attached_value > odra::casper_types::U512::zero() {
-                                        let _ = __odra_named_args.insert("amount", self.attached_value);
-                                    }
                                     odra::args::EntrypointArgument::insert_runtime_arg(total_supply, "total_supply", &mut __odra_named_args);
                                     __odra_named_args
                                 },
@@ -153,9 +147,6 @@ fn test_parts() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         ).with_amount(self.attached_value),
@@ -172,9 +163,6 @@ fn test_parts() {
                                     true,
                                     {
                                         let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                        if self.attached_value > odra::casper_types::U512::zero() {
-                                            let _ = __odra_named_args.insert("amount", self.attached_value);
-                                        }
                                         __odra_named_args
                                     },
                                 )
@@ -197,9 +185,6 @@ fn test_parts() {
                                     true,
                                     {
                                         let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                        if self.attached_value > odra::casper_types::U512::zero() {
-                                            let _ = __odra_named_args.insert("amount", self.attached_value);
-                                        }
                                         odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                         odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                         odra::args::EntrypointArgument::insert_runtime_arg(msg, "msg", &mut __odra_named_args);
@@ -219,9 +204,6 @@ fn test_parts() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                 __odra_named_args
@@ -240,9 +222,6 @@ fn test_parts() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                 __odra_named_args
@@ -268,9 +247,6 @@ fn test_parts() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                 __odra_named_args
@@ -462,9 +438,6 @@ fn test_trait_impl_parts() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         ).with_amount(self.attached_value),
@@ -481,9 +454,6 @@ fn test_trait_impl_parts() {
                                 true,
                                 {
                                     let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                    if self.attached_value > odra::casper_types::U512::zero() {
-                                        let _ = __odra_named_args.insert("amount", self.attached_value);
-                                    }
                                     __odra_named_args
                                 }
                             ).with_amount(self.attached_value),
@@ -500,9 +470,6 @@ fn test_trait_impl_parts() {
                                 true,
                                 {
                                     let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                    if self.attached_value > odra::casper_types::U512::zero() {
-                                        let _ = __odra_named_args.insert("amount", self.attached_value);
-                                    }
                                     __odra_named_args
                                 },
                             )
@@ -527,9 +494,6 @@ fn test_trait_impl_parts() {
                                 true,
                                 {
                                     let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                    if self.attached_value > odra::casper_types::U512::zero() {
-                                        let _ = __odra_named_args.insert("amount", self.attached_value);
-                                    }
                                     __odra_named_args
                                 }
                             ).with_amount(self.attached_value),

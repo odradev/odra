@@ -101,6 +101,81 @@
       "access": "public"
     },
     {
+      "name": "buy",
+      "description": "The attached value plus `amount`: the argument is the caller's, not the attached value.",
+      "is_mutable": true,
+      "is_payable": true,
+      "arguments": [
+        {
+          "name": "amount",
+          "description": null,
+          "ty": "U64",
+          "optional": false
+        },
+        {
+          "name": "__cargo_purse",
+          "description": null,
+          "ty": "URef",
+          "optional": false
+        }
+      ],
+      "return_ty": "U512",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
+      "name": "pay",
+      "description": "Returns `amount`, which must be the caller's argument even when its type is the attached value's.",
+      "is_mutable": true,
+      "is_payable": true,
+      "arguments": [
+        {
+          "name": "amount",
+          "description": null,
+          "ty": "U512",
+          "optional": false
+        },
+        {
+          "name": "__cargo_purse",
+          "description": null,
+          "ty": "URef",
+          "optional": false
+        }
+      ],
+      "return_ty": "U512",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
+      "name": "buy_of",
+      "description": "Calls [ArgNames::buy] of the contract at `contract`, forwarding the attached value.",
+      "is_mutable": true,
+      "is_payable": true,
+      "arguments": [
+        {
+          "name": "contract",
+          "description": null,
+          "ty": "Key",
+          "optional": false
+        },
+        {
+          "name": "amount",
+          "description": null,
+          "ty": "U64",
+          "optional": false
+        },
+        {
+          "name": "__cargo_purse",
+          "description": null,
+          "ty": "URef",
+          "optional": false
+        }
+      ],
+      "return_ty": "U512",
+      "is_contract_context": true,
+      "access": "public"
+    },
+    {
       "name": "echo",
       "description": "Combines the arguments, so that each of them must arrive in its place.",
       "is_mutable": false,
