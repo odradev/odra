@@ -395,6 +395,12 @@ Changelog for `odra`.
   `__cargo_purse`, a contract's `__contract_cargo_purse`) is moved back to the main purse. Before,
   the proxy caller refused the call (`ApiError::Unhandled`), and from a contract the balance reached
   the callee on top of the attached amount. The callee now gets exactly the attached amount (#941).
+- `odra-cli` and `odra-storage-reader` (the `odra-schema` codec) write a map given as text (`2=5,1=6`) as
+  `BTreeMap::to_bytes` does: sorted by the keys' order (`Ord`, not their bytes, so `256` comes after `2` and `"aa"`
+  before `"b"`), each key once. The entries were written in the order they were typed. A contract reads the same
+  map either way, but a `Mapping` key that is a map hashed to another storage key than the contract's, so the
+  lookup missed. Changed behaviour: a key written twice (`1=5,1=6`, also `1` and `0x01`) is
+  `Error::InvalidMap`; it used to be sent twice and the contract kept the last value (#840).
 
 ## [2.11.0]
 ### Added
