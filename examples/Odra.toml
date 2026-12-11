@@ -77,6 +77,12 @@ fqn = "features::native_token::PublicWallet"
 fqn = "features::native_token::WalletProxy"
 
 [[contracts]]
+fqn = "features::cargo_purse::PurseKeeper"
+
+[[contracts]]
+fqn = "features::cargo_purse::Bouncer"
+
+[[contracts]]
 fqn = "features::livenet::LivenetContract"
 
 [[contracts]]

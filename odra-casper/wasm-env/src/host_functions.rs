@@ -699,6 +699,11 @@ pub fn call_contract(address: Address, call_def: CallDef) -> Bytes {
         let cargo_purse = get_or_create_cargo_purse();
         let main_purse = get_main_purse().unwrap_or_revert();
 
+        // The callee gets the whole balance of the cargo purse, so it must hold exactly the
+        // amount. Between calls the purse is empty (see the check below), so a balance found here
+        // was not attached by this contract: it goes back to the main purse.
+        sweep_purse(cargo_purse, main_purse);
+
         transfer_from_purse_to_purse(main_purse, cargo_purse, call_def.amount(), None)
             .unwrap_or_revert_with(ApiError::Transfer);
         args.insert(consts::CARGO_PURSE_ARG, cargo_purse)
@@ -921,6 +926,15 @@ fn revoke_access_to_user_group(
     urefs.insert(constructor_access);
     storage::remove_contract_user_group_urefs(contract_package_hash, group_label, urefs)
         .unwrap_or_revert();
+}
+
+/// Moves the whole balance of `from`, if any, to `to`.
+fn sweep_purse(from: URef, to: URef) {
+    let balance = get_purse_balance(from).unwrap_or_revert();
+    if !balance.is_zero() {
+        transfer_from_purse_to_purse(from, to, balance, None)
+            .unwrap_or_revert_with(ApiError::Transfer);
+    }
 }
 
 fn is_purse_empty(purse: URef) -> bool {
