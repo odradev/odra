@@ -16,6 +16,8 @@ Changelog for `odra`.
   the generated ref and `odra-cli` send `odra_cfg_allow_key_override = false`, which a factory built with
   an earlier Odra still reads. A deployed factory gets the check when it is upgraded to a wasm built with
   this version. OdraVM refuses the same names.
+- `odra-cli` writes the `last_updated` timestamp of the contracts file with `jiff` instead of `chrono`, which
+  is unmaintained (RUSTSEC-2026-0543); the value stays RFC 3339 in whole seconds (as in 2.11, #719).
 
 ## [2.10.1]
 ### Fixed
