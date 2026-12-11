@@ -269,15 +269,8 @@ pub fn into_bytes(ty: &NamedCLType, input: &str) -> TypeResult<Vec<u8>> {
 
             match parse_hex(input) {
                 Ok(data) => {
+                    // Never 0: `parse_hex` rejects `0x` without digits.
                     let pattern_len = data.len();
-                    if pattern_len == 0 {
-                        return if n == 0 {
-                            Ok(vec![])
-                        } else {
-                            Err(Error::Formatting(Format::ByteArray))
-                        };
-                    }
-
                     if !n.is_multiple_of(pattern_len) {
                         return Err(Error::Formatting(Format::PatternLength {
                             actual: pattern_len,
@@ -296,8 +289,11 @@ pub fn into_bytes(ty: &NamedCLType, input: &str) -> TypeResult<Vec<u8>> {
                         let bytes = parts
                             .iter()
                             .map(|part| parse_hex(part))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        Ok(bytes.concat())
+                            .collect::<Result<Vec<_>, _>>()?
+                            .concat();
+                        // An item can be longer than one byte (`0x0102`).
+                        validate_byte_array_size(n, bytes.len())?;
+                        Ok(bytes)
                     } else {
                         parts
                             .iter()
