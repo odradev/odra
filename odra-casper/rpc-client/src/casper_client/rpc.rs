@@ -85,6 +85,15 @@ pub(crate) mod params {
 }
 
 const RPC_API_PATH: &str = "rpc";
+/// The JSON-RPC endpoint of the node: its address with `/rpc` added when missing.
+pub(crate) fn rpc_url(node_address: &str) -> String {
+    if node_address.ends_with(RPC_API_PATH) {
+        node_address.to_string()
+    } else {
+        format!("{}/{}", node_address, RPC_API_PATH)
+    }
+}
+
 /// The timeout of one JSON-RPC request, as in `casper-client`.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -143,13 +152,8 @@ impl CasperClient {
         params: Option<Value>
     ) -> Result<SuccessResponse<R>, Error> {
         let rpc_id = self.rpc_id_typed();
-        let node_address = self.configuration.node_address();
-        let url = if node_address.ends_with(RPC_API_PATH) {
-            node_address.to_string()
-        } else {
-            format!("{}/{}", node_address, RPC_API_PATH)
-        };
-        let url = Url::parse(&url).map_err(|_| Error::FailedToParseNodeAddress)?;
+        let url = Url::parse(&rpc_url(self.configuration.node_address()))
+            .map_err(|_| Error::FailedToParseNodeAddress)?;
 
         let rpc_request = match params {
             Some(Value::Object(params)) => {

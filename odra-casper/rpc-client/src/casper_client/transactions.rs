@@ -475,8 +475,8 @@ fn not_enough_weight(plan: &SigningPlan) -> LivenetError {
     LivenetError::ExecutionError(format!(
         "The loaded keys weigh {} of the {} that account {} needs to send a transaction \
          (its deployment threshold); {} more weight must sign. Collect the other signatures \
-         through a signing transport: {}=cspr-cloud or offline:<dir> (odra-cli: CSPR.cloud by \
-         default, --offline <dir>).",
+         through a signing transport: {}=offline:<dir> (odra-cli --offline <dir>) on any \
+         network, or cspr-cloud on casper-test and casper (odra-cli's default there).",
         plan.weight,
         plan.deployment,
         plan.account.to_formatted_string(),
