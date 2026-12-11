@@ -50,9 +50,6 @@ fn external_contract_impl() {
                         false,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             odra::args::EntrypointArgument::insert_runtime_arg(owner, "owner", &mut __odra_named_args);
                             __odra_named_args
                         }
@@ -79,9 +76,6 @@ fn external_contract_impl() {
                         false,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             odra::args::EntrypointArgument::insert_runtime_arg(owner, "owner", &mut __odra_named_args);
                             __odra_named_args
                         }
@@ -156,9 +150,6 @@ fn external_contract_impl() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(owner, "owner", &mut __odra_named_args);
                                 __odra_named_args
                             }
