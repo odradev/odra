@@ -56,6 +56,31 @@ mod validation {
         );
         assert!(FnIR::try_new_impl(code, ImplContext::default()).is_ok());
     }
+
+    #[test]
+    fn amount_is_reserved_in_a_payable_entry_point_only() {
+        let payable: syn::ImplItemFn = syn::parse_quote!(
+            #[odra(payable)]
+            pub fn buy(&mut self, amount: u64) {}
+        );
+        let Err(error) = FnIR::try_new_impl(payable, ImplContext::default()) else {
+            panic!("a payable entry point with an `amount` argument must be rejected");
+        };
+        assert!(error
+            .to_string()
+            .starts_with("`amount` is a reserved argument name in a payable entry point"));
+
+        let not_payable: syn::ImplItemFn = syn::parse_quote!(
+            pub fn transfer(&mut self, amount: u64) {}
+        );
+        assert!(FnIR::try_new_impl(not_payable, ImplContext::default()).is_ok());
+
+        let payable_other_name: syn::ImplItemFn = syn::parse_quote!(
+            #[odra(payable)]
+            pub fn buy(&mut self, quantity: u64) {}
+        );
+        assert!(FnIR::try_new_impl(payable_other_name, ImplContext::default()).is_ok());
+    }
 }
 
 mod rejected_items {

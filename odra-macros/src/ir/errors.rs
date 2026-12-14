@@ -457,6 +457,17 @@ pub fn reserved_arg_name(name: &syn::Ident) -> syn::Error {
     )
 }
 
+/// A payable entry point argument named like the CSPR attached to the call.
+pub fn reserved_payable_arg_name(name: &syn::Ident) -> syn::Error {
+    syn::Error::new_spanned(
+        name,
+        format!(
+            "`{name}` is a reserved argument name in a payable entry point: the attached CSPR is \
+             not an argument, it goes with `with_tokens` (CLI: `--attached_value`); rename the argument"
+        )
+    )
+}
+
 /// An entry point argument that is not `name: Type`, such as a pattern or `self` where a typed
 /// argument is expected.
 pub fn arg_without_name(arg: &syn::FnArg) -> syn::Error {
