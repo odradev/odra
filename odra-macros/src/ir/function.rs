@@ -105,6 +105,10 @@ const PROTECTED_FUNCTIONS: [&str; 6] = [
     "batch_upgrade_child_contract"
 ];
 const PROTECTED_ARGS: [&str; 2] = ["gas", "attached_value"];
+/// Argument names a payable entry point may not have: a caller could take `amount` for the CSPR
+/// attached to the call, which goes with `with_tokens` (CLI: `--attached_value`) instead, and the
+/// proxy caller's own `amount` argument is that value (#936).
+const PAYABLE_PROTECTED_ARGS: [&str; 1] = ["amount"];
 
 /// The name of an identifier outside Rust (entry point, argument, schema): a raw identifier
 /// without its `r#`, as `#[no_mangle] fn r#type` exports `type`. For Rust `r#type` and `type`
@@ -134,6 +138,26 @@ fn validate_fn_arg(arg: &syn::FnArg) -> syn::Result<()> {
         return Err(errors::reserved_arg_name(name));
     }
     validate_arg_type(ty)
+}
+
+/// A payable entry point has no argument named like the attached value.
+fn validate_payable_args(sig: &syn::Signature, attrs: &OdraAttrs) -> syn::Result<()> {
+    if !attrs.is_payable() {
+        return Ok(());
+    }
+    errors::check_all(
+        sig.inputs
+            .iter()
+            .filter_map(|arg| match arg {
+                syn::FnArg::Typed(syn::PatType { pat, .. }) => match pat.as_ref() {
+                    syn::Pat::Ident(pat) => Some(&pat.ident),
+                    _ => None
+                },
+                syn::FnArg::Receiver(_) => None
+            })
+            .filter(|name| PAYABLE_PROTECTED_ARGS.contains(&wire_name(name).as_str()))
+            .map(|name| Err(errors::reserved_payable_arg_name(name)))
+    )
 }
 
 /// Not `impl Trait`, not `&mut T` and not `&str`: each would be reported by rustc on the
@@ -323,7 +347,8 @@ impl FnIR {
         let attr_checks = match &odra_attrs {
             Ok(attrs) => errors::check_all([
                 validate_fn_attrs(&fn_name, attrs),
-                validate_offchain(sig, attrs, ctx)
+                validate_offchain(sig, attrs, ctx),
+                validate_payable_args(sig, attrs)
             ]),
             Err(error) => Err(error.clone())
         };

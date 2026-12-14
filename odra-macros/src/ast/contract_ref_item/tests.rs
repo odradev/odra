@@ -45,9 +45,6 @@ fn contract_ref() {
                         true,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             odra::args::EntrypointArgument::insert_runtime_arg(total_supply, "total_supply", &mut __odra_named_args);
                             __odra_named_args
                         }
@@ -65,9 +62,6 @@ fn contract_ref() {
                         true,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             odra::args::EntrypointArgument::insert_runtime_arg(total_supply, "total_supply", &mut __odra_named_args);
                             __odra_named_args
                         }
@@ -85,9 +79,6 @@ fn contract_ref() {
                         false,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             __odra_named_args
                         }
                     )
@@ -105,9 +96,6 @@ fn contract_ref() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         )
@@ -125,9 +113,6 @@ fn contract_ref() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(msg, "msg", &mut __odra_named_args);
@@ -148,9 +133,6 @@ fn contract_ref() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                 __odra_named_args
@@ -170,9 +152,6 @@ fn contract_ref() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(to, "to", &mut __odra_named_args);
                                 odra::args::EntrypointArgument::insert_runtime_arg(amount, "amount", &mut __odra_named_args);
                                 __odra_named_args
@@ -237,9 +216,6 @@ fn contract_trait_impl_ref() {
                         false,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             __odra_named_args
                         }
                     )
@@ -256,9 +232,6 @@ fn contract_trait_impl_ref() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         )
@@ -275,9 +248,6 @@ fn contract_trait_impl_ref() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         )
@@ -341,9 +311,6 @@ fn contract_ref_delegate() {
                         false,
                         {
                             let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                            if self.attached_value > odra::casper_types::U512::zero() {
-                                let _ = __odra_named_args.insert("amount", self.attached_value);
-                            }
                             __odra_named_args
                         }
                     )
@@ -361,9 +328,6 @@ fn contract_ref_delegate() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         )
@@ -381,9 +345,6 @@ fn contract_ref_delegate() {
                             true,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 odra::args::EntrypointArgument::insert_runtime_arg(new_owner, "new_owner", &mut __odra_named_args);
                                 __odra_named_args
                             }
@@ -402,9 +363,6 @@ fn contract_ref_delegate() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         )
@@ -422,9 +380,6 @@ fn contract_ref_delegate() {
                             false,
                             {
                                 let mut __odra_named_args = odra::casper_types::RuntimeArgs::new();
-                                if self.attached_value > odra::casper_types::U512::zero() {
-                                    let _ = __odra_named_args.insert("amount", self.attached_value);
-                                }
                                 __odra_named_args
                             }
                         )

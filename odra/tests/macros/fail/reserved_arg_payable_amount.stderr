@@ -1,0 +1,5 @@
+error: `amount` is a reserved argument name in a payable entry point: the attached CSPR is not an argument, it goes with `with_tokens` (CLI: `--attached_value`); rename the argument
+  --> tests/macros/fail/reserved_arg_payable_amount.rs:12:27
+   |
+12 |     pub fn buy(&mut self, amount: u64) {
+   |                           ^^^^^^
