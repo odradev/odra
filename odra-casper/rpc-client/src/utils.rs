@@ -48,10 +48,21 @@ pub fn find_wasm_file_path(wasm_file_name: &str) -> OdraResult<PathBuf> {
         return Ok(path);
     }
 
-    crate::log::error(format!("Could not find wasm under {:?}.", checked_paths));
     Err(OdraError::ExecutionError(
-        ExecutionError::ContractDeploymentError("Failed to find wasm file".to_string())
+        ExecutionError::ContractDeploymentError(missing_wasm_message(
+            wasm_file_name,
+            &checked_paths
+        ))
     ))
+}
+
+fn missing_wasm_message(wasm_file_name: &str, checked_paths: &[PathBuf]) -> String {
+    let checked = checked_paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("No wasm file for {wasm_file_name} (checked: {checked}). Run `cargo odra build` first.")
 }
 
 /// Gets an env variable
@@ -174,6 +185,22 @@ where
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn a_missing_wasm_names_the_contract_the_paths_and_the_fix() {
+        let message = missing_wasm_message(
+            "MyToken",
+            &[
+                PathBuf::from("/p/bin/wasm/MyToken.wasm"),
+                PathBuf::from("/p/wasm/MyToken.wasm")
+            ]
+        );
+        assert_eq!(
+            message,
+            "No wasm file for MyToken (checked: /p/bin/wasm/MyToken.wasm, /p/wasm/MyToken.wasm). \
+             Run `cargo odra build` first."
+        );
+    }
 
     #[derive(Debug)]
     enum TestError {

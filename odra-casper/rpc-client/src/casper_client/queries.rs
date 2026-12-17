@@ -223,8 +223,16 @@ impl super::CasperClient {
         let maybe_purse_uref = self
             .query_global_state_maybe(address.as_key(), None)
             .await?;
-        let purse_uref_value = maybe_purse_uref.ok_or_else(|| {
-            ClientError(format!(
+        let purse_uref_value = maybe_purse_uref.ok_or_else(|| match address {
+            // An account is created on chain by the first transfer to it, so a key that was
+            // just generated, or one used on another network, has no account yet.
+            Address::Account(account_hash) => ClientError(format!(
+                "Account {} does not exist on {}: an account exists after it first receives \
+                 CSPR (fund it from the faucet or another account)",
+                account_hash.to_formatted_string(),
+                self.configuration.chain_name()
+            )),
+            Address::Contract(_) => ClientError(format!(
                 "Couldn't get purse uref for address: {:?}",
                 address.to_formatted_string()
             ))
@@ -665,7 +673,16 @@ mod tests {
         client.cache_global_state(state_root_hash, account.as_key(), vec![], None);
         client.cache_global_state(state_root_hash, contract_address().as_key(), vec![], None);
 
-        assert!(client.get_balance(&account).is_err());
-        assert!(client.get_balance(&contract_address()).is_err());
+        let error = format!("{:?}", client.get_balance(&account).unwrap_err());
+        assert!(
+            error.contains(&format!(
+                "Account account-hash-{} does not exist on casper-net-1",
+                "09".repeat(32)
+            )),
+            "{error}"
+        );
+        assert!(error.contains("first receives CSPR"), "{error}");
+        let error = format!("{:?}", client.get_balance(&contract_address()).unwrap_err());
+        assert!(error.contains("Couldn't get purse uref"), "{error}");
     }
 }
