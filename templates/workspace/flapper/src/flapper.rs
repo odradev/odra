@@ -54,4 +54,17 @@ mod tests {
         contract.flap();
         assert!(contract.get());
     }
+
+    /// What the install and a call cost, to set the gas limits in `cli/cli.rs`. On the Casper
+    /// VM a call costs what it costs on a live network, an install a few percent less (2-6% on
+    /// NCTL), and a node takes no gas limit below 2.5 CSPR. Run it with
+    /// `cargo odra test -b casper gas_costs -- --nocapture` (OdraVM does not model gas).
+    #[test]
+    fn gas_costs() {
+        let env = odra_test::env();
+        let mut contract = Flapper::deploy(&env, NoArgs);
+        contract.flap();
+        // Amounts in motes: 1 CSPR = 1_000_000_000.
+        println!("{}", env.gas_report());
+    }
 }

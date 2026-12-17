@@ -29,7 +29,8 @@ impl DeployScript for MyTokenDeployScript {
                 initial_supply: 100_000_000_000u64.into(),
             },
             container,
-            450_000_000_000, // Adjust gas limit as needed
+            // The install costs about 274 CSPR (see the `gas_costs` test): 330 CSPR leaves a margin.
+            330_000_000_000,
         )?;
 
         Ok(())
@@ -65,13 +66,15 @@ impl Scenario for DistributeScenario {
         let recipient3 = args.get_single::<Address>("r3");
         let amount = args.get_single("amount").unwrap_or(1_000_000_000u64.into());
 
-        env.set_gas(50_000_000);
+        // A transfer costs about 0.44 CSPR (see the `gas_costs` test), but with a gas limit
+        // below 2.5 CSPR, the minimum payment of a transaction (`baseline_motes_amount` in the
+        // chainspec of mainnet, testnet and NCTL), a node rejects the transaction.
+        env.set_gas(2_500_000_000);
         contract.transfer(&recipient1, &amount);
         assert!(contract.balance_of(&recipient1) == amount);
 
         match recipient2 {
             Ok(recipient2) => {
-                env.set_gas(50_000_000);
                 contract.transfer(&recipient2, &amount);
                 assert!(contract.balance_of(&recipient2) == amount);
             }
@@ -79,7 +82,6 @@ impl Scenario for DistributeScenario {
         }
         match recipient3 {
             Ok(recipient3) => {
-                env.set_gas(50_000_000);
                 contract.transfer(&recipient3, &amount);
                 assert_eq!(contract.balance_of(&recipient3), amount);
             }

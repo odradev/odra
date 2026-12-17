@@ -23,7 +23,8 @@ impl DeployScript for FlipperDeployScript {
             &env,
             NoArgs,
             container,
-            350_000_000_000 // Adjust gas limit as needed
+            // The install costs about 212 CSPR (see the `gas_costs` test): 250 CSPR leaves a margin.
+            250_000_000_000
         )?;
 
         Ok(())
@@ -51,7 +52,10 @@ impl Scenario for FlippingScenario {
         let mut contract = container.contract_ref::<Flipper>(env)?;
         let n = args.get_single::<u64>("number")?;
 
-        env.set_gas(5_000_000_000); // Adjust gas limit as needed
+        // A flip costs about 0.14 CSPR (see the `gas_costs` test), but with a gas limit below
+        // 2.5 CSPR, the minimum payment of a transaction (`baseline_motes_amount` in the chainspec
+        // of mainnet, testnet and NCTL), a node rejects the transaction.
+        env.set_gas(2_500_000_000);
         for _ in 0..n {
             contract.try_flip()?;
         }

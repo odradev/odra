@@ -23,14 +23,16 @@ impl DeployScript for ContractsDeployScript {
             &env,
             NoArgs,
             container,
-            250_000_000_000, // Adjust gas limit as needed
+            // An install costs about 212 CSPR (see the `gas_costs` tests): 270 CSPR leaves a margin.
+            270_000_000_000,
         )?;
 
         let _ = Flapper::load_or_deploy(
             &env,
             NoArgs,
             container,
-            250_000_000_000, // Adjust gas limit as needed
+            // An install costs about 212 CSPR (see the `gas_costs` tests): 270 CSPR leaves a margin.
+            270_000_000_000,
         )?;
 
         Ok(())
@@ -54,7 +56,10 @@ impl Scenario for FlipThemAll {
         let mut flipper = container.contract_ref::<Flipper>(env)?;
         let mut flapper = container.contract_ref::<Flapper>(env)?;
 
-        env.set_gas(50_000_000);
+        // A flip or a flap costs about 0.14 CSPR (see the `gas_costs` tests), but with a gas limit
+        // below 2.5 CSPR, the minimum payment of a transaction (`baseline_motes_amount` in the
+        // chainspec of mainnet, testnet and NCTL), a node rejects the transaction.
+        env.set_gas(2_500_000_000);
         flipper.try_flip()?;
         flapper.try_flap()?;
 

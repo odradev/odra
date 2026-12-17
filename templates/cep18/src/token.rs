@@ -80,4 +80,27 @@ mod tests {
         };
         assert!(MyToken::try_deploy(&env, init_args).is_ok());
     }
+
+    /// What the install and the calls cost, to set the gas limits in `bin/cli.rs`. On the Casper
+    /// VM a call costs what it costs on a live network, an install a few percent less (2-6% on
+    /// NCTL), and a node takes no gas limit below 2.5 CSPR. Run it with
+    /// `cargo odra test -b casper gas_costs -- --nocapture` (OdraVM does not model gas).
+    #[test]
+    fn gas_costs() {
+        let env = odra_test::env();
+        let init_args = MyTokenInitArgs {
+            name: "MyToken".to_string(),
+            symbol: "MT".to_string(),
+            decimals: 10,
+            initial_supply: U256::from(1_000_000_000_000u64),
+        };
+        let mut token = MyToken::deploy(&env, init_args);
+        let (owner, alice) = (env.get_account(0), env.get_account(1));
+        token.transfer(&alice, &U256::from(1_000u64));
+        token.approve(&alice, &U256::from(500u64));
+        env.set_caller(alice);
+        token.transfer_from(&owner, &alice, &U256::from(500u64));
+        // Amounts in motes: 1 CSPR = 1_000_000_000.
+        println!("{}", env.gas_report());
+    }
 }
