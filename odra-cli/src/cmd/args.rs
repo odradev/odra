@@ -12,6 +12,8 @@ pub const ARG_GAS: &str = "gas";
 pub const ARG_CONTRACTS: &str = "contracts-toml";
 pub const ARG_STATE_ROOT_HASH: &str = "state-root-hash";
 pub const ARG_OFFLINE: &str = "offline";
+pub const ARG_LIVENET_ENV: &str = "livenet-env";
+pub const ARG_SECRET_KEY: &str = "secret-key";
 pub const ARG_PRINT_EVENTS: &str = "print-events";
 pub const ARG_NUMBER: &str = "number";
 pub const ARG_JSON: &str = "json";
@@ -132,7 +134,9 @@ pub enum Arg {
     DeployMode,
     Json,
     StateRootHash,
-    Offline
+    Offline,
+    LivenetEnv,
+    SecretKey
 }
 
 impl Arg {
@@ -146,7 +150,9 @@ impl Arg {
             Arg::DeployMode => ARG_DEPLOY_MODE,
             Arg::Json => ARG_JSON,
             Arg::StateRootHash => ARG_STATE_ROOT_HASH,
-            Arg::Offline => ARG_OFFLINE
+            Arg::Offline => ARG_OFFLINE,
+            Arg::LivenetEnv => ARG_LIVENET_ENV,
+            Arg::SecretKey => ARG_SECRET_KEY
         }
     }
 }
@@ -162,7 +168,9 @@ impl From<Arg> for clap::Arg {
             Arg::DeployMode => arg_deploy_mode(),
             Arg::Json => arg_json(),
             Arg::StateRootHash => arg_state_root_hash(),
-            Arg::Offline => arg_offline()
+            Arg::Offline => arg_offline(),
+            Arg::LivenetEnv => arg_livenet_env(),
+            Arg::SecretKey => arg_secret_key()
         }
     }
 }
@@ -211,6 +219,38 @@ fn arg_offline() -> clap::Arg {
         .required(false)
         .global(true)
         .value_name("DIR")
+        .value_parser(PathBufValueParser::new())
+        .action(ArgAction::Set)
+}
+
+/// `--livenet-env <NAME>`: the livenet settings of `<NAME>.env` (then `.env`), as
+/// `ODRA_CASPER_LIVENET_ENV=<NAME>` selects them. Hyphenated, so it cannot collide with an entry
+/// point argument (a Rust identifier).
+fn arg_livenet_env() -> clap::Arg {
+    clap::Arg::new(ARG_LIVENET_ENV)
+        .help(
+            "Read the livenet settings from NAME.env (then .env), as ODRA_CASPER_LIVENET_ENV=NAME \
+             does, e.g. --livenet-env nctl for nctl.env."
+        )
+        .long(ARG_LIVENET_ENV)
+        .required(false)
+        .global(true)
+        .value_name("NAME")
+        .action(ArgAction::Set)
+}
+
+/// `--secret-key <FILE>`: sign with this key, as `ODRA_CASPER_LIVENET_SECRET_KEY_PATH=<FILE>` does;
+/// it wins over the variable and the `.env` files.
+fn arg_secret_key() -> clap::Arg {
+    clap::Arg::new(ARG_SECRET_KEY)
+        .help(
+            "Sign with this secret key file instead of ODRA_CASPER_LIVENET_SECRET_KEY_PATH (from \
+             the environment or the .env files), e.g. a second account."
+        )
+        .long(ARG_SECRET_KEY)
+        .required(false)
+        .global(true)
+        .value_name("FILE")
         .value_parser(PathBufValueParser::new())
         .action(ArgAction::Set)
 }
