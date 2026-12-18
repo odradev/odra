@@ -249,6 +249,10 @@ impl HostContext for CasperHost {
         self.vm.borrow().has_contract(address)
     }
 
+    fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        self.vm.borrow().child_address(factory, name)
+    }
+
     fn contract_env(&self) -> ContractEnv {
         (*self.contract_env).clone()
     }

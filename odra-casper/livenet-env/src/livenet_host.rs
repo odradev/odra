@@ -140,6 +140,18 @@ impl HostContext for LivenetHost {
             .unwrap_or_else(|e| read_failed(name, address, e))
     }
 
+    fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        if !self.has_contract(factory) {
+            return None;
+        }
+        self.casper_client
+            .borrow()
+            .get_named_key(factory, name)
+            .unwrap_or_else(|e| read_failed(name, factory, e))
+            .and_then(|key| key.into_package_hash())
+            .map(Address::from)
+    }
+
     fn get_dictionary_value(
         &self,
         address: &Address,

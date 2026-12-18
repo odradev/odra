@@ -6,6 +6,7 @@
 //! cargo run --bin odra_cli --features livenet -- deploy
 //! cargo run --bin odra_cli -- contract DogContract name
 //! cargo run --bin odra_cli -- scenario erc20-transfer --amount 1000
+//! cargo run --bin odra_cli -- child ChildCounterFactory alice value
 //! cargo run --bin odra_cli -- --help
 //! ```
 use core::time::Duration;
@@ -26,6 +27,9 @@ use odra_examples::contracts::gasless_cep18::authorization::{
 };
 use odra_examples::contracts::gasless_cep18::{GaslessCep18, GaslessCep18InitArgs};
 use odra_examples::contracts::tlw::{TimeLockWallet, TimeLockWalletInitArgs};
+use odra_examples::factory::children::{
+    ChildCounter, ChildCounterFactory, ChildCounterFactoryInitArgs
+};
 use odra_examples::factory::counter::{
     BetterCounterFactory, BetterCounterUpgradeArgs, Counter, CounterFactory
 };
@@ -84,6 +88,16 @@ impl DeployScript for DeployScriptForExamples {
             cspr!(300)
         )?;
         NestedOdraTypesContract::load_or_deploy(env, NoArgs, container, cspr!(300))?;
+        // A factory with its own logic: `contract ChildCounterFactory create_counter` makes a
+        // counter, `child ChildCounterFactory <name> <entry point>` calls it.
+        ChildCounterFactory::load_or_deploy_with_cfg(
+            env,
+            None,
+            ChildCounterFactoryInitArgs { max_start: 100 },
+            InstallConfig::upgradable::<ChildCounterFactory>(),
+            container,
+            cspr!(600)
+        )?;
         Ok(())
     }
 }
@@ -577,6 +591,8 @@ pub fn main() {
         .contract::<TimeLockWallet>()
         .contract::<BalanceBook>()
         .contract::<NestedOdraTypesContract>()
+        .contract::<ChildCounterFactory>()
+        .factory_children::<ChildCounterFactory, ChildCounter>()
         .scenario(DogCheckScenario)
         .scenario(DogUpgradeScenario)
         .scenario(Erc20TransferScenario)

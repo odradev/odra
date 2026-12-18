@@ -127,6 +127,11 @@ impl ContractContext for CasperOffchainContractEnv {
         Self::cannot_write("write a named key")
     }
 
+    fn child_address(&self, name: &str) -> Option<Address> {
+        let address = self.current_address();
+        self.vm.borrow().child_address(&address, name)
+    }
+
     fn get_dictionary_value(&self, dictionary_name: &str, key: &[u8]) -> Option<Bytes> {
         let address = self.current_address();
         self.vm

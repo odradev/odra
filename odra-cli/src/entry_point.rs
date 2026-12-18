@@ -76,6 +76,35 @@ pub fn call<T: ContractProvider>(
     types: &CustomTypeSet,
     contract_provider: &T
 ) -> Result<CallOutcome, CallError> {
+    let contract_address = contract_provider
+        .address_by_name(contract_name)
+        .ok_or(CallError::ContractNotFound)?;
+    call_at(
+        env,
+        contract_address,
+        contract_name,
+        entry_point,
+        is_factory,
+        args,
+        types,
+        contract_provider
+    )
+}
+
+/// Calls `entry_point` of the contract at `contract_address`, which the errors and the events
+/// name `contract_name`: a contract from the contracts file, or one found otherwise (e.g. a
+/// factory child). See [call].
+#[allow(clippy::too_many_arguments)]
+pub fn call_at<T: ContractProvider>(
+    env: &HostEnv,
+    contract_address: Address,
+    contract_name: &str,
+    entry_point: &Entrypoint,
+    is_factory: bool,
+    args: &ArgMatches,
+    types: &CustomTypeSet,
+    contract_provider: &T
+) -> Result<CallOutcome, CallError> {
     let amount = read_arg::<U512>(args, Arg::AttachedValue).unwrap_or_default();
 
     let mut runtime_args = runtime_args::compose(entry_point, args, types)?;
@@ -83,9 +112,6 @@ pub fn call<T: ContractProvider>(
         factory::insert_cfg_args(&entry_point.name, &mut runtime_args)
             .map_err(CallError::CLValueError)?;
     }
-    let contract_address = contract_provider
-        .address_by_name(contract_name)
-        .ok_or(CallError::ContractNotFound)?;
 
     let method = &entry_point.name;
     let is_mut = entry_point.is_mutable;
@@ -114,7 +140,13 @@ pub fn call<T: ContractProvider>(
         })?;
 
     let events = if print_events {
-        collect_events(env, contract_provider, types, contract_address)?
+        collect_events(
+            env,
+            contract_provider,
+            types,
+            contract_address,
+            contract_name
+        )?
     } else {
         Vec::new()
     };
@@ -126,18 +158,33 @@ pub fn call<T: ContractProvider>(
     })
 }
 
-/// Collects and decodes the events captured during the last call, grouped by contract.
+/// Collects and decodes the events captured during the last call, grouped by contract: the
+/// contracts of the contracts file, and the called contract `contract_name` if it is not one of
+/// them.
 fn collect_events<T: ContractProvider>(
     env: &HostEnv,
     contract_provider: &T,
     types: &CustomTypeSet,
-    contract_address: Address
+    contract_address: Address,
+    contract_name: &str
 ) -> Result<Vec<ContractEvents>, CallError> {
     let call_result = env.last_call_result(contract_address).raw_call_result();
 
+    let mut contracts = contract_provider
+        .all_contracts()
+        .into_iter()
+        .map(|contract| (contract.address(), contract.key_name()))
+        .collect::<Vec<_>>();
+    if !contracts
+        .iter()
+        .any(|(address, _)| *address == contract_address)
+    {
+        contracts.push((contract_address, contract_name.to_string()));
+    }
+
     let mut grouped = Vec::new();
-    for deployed_contract in contract_provider.all_contracts() {
-        let events = call_result.contract_events(&deployed_contract.address());
+    for (address, name) in contracts {
+        let events = call_result.contract_events(&address);
         if events.is_empty() {
             continue;
         }
@@ -146,7 +193,7 @@ fn collect_events<T: ContractProvider>(
             .map(|event| odra_schema::codec::decode_event(event, types))
             .collect::<Result<Vec<_>, _>>()?;
         grouped.push(ContractEvents {
-            contract: deployed_contract.key_name(),
+            contract: name,
             events: decoded
         });
     }

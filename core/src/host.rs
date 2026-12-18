@@ -474,6 +474,16 @@ impl HostEnv {
         self.backend.get_named_value(address, name)
     }
 
+    /// The address of the child the factory at `factory` keeps under `name`, or `None` if it
+    /// has no child under that name.
+    ///
+    /// Finds the children of a factory with its own logic ([Children](crate::factory::Children))
+    /// and of a factory generated with `factory = on`: both keep a child under its name. Reads
+    /// the state, calls no entry point.
+    pub fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        self.backend.child_address(factory, name)
+    }
+
     /// Reads the raw value stored in a named dictionary of the contract at the given address.
     pub fn get_dictionary_value(
         &self,

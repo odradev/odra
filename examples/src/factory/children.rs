@@ -296,6 +296,13 @@ mod tests {
         ));
         assert_eq!(factory.counter(String::from("alice")), Some(address));
         assert_eq!(factory.len(), 1);
+        // The host finds the child by its name without calling the factory (odra-cli `child`).
+        assert_eq!(
+            env.child_address(&factory.address(), "alice"),
+            Some(address)
+        );
+        assert_eq!(env.child_address(&factory.address(), "bob"), None);
+        assert_eq!(env.child_address(&alice, "alice"), None);
 
         let mut counter = ChildCounterHostRef::new(address, env.clone());
         // The child's init saw the factory as its caller.
@@ -372,6 +379,9 @@ mod tests {
         assert_eq!(counter.value(), 40);
         // "b" was not upgraded.
         assert_eq!(ChildCounterHostRef::new(other, env.clone()).value(), 20);
+        // The upgraded factory still has both.
+        assert_eq!(env.child_address(&factory.address(), "a"), Some(address));
+        assert_eq!(env.child_address(&factory.address(), "b"), Some(other));
 
         // A new counter is a V2 one.
         let new = factory.create_counter(String::from("c"), 1);

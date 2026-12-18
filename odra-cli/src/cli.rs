@@ -16,13 +16,13 @@ use odra::{
 
 use crate::{
     cmd::{
-        CompletionsCmd, ConfigCmd, ContractsCmd, DeployCmd, DeployScript, InspectCmd, MainCmd,
-        MutableCommand, OdraCommand, PrintEventsCmd, Scenario, ScenarioMetadata, ScenariosCmd,
-        StatusCmd, StorageCmd, TransferCmd, UpgradeChildrenCmd, UpgradeCmd, WhoamiCmd,
-        COMPLETIONS_SUBCOMMAND, CONFIG_SUBCOMMAND, CONTRACTS_SUBCOMMAND, DEPLOY_SUBCOMMAND,
-        INSPECT_SUBCOMMAND, PRINT_EVENTS_SUBCOMMAND, REPL_SUBCOMMAND, SCENARIOS_SUBCOMMAND,
-        STATUS_SUBCOMMAND, STORAGE_SUBCOMMAND, TRANSFER_SUBCOMMAND, UPGRADE_CHILDREN_SUBCOMMAND,
-        UPGRADE_SUBCOMMAND, WHOAMI_SUBCOMMAND
+        ChildCmd, CompletionsCmd, ConfigCmd, ContractsCmd, DeployCmd, DeployScript, InspectCmd,
+        MainCmd, MutableCommand, OdraCommand, PrintEventsCmd, Scenario, ScenarioMetadata,
+        ScenariosCmd, StatusCmd, StorageCmd, TransferCmd, UpgradeChildrenCmd, UpgradeCmd,
+        WhoamiCmd, CHILD_SUBCOMMAND, COMPLETIONS_SUBCOMMAND, CONFIG_SUBCOMMAND,
+        CONTRACTS_SUBCOMMAND, DEPLOY_SUBCOMMAND, INSPECT_SUBCOMMAND, PRINT_EVENTS_SUBCOMMAND,
+        REPL_SUBCOMMAND, SCENARIOS_SUBCOMMAND, STATUS_SUBCOMMAND, STORAGE_SUBCOMMAND,
+        TRANSFER_SUBCOMMAND, UPGRADE_CHILDREN_SUBCOMMAND, UPGRADE_SUBCOMMAND, WHOAMI_SUBCOMMAND
     },
     container::FileContractStorage,
     custom_types::CustomTypes,
@@ -49,6 +49,7 @@ pub struct OdraCli {
     transfer_cmd: TransferCmd,
     upgrade_cmd: UpgradeCmd,
     upgrade_children_cmd: UpgradeChildrenCmd,
+    child_cmd: ChildCmd,
     completions_cmd: CompletionsCmd,
     custom_types: CustomTypes,
     /// The livenet host environment, created on first use by a command that talks to the network
@@ -84,6 +85,7 @@ impl OdraCli {
             transfer_cmd: TransferCmd,
             upgrade_cmd: UpgradeCmd::default(),
             upgrade_children_cmd: UpgradeChildrenCmd::default(),
+            child_cmd: ChildCmd::default(),
             completions_cmd: CompletionsCmd,
             host_env: OnceCell::new(),
             custom_types: CustomTypes::default(),
@@ -156,6 +158,36 @@ impl OdraCli {
         self
     }
 
+    /// Adds the children of type `C` of the factory `F` to the CLI: the `child` subcommand.
+    ///
+    /// `child <F> <name> <entry point>` calls an entry point of the child `F` keeps under
+    /// `name`, with the arguments of the entry point as with `contract`. `F` must be in the
+    /// contracts file, under its own name (add it with `.contract::<F>()`); its children need
+    /// not be: their addresses are read from `F`. Works for a factory with its own logic
+    /// (`#[odra::module(factory_of = C)]`) and for one generated with `factory = on`.
+    pub fn factory_children<
+        F: OdraContract,
+        C: SchemaEntrypoints + SchemaCustomTypes + SchemaEvents + OdraContract
+    >(
+        self
+    ) -> Self {
+        self.named_factory_children::<C>(F::HostRef::ident())
+    }
+
+    /// Adds the children of type `C` of the factory stored under `factory` in the contracts file
+    /// to the CLI, see [OdraCli::factory_children]. For a factory added with
+    /// `.named_contract::<F>(factory)`, e.g. one upgraded to a new type.
+    pub fn named_factory_children<
+        C: SchemaEntrypoints + SchemaCustomTypes + SchemaEvents + OdraContract
+    >(
+        mut self,
+        factory: String
+    ) -> Self {
+        self.custom_types.register::<C>();
+        self.child_cmd.add_factory::<C>(factory);
+        self
+    }
+
     /// Adds a deploy script to the CLI.
     ///
     /// There is only one deploy script allowed in the CLI.
@@ -190,6 +222,9 @@ impl OdraCli {
         self.main_cmd = self.main_cmd.subcommand(&self.upgrade_cmd);
         if !self.upgrade_children_cmd.is_empty() {
             self.main_cmd = self.main_cmd.subcommand(&self.upgrade_children_cmd);
+        }
+        if !self.child_cmd.is_empty() {
+            self.main_cmd = self.main_cmd.subcommand(&self.child_cmd);
         }
         self.main_cmd = self.main_cmd.subcommand(&self.completions_cmd);
         self.main_cmd = self.main_cmd.subcommand(
@@ -337,6 +372,7 @@ impl OdraCli {
             UPGRADE_CHILDREN_SUBCOMMAND => {
                 self.run_command(&self.upgrade_children_cmd, args, container)
             }
+            CHILD_SUBCOMMAND => self.run_command(&self.child_cmd, args, container),
             COMPLETIONS_SUBCOMMAND => self
                 .completions_cmd
                 .generate(args, self.main_cmd.to_command(&[])),
