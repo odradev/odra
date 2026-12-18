@@ -850,6 +850,18 @@ impl CasperVm {
         Self::stored_value_bytes(stored_value)
     }
 
+    /// The child the factory at `factory` keeps under the named key `name`: the child's
+    /// package hash.
+    pub fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        let package_hash = factory.as_package_hash()?;
+        // `package_named_key` expects a package.
+        if !self.has_contract(factory) {
+            return None;
+        }
+        let key = self.package_named_key(package_hash, name)?;
+        key.into_package_hash().map(Address::from)
+    }
+
     /// Reads the raw value stored in a named dictionary of the contract at the given address.
     pub fn get_dictionary_value(
         &self,
@@ -1026,8 +1038,11 @@ fn parse_error(err: engine_state::Error) -> OdraError {
                 x if x == ExecutionError::MissingArg.code() => {
                     OdraError::ExecutionError(ExecutionError::MissingArg)
                 }
-                // The exact error name is not known, so we return a generic error.
-                _ => OdraError::user(code, CASPER_ERROR_GENERIC_NAME)
+                // Any other Odra error by its code (e.g. the `Children` errors); a user error
+                // gets a generic name, the exact one is not known here.
+                _ => ExecutionError::from_code(code)
+                    .map(OdraError::ExecutionError)
+                    .unwrap_or_else(|| OdraError::user(code, CASPER_ERROR_GENERIC_NAME))
             },
             execution::ExecError::InvalidContext => OdraError::VmError(VmError::InvalidContext),
             execution::ExecError::NoSuchMethod(name) => {

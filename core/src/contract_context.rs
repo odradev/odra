@@ -3,6 +3,7 @@ use crate::casper_types::bytesrepr::Bytes;
 use crate::casper_types::U512;
 use crate::consts::RANDOM_BYTES_COUNT;
 use crate::entry_point_callback::EntryPointsCallerFn;
+use crate::factory::ChildCode;
 use crate::prelude::*;
 use crate::validator::ValidatorInfo;
 use casper_types::{CLValue, PublicKey, RuntimeArgs, Signature, URef};
@@ -283,6 +284,45 @@ pub trait ContractContext {
         _entry_points_caller: EntryPointsCallerFn
     ) -> OdraResult<Option<Address>> {
         Err(factory_not_supported())
+    }
+
+    /// Installs a child of the currently executed factory contract under `name` with the code
+    /// `code`, and calls its constructor, if there is one, with `init_args`. The constructor
+    /// sees the factory as its caller.
+    ///
+    /// Fails with [ExecutionError::CannotOverrideKeys](crate::prelude::ExecutionError::CannotOverrideKeys)
+    /// when `name` is taken or reserved, see [Children::deploy](crate::factory::Children::deploy),
+    /// and with [ExecutionError::ChildCodeMissing](crate::prelude::ExecutionError::ChildCodeMissing) when
+    /// the backend cannot install a child with `code`.
+    fn install_child(
+        &self,
+        _name: &str,
+        _code: &ChildCode,
+        _init_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        Err(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))
+    }
+
+    /// Upgrades the child of the currently executed factory contract under `name` to the code
+    /// `code`, and calls its upgrader, if there is one, with `upgrade_args`. The upgrader sees
+    /// the factory as its caller.
+    ///
+    /// Fails with [ExecutionError::UnknownChild](crate::prelude::ExecutionError::UnknownChild) when the
+    /// factory has no child under `name`.
+    fn upgrade_child(
+        &self,
+        _name: &str,
+        _code: &ChildCode,
+        _upgrade_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        Err(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))
+    }
+
+    /// The address of the child the currently executed factory contract has under `name`,
+    /// installed by [install_child](Self::install_child) or by a factory generated with
+    /// `factory = on`.
+    fn child_address(&self, _name: &str) -> Option<Address> {
+        None
     }
 }
 

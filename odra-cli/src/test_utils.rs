@@ -203,6 +203,12 @@ impl TestCounter {
     }
 }
 
+/// The name of the child every factory has in [mock_host_env].
+pub const CHILD_NAME: &str = "alice";
+/// The address of the child every factory has in [mock_host_env].
+pub const CHILD_ADDRESS: &str =
+    "hash-0101010101010101010101010101010101010101010101010101010101010101";
+
 struct DummyHostCtx;
 
 impl HostContext for DummyHostCtx {
@@ -310,12 +316,12 @@ impl HostContext for DummyHostCtx {
 
     #[doc = " Returns the number of emitted events for the specified contract address."]
     fn get_events_count(&self, contract_address: &Address) -> Result<u32, EventError> {
-        todo!()
+        Ok(0)
     }
 
     #[doc = " Returns the number of emitted native events for the specified contract address."]
     fn get_native_events_count(&self, contract_address: &Address) -> Result<u32, EventError> {
-        todo!()
+        Ok(0)
     }
 
     #[doc = " Calls a contract at the specified address with the given call definition."]
@@ -355,7 +361,11 @@ impl HostContext for DummyHostCtx {
         contract_name: String,
         entry_points_caller: EntryPointsCaller
     ) {
-        todo!()
+    }
+
+    /// Every factory has one child, [CHILD_NAME] at [CHILD_ADDRESS].
+    fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        (name == CHILD_NAME).then(|| Address::new(CHILD_ADDRESS).unwrap())
     }
 
     #[doc = " Returns the contract environment."]

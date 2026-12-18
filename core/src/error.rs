@@ -198,6 +198,15 @@ pub enum ExecutionError {
     PathIndexOutOfBounds = 137,
     /// A named argument is present but cannot be read as the expected type.
     InvalidArg = 138,
+    /// A factory already has a child under this name (`Children::deploy`).
+    ChildNameTaken = 139,
+    /// A child name is empty or longer than [MAX_CHILD_NAME_LENGTH](crate::factory::MAX_CHILD_NAME_LENGTH) bytes.
+    InvalidChildName = 140,
+    /// A factory has no child under this name (`Children::upgrade`).
+    UnknownChild = 141,
+    /// The backend cannot install or upgrade a factory child, or the child's code is not built
+    /// into the factory's wasm.
+    ChildCodeMissing = 142,
     /// The first code above the user error codes: the largest user code is 64534.
     MaxUserError = 64535,
     /// A user error whose code is 64535 or more. User codes are 0..=64534.
@@ -299,6 +308,10 @@ impl ExecutionError {
                 136 => CannotGetAnImmediateCaller,
                 137 => PathIndexOutOfBounds,
                 138 => InvalidArg,
+                139 => ChildNameTaken,
+                140 => InvalidChildName,
+                141 => UnknownChild,
+                142 => ChildCodeMissing,
                 _ => return None
             }
         };
@@ -525,6 +538,10 @@ mod tests {
             CannotGetAnImmediateCaller,
             PathIndexOutOfBounds,
             InvalidArg,
+            ChildNameTaken,
+            InvalidChildName,
+            UnknownChild,
+            ChildCodeMissing,
             MaxUserError,
             UserErrorTooHigh,
         ];
@@ -571,6 +588,10 @@ mod tests {
                 | CannotGetAnImmediateCaller
                 | PathIndexOutOfBounds
                 | InvalidArg
+                | ChildNameTaken
+                | InvalidChildName
+                | UnknownChild
+                | ChildCodeMissing
                 | MaxUserError
                 | UserErrorTooHigh
                 | User(UserError { .. }) => {}

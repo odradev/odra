@@ -11,6 +11,7 @@ use casper_client::rpcs::results::{
     QueryGlobalStateResult
 };
 use casper_client::rpcs::{AccountIdentifier, DictionaryItemIdentifier, GlobalStateIdentifier};
+use casper_types::addressable_entity::NamedKeyAddr;
 use casper_types::bytesrepr::{deserialize_from_slice, Bytes};
 use casper_types::StoredValue::CLValue;
 use casper_types::{
@@ -151,6 +152,48 @@ impl super::CasperClient {
     ) -> Result<Option<Bytes>> {
         let entity_addrs = self.entity_addrs(address).await?;
         Ok(self.recorded_native_event(&entity_addrs, index as usize))
+    }
+
+    /// Gets the key stored under a named key of the current version of the contract at
+    /// `address`, e.g. the package hash of a factory child, which [Self::get_named_value] can't
+    /// read: it follows the key to the package.
+    ///
+    /// `Ok(None)` means the contract has no such named key; `Err` means the node could not be
+    /// asked or `address` holds no contract.
+    pub fn get_named_key(&self, address: &Address, name: &str) -> Result<Option<Key>> {
+        block_on(self.get_named_key_async(address, name))
+    }
+
+    /// Gets the key stored under a named key of a contract, see [Self::get_named_key].
+    pub async fn get_named_key_async(&self, address: &Address, name: &str) -> Result<Option<Key>> {
+        let entity_addr = self.entity_addr(address).await?;
+        match self
+            .query_global_state_maybe(Key::Hash(entity_addr.value()), None)
+            .await?
+        {
+            Some(StoredValue::Contract(contract)) => Ok(contract.named_keys().get(name).copied()),
+            Some(StoredValue::AddressableEntity(_)) => {
+                let named_key = NamedKeyAddr::new_from_string(entity_addr, name.to_string())
+                    .map_err(|e| ClientError(format!("Invalid named key {name}: {e:?}")))?;
+                match self
+                    .query_global_state_maybe(Key::NamedKey(named_key), None)
+                    .await?
+                {
+                    Some(StoredValue::NamedKey(value)) => value.get_key().map(Some).map_err(|e| {
+                        ClientError(format!(
+                            "Couldn't read named key {name} of {}: {e:?}",
+                            address.to_formatted_string()
+                        ))
+                    }),
+                    _ => Ok(None)
+                }
+            }
+            other => Err(ClientError(format!(
+                "Expected the contract of {}, found {:?}",
+                address.to_formatted_string(),
+                other
+            )))
+        }
     }
 
     /// Whether a contract package is stored at `address`: `Ok(false)` for an account or a hash
@@ -663,6 +706,24 @@ mod tests {
         assert_eq!(
             crate::utils::block_on(client.get_main_purse(&contract_address())).unwrap(),
             purse
+        );
+    }
+
+    #[test]
+    fn reads_the_key_under_a_named_key() {
+        let (client, state_root_hash) = client();
+        let child = Key::Hash([9; 32]);
+        let mut named_keys = NamedKeys::new();
+        named_keys.insert("alice".to_string(), child);
+        store_contract(&client, state_root_hash, named_keys);
+
+        assert_eq!(
+            client.get_named_key(&contract_address(), "alice").unwrap(),
+            Some(child)
+        );
+        assert_eq!(
+            client.get_named_key(&contract_address(), "bob").unwrap(),
+            None
         );
     }
 

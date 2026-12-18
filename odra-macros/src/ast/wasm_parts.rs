@@ -22,7 +22,10 @@ pub struct ModuleWasmPartsItem {
     entry_points_fn: EntryPointsFnItem,
     call_fn: CallFnItem,
     factory_fns: Option<FactoryWasmFnsItem>,
-    entry_points: Vec<CfgGated<NoMangleFnItem>>
+    entry_points: Vec<CfgGated<NoMangleFnItem>>,
+    /// `factory_of = Child`: the `init` / `upgrade` exports the factory does not have itself,
+    /// for the child.
+    child_only_fns: Vec<NoMangleFnItem>
 }
 
 impl ModuleWasmPartsItem {
@@ -32,10 +35,26 @@ impl ModuleWasmPartsItem {
             Target::Factory => module.functions().iter().collect()
         };
         let exec_parts_mod_ident = module.exec_parts_mod_ident();
+        let child_of = match kind {
+            Target::Module => module.factory_of(),
+            Target::Factory => None
+        };
+        let child_only_fns = child_of
+            .iter()
+            .flat_map(|child| {
+                [
+                    (module.constructor().is_none(), "init", "__odra_child_init"),
+                    (module.upgrader().is_none(), "upgrade", "__odra_child_upgrade")
+                ]
+                .into_iter()
+                .filter(|(missing, _, _)| *missing)
+                .map(|(_, name, child_fn)| NoMangleFnItem::child_only(name, child, child_fn))
+            })
+            .collect();
         Ok(Self {
             module_name: module.module_str(),
             mod_ident: module.wasm_parts_mod_ident(),
-            entry_points_fn: EntryPointsFnItem::new(module, kind, &functions),
+            entry_points_fn: EntryPointsFnItem::new(module, kind, &functions, child_of.clone()),
             call_fn: CallFnItem::try_new(module, kind)?,
             factory_fns: match kind {
                 Target::Module => None,
@@ -43,8 +62,21 @@ impl ModuleWasmPartsItem {
             },
             entry_points: functions
                 .iter()
-                .map(|f| CfgGated::new(f, NoMangleFnItem::new(f, &exec_parts_mod_ident, kind)))
-                .collect()
+                .map(|f| {
+                    let item = NoMangleFnItem::new(f, &exec_parts_mod_ident, kind);
+                    let item = match &child_of {
+                        Some(child) if f.is_constructor() => {
+                            item.with_child_dispatch(child, "__odra_child_init")
+                        }
+                        Some(child) if f.is_upgrader() => {
+                            item.with_child_dispatch(child, "__odra_child_upgrade")
+                        }
+                        _ => item
+                    };
+                    CfgGated::new(f, item)
+                })
+                .collect(),
+            child_only_fns
         })
     }
 }
@@ -65,7 +97,8 @@ impl ToTokens for ModuleWasmPartsItem {
             entry_points_fn,
             call_fn,
             factory_fns,
-            entry_points
+            entry_points,
+            child_only_fns
         } = self;
         let odra_module_attr = utils::attr::odra_module(module_name);
         let use_super = UseSuperItem;
@@ -82,6 +115,7 @@ impl ToTokens for ModuleWasmPartsItem {
                 #call_fn
                 #factory_fns
                 #(#entry_points)*
+                #(#child_only_fns)*
             }
         });
     }
@@ -93,15 +127,23 @@ impl ToTokens for ModuleWasmPartsItem {
 /// form, which `new_contract` and the upgrades hand to the host.
 struct EntryPointsFnItem {
     entry_points: Vec<CfgGated<syn::Expr>>,
-    child_entry_points: Option<Vec<CfgGated<syn::Expr>>>
+    child_entry_points: Option<Vec<CfgGated<syn::Expr>>>,
+    /// `factory_of = Child`: the child's entry points are added as templates.
+    child_of: Option<syn::Path>
 }
 
 impl EntryPointsFnItem {
-    fn new(module: &ModuleImplIR, kind: Target, functions: &[&FnIR]) -> Self {
+    fn new(
+        module: &ModuleImplIR,
+        kind: Target,
+        functions: &[&FnIR],
+        child_of: Option<syn::Path>
+    ) -> Self {
         match kind {
             Target::Module => Self {
                 entry_points: functions.iter().copied().map(gated_installed_entry_point).collect(),
-                child_entry_points: None
+                child_entry_points: None,
+                child_of
             },
             Target::Factory => Self {
                 entry_points: functions
@@ -123,7 +165,8 @@ impl EntryPointsFnItem {
                         .copied()
                         .map(gated_installed_entry_point)
                         .collect()
-                )
+                ),
+                child_of: None
             }
         }
     }
@@ -132,24 +175,37 @@ impl EntryPointsFnItem {
 impl ToTokens for EntryPointsFnItem {
     fn to_tokens(&self, tokens: &mut TokenStream) {
 
-        let listing = |fn_ident: Ident, items: &[CfgGated<syn::Expr>]| {
+        let listing = |fn_ident: Ident, items: &[CfgGated<syn::Expr>], child_of: Option<&syn::Path>| {
             let adds = items
                 .iter()
                 .map(|item| item.map(|ep| quote!(entry_points.add(#ep);)));
+            let result = match child_of {
+                Some(child) => quote! {
+                    odra::odra_casper_wasm_env::host_functions::with_child_templates(
+                        entry_points,
+                        <#child as odra::factory::FactoryChild>::child_code().entry_points()
+                    )
+                },
+                None => quote!(entry_points)
+            };
             quote! {
                 #[inline]
                 fn #fn_ident() -> odra::casper_types::EntryPoints {
                     use odra::entry_point::EntityEntryPointsExt;
                     let mut entry_points = odra::casper_types::EntryPoints::new();
                     #(#adds)*
-                    entry_points
+                    #result
                 }
             }
         };
 
-        tokens.extend(listing(format_ident!("entry_points"), &self.entry_points));
+        tokens.extend(listing(
+            format_ident!("entry_points"),
+            &self.entry_points,
+            self.child_of.as_ref()
+        ));
         if let Some(items) = &self.child_entry_points {
-            tokens.extend(listing(format_ident!("child_contract_entry_points"), items));
+            tokens.extend(listing(format_ident!("child_contract_entry_points"), items, None));
         }
     }
 }
@@ -238,25 +294,49 @@ impl ToTokens for CallFnItem {
 
 /// Emits `#[no_mangle] fn xxx()`, the wasm export of one entry point: it runs the function
 /// through the exec parts with a fresh wasm env and returns the result to the host.
-struct NoMangleFnItem {
+pub(crate) struct NoMangleFnItem {
     fn_ident: Ident,
-    exec_parts_mod_ident: Ident,
+    /// `None` for an export only a factory's child runs: the factory itself reverts.
+    exec_parts_mod_ident: Option<Ident>,
     execute_ident: Ident,
     returns_value: bool,
     /// A factory's child is installed by the factory, so `init` and `upgrade` see the factory as
     /// their caller unless the real caller is restored first.
-    override_caller: bool
+    override_caller: bool,
+    /// `factory_of = Child`: `init` / `upgrade` run the child's (`Child::<fn>()`) when the call
+    /// carries the child kind argument.
+    child_dispatch: Option<(syn::Path, Ident)>
 }
 
 impl NoMangleFnItem {
-    fn new(func: &FnIR, exec_parts_mod_ident: &Ident, kind: Target) -> Self {
+    pub(crate) fn new(func: &FnIR, exec_parts_mod_ident: &Ident, kind: Target) -> Self {
         Self {
             fn_ident: func.name(),
-            exec_parts_mod_ident: exec_parts_mod_ident.clone(),
+            exec_parts_mod_ident: Some(exec_parts_mod_ident.clone()),
             execute_ident: func.execute_name(),
             returns_value: !matches!(func.return_type(), syn::ReturnType::Default),
             override_caller: kind == Target::Factory
-                && matches!(func.fn_type(), FnType::Constructor | FnType::Upgrader)
+                && matches!(func.fn_type(), FnType::Constructor | FnType::Upgrader),
+            child_dispatch: None
+        }
+    }
+
+    fn with_child_dispatch(self, child: &syn::Path, child_fn: &str) -> Self {
+        Self {
+            child_dispatch: Some((child.clone(), format_ident!("{}", child_fn))),
+            ..self
+        }
+    }
+
+    /// An `init` or `upgrade` export of a factory that has no such function itself.
+    fn child_only(name: &str, child: &syn::Path, child_fn: &str) -> Self {
+        Self {
+            fn_ident: format_ident!("{}", name),
+            exec_parts_mod_ident: None,
+            execute_ident: format_ident!("{}", name),
+            returns_value: false,
+            override_caller: false,
+            child_dispatch: Some((child.clone(), format_ident!("{}", child_fn)))
         }
     }
 }
@@ -275,6 +355,26 @@ impl ToTokens for NoMangleFnItem {
         let override_caller = self.override_caller.then(|| {
             quote!(odra::odra_casper_wasm_env::host_functions::override_factory_caller();)
         });
+        let dispatch = self.child_dispatch.as_ref().map(|(child, child_fn)| {
+            quote! {
+                if odra::odra_casper_wasm_env::host_functions::child_kind_arg().is_some() {
+                    #child::#child_fn();
+                    return;
+                }
+            }
+        });
+        let Some(exec_parts_mod_ident) = exec_parts_mod_ident else {
+            tokens.extend(quote! {
+                #[no_mangle]
+                fn #fn_ident() {
+                    #dispatch
+                    odra::odra_casper_wasm_env::host_functions::revert(
+                        odra::prelude::ExecutionError::UnknownChild
+                    );
+                }
+            });
+            return;
+        };
         let body = match self.returns_value {
             false => quote!(#exec_parts_mod_ident::#execute_ident(#new_env);),
             true => quote! {
@@ -290,6 +390,7 @@ impl ToTokens for NoMangleFnItem {
         tokens.extend(quote! {
             #[no_mangle]
             fn #fn_ident() {
+                #dispatch
                 #override_caller
                 #body
             }
@@ -298,7 +399,7 @@ impl ToTokens for NoMangleFnItem {
 }
 
 /// [installed_entry_point] behind the function's `#[cfg]`s.
-fn gated_installed_entry_point(func: &FnIR) -> CfgGated<syn::Expr> {
+pub(crate) fn gated_installed_entry_point(func: &FnIR) -> CfgGated<syn::Expr> {
     CfgGated::new(func, installed_entry_point(func))
 }
 

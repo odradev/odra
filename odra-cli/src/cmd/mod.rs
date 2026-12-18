@@ -3,6 +3,7 @@ use clap::ArgMatches;
 use odra::host::HostEnv;
 
 pub mod args;
+mod child;
 mod completions;
 mod config;
 mod contract;
@@ -18,6 +19,7 @@ mod upgrade;
 mod upgrade_children;
 mod whoami;
 
+pub(crate) use child::ChildCmd;
 pub(crate) use completions::CompletionsCmd;
 pub(crate) use config::ConfigCmd;
 pub(crate) use contract::ContractsCmd;
@@ -55,6 +57,7 @@ pub(crate) const TRANSFER_SUBCOMMAND: &str = "transfer";
 pub(crate) const COMPLETIONS_SUBCOMMAND: &str = "completions";
 pub(crate) const UPGRADE_SUBCOMMAND: &str = "upgrade";
 pub(crate) const UPGRADE_CHILDREN_SUBCOMMAND: &str = "upgrade-children";
+pub(crate) const CHILD_SUBCOMMAND: &str = "child";
 
 /// OdraCommand is a trait that represents a command that can be run in the Odra CLI.
 pub(crate) trait OdraCommand {

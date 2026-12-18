@@ -152,6 +152,16 @@ impl ModuleStructIR {
         self.config.factory
     }
 
+    /// `factory = SomeFactory`: the factory the module is a child of.
+    pub fn factory_parent(&self) -> Option<syn::Ident> {
+        self.config.factory_parent.clone()
+    }
+
+    /// `factory_of = Child`: the child type of a factory with its own logic.
+    pub fn factory_of(&self) -> Option<syn::Path> {
+        self.config.factory_of.clone()
+    }
+
     /// The `name = ".."`, when given.
     pub fn contract_name(&self) -> Option<String> {
         self.config.name.clone()
