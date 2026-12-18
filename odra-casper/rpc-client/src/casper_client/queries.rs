@@ -176,15 +176,19 @@ impl super::CasperClient {
     /// Returns the balance of an account or a contract.
     ///
     /// A contract that has not moved CSPR yet has no main purse (Odra creates it on first use), so
-    /// its balance is zero, as `self_balance` answers on chain.
+    /// its balance is zero, as `self_balance` answers on chain. An account that is not on chain
+    /// yet (a new key, before the first transfer to it) holds nothing either: zero, not an error.
     pub fn get_balance(&self, address: &Address) -> Result<U512> {
         block_on(self.get_balance_async(address))
     }
 
     /// Returns the balance of an account or a contract, see [Self::get_balance].
     pub async fn get_balance_async(&self, address: &Address) -> Result<U512> {
-        let Some(main_purse) = self.get_main_purse_maybe(address).await? else {
-            return Ok(U512::zero());
+        let main_purse = match self.main_purse_lookup(address).await? {
+            Some(Some(main_purse)) => main_purse,
+            Some(None) => return Ok(U512::zero()),
+            None if matches!(address, Address::Account(_)) => return Ok(U512::zero()),
+            None => return Err(self.not_on_chain(address))
         };
         let state_root_hash = self.get_state_root_hash_digest().await?;
         let response = retry_on_rate_limit("state_get_balance", || {
@@ -220,10 +224,14 @@ impl super::CasperClient {
     /// The main purse of an account or a contract; `Ok(None)` for a contract that exists but has
     /// no `__contract_main_purse` yet. An address that does not exist on chain is an error.
     async fn get_main_purse_maybe(&self, address: &Address) -> Result<Option<URef>> {
-        let maybe_purse_uref = self
-            .query_global_state_maybe(address.as_key(), None)
-            .await?;
-        let purse_uref_value = maybe_purse_uref.ok_or_else(|| match address {
+        self.main_purse_lookup(address)
+            .await?
+            .ok_or_else(|| self.not_on_chain(address))
+    }
+
+    /// Why nothing is stored under `address`.
+    fn not_on_chain(&self, address: &Address) -> crate::error::LivenetError {
+        match address {
             // An account is created on chain by the first transfer to it, so a key that was
             // just generated, or one used on another network, has no account yet.
             Address::Account(account_hash) => ClientError(format!(
@@ -236,9 +244,20 @@ impl super::CasperClient {
                 "Couldn't get purse uref for address: {:?}",
                 address.to_formatted_string()
             ))
-        })?;
+        }
+    }
 
-        match purse_uref_value {
+    /// The main purse of an account or a contract: `None` when nothing is stored under the
+    /// address, `Some(None)` for a contract that exists but has no `__contract_main_purse` yet.
+    async fn main_purse_lookup(&self, address: &Address) -> Result<Option<Option<URef>>> {
+        let Some(purse_uref_value) = self
+            .query_global_state_maybe(address.as_key(), None)
+            .await?
+        else {
+            return Ok(None);
+        };
+
+        let purse = match purse_uref_value {
             CLValue(value) => value.into_t().map(Some).map_err(|e| {
                 ClientError(format!(
                     "Failed to convert CLValue to URef for address: {:?}, error: {:?}",
@@ -268,7 +287,7 @@ impl super::CasperClient {
                     StoredValue::Contract(contract) => {
                         // Odra creates the purse the first time the contract needs it.
                         let Some(purse_key) = contract.named_keys().get(CONTRACT_MAIN_PURSE) else {
-                            return Ok(None);
+                            return Ok(Some(None));
                         };
                         purse_key.into_uref().map(Some).ok_or_else(|| {
                             ClientError(format!(
@@ -288,7 +307,8 @@ impl super::CasperClient {
                 "Getting main purse is not supported for: {:?}",
                 purse_uref_value
             )))
-        }
+        };
+        purse.map(Some)
     }
 
     /// Get the event bytes from storage
@@ -667,13 +687,19 @@ mod tests {
     }
 
     #[test]
-    fn an_address_that_does_not_exist_is_still_an_error() {
+    fn an_account_not_on_chain_yet_has_no_balance() {
         let (client, state_root_hash) = client();
         let account = Address::Account(AccountHash::new([9; 32]));
         client.cache_global_state(state_root_hash, account.as_key(), vec![], None);
         client.cache_global_state(state_root_hash, contract_address().as_key(), vec![], None);
 
-        let error = format!("{:?}", client.get_balance(&account).unwrap_err());
+        // A new key, before the first transfer to it: `balance_of` and `whoami` read zero.
+        assert_eq!(client.get_balance(&account).unwrap(), U512::zero());
+        // What needs the account's purse still says why there is none.
+        let error = format!(
+            "{:?}",
+            crate::utils::block_on(client.get_main_purse(&account)).unwrap_err()
+        );
         assert!(
             error.contains(&format!(
                 "Account account-hash-{} does not exist on casper-net-1",
