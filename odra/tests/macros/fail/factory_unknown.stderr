@@ -1,0 +1,27 @@
+error[E0425]: cannot find type `CounterFactroy` in this scope
+ --> tests/macros/fail/factory_unknown.rs:5:26
+  |
+5 | #[odra::module(factory = CounterFactroy)]
+  |                          ^^^^^^^^^^^^^^ not found in this scope
+  |
+help: you might be missing a type parameter
+  |
+5 | #[odra::module(factory = CounterFactroy<CounterFactroy>)]
+  |                                        ++++++++++++++++
+
+error[E0425]: cannot find type `CounterFactroy` in this scope
+  --> tests/macros/fail/factory_unknown.rs:10:26
+   |
+10 | #[odra::module(factory = CounterFactroy)]
+   |                          ^^^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `CounterFactroy` in this scope
+  --> tests/macros/fail/factory_unknown.rs:10:26
+   |
+10 | #[odra::module(factory = CounterFactroy)]
+   |                          ^^^^^^^^^^^^^^ not found in this scope
+   |
+help: you might be missing a type parameter
+   |
+10 | #[odra::module(factory = CounterFactroy<CounterFactroy>)]
+   |                                        ++++++++++++++++

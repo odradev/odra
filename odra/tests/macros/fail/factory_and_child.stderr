@@ -1,0 +1,19 @@
+error: a module is a factory (`factory = on` or `factory_of = Child`) or the child of one (`factory = SomeFactory`), not both
+ --> tests/macros/fail/factory_and_child.rs:4:26
+  |
+4 | #[odra::module(factory = Parent, factory_of = Child)]
+  |                          ^^^^^^
+
+error: a module is a factory (`factory = on` or `factory_of = Child`) or the child of one (`factory = SomeFactory`), not both
+ --> tests/macros/fail/factory_and_child.rs:9:30
+  |
+9 | #[odra::module(factory = on, factory_of = Child)]
+  |                              ^^^^^^^^^^
+
+warning: unused import: `odra::prelude::*`
+ --> tests/macros/fail/factory_and_child.rs:2:5
+  |
+2 | use odra::prelude::*;
+  |     ^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

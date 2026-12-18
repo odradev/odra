@@ -296,11 +296,13 @@ pub fn module_arg_bad_value(name: &str, span: Span) -> syn::Error {
     syn::Error::new(span, format!("`{name}` takes {what}; write `{example}`"))
 }
 
-/// `factory = <value>` with a value other than `on` or `off`.
-pub fn factory_not_on_or_off(value: &syn::Ident) -> syn::Error {
-    syn::Error::new_spanned(
-        value,
-        format!("`{value}` is not a `factory` value; write `factory = on` or `factory = off`")
+/// A module that is both a factory's child (`factory = SomeFactory`) and a factory
+/// (`factory = on` or `factory_of = Child`).
+pub fn factory_and_child(span: Span) -> syn::Error {
+    syn::Error::new(
+        span,
+        "a module is a factory (`factory = on` or `factory_of = Child`) or the child of one \
+         (`factory = SomeFactory`), not both"
     )
 }
 

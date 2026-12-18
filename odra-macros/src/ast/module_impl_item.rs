@@ -3,6 +3,7 @@ use crate::ast::contract_item::ContractItem;
 use crate::ast::contract_ref_item::RefItem;
 use crate::ast::entrypoints_item::HasEntrypointsImplItem;
 use crate::ast::exec_parts::ModuleExecPartsItem;
+use crate::ast::factory::child_item::{FactoryChildItem, FactoryOfItem};
 use crate::ast::factory::FactoryModuleImplItem;
 use crate::ast::parts_utils::OdraModuleCfgItem;
 use crate::ast::schema::{SchemaCustomTypesItem, SchemaEntrypointsItem};
@@ -30,7 +31,9 @@ pub struct ModuleImplItem {
     blueprint: OdraModuleCfgItem<BlueprintItem>,
     schema_entrypoints: SchemaEntrypointsItem,
     schema_custom_types: SchemaCustomTypesItem,
-    factory: FactoryModuleImplItem
+    factory: FactoryModuleImplItem,
+    factory_child: FactoryChildItem,
+    factory_of: FactoryOfItem
 }
 
 impl TryFrom<&ModuleImplIR> for ModuleImplItem {
@@ -54,7 +57,9 @@ impl TryFrom<&ModuleImplIR> for ModuleImplItem {
             blueprint: OdraModuleCfgItem::try_from(ir)?,
             schema_entrypoints: SchemaEntrypointsItem::try_from(ir)?,
             schema_custom_types: SchemaCustomTypesItem::try_from(ir)?,
-            factory: FactoryModuleImplItem::try_from(ir)?
+            factory: FactoryModuleImplItem::try_from(ir)?,
+            factory_child: FactoryChildItem::try_from(ir)?,
+            factory_of: FactoryOfItem::try_from(ir)?
         })
     }
 }
@@ -74,7 +79,9 @@ impl ToTokens for ModuleImplItem {
             blueprint,
             schema_entrypoints,
             schema_custom_types,
-            factory
+            factory,
+            factory_child,
+            factory_of
         } = self;
         tokens.extend(quote! {
             #self_code
@@ -90,6 +97,8 @@ impl ToTokens for ModuleImplItem {
             #schema_entrypoints
             #schema_custom_types
             #factory
+            #factory_child
+            #factory_of
         });
     }
 }
