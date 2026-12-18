@@ -1,0 +1,37 @@
+[package]
+name = "odra-casper-signing"
+description = "Collects the signatures of a Casper transaction made on several machines (multisig)."
+
+authors = { workspace = true }
+edition = { workspace = true }
+homepage = { workspace = true }
+license = { workspace = true }
+readme = "README.md"
+repository = { workspace = true }
+version = { workspace = true }
+
+[features]
+# The CSPR.cloud awaiting transaction API as a SigningTransport (blocking HTTP, no async runtime).
+cspr-cloud = ["dep:ureq"]
+
+[dependencies]
+# casper-types and, with cspr-cloud, the blocking ureq: no async runtime, so cargo-odra can use it
+# as well as odra-cli.
+casper-types = { workspace = true, features = ["std"] }
+odra-casper-account-manager = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+thiserror = { workspace = true }
+ureq = { workspace = true, optional = true }
+
+[[example]]
+name = "awaiting_unsigned"
+required-features = ["cspr-cloud"]
+
+[lints.rust]
+missing_docs = "warn"
+
+[dev-dependencies]
+# SecretKey::from_file for the testnet example.
+casper-types = { workspace = true, features = ["std-fs-io"] }
+# The workspace's `cargo test` and `cargo clippy` build the cspr-cloud transport and its tests too.
+odra-casper-signing = { path = ".", features = ["cspr-cloud"] }

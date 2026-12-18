@@ -1,0 +1,5 @@
+error: `#[odra::odra_error]` goes on an enum, one variant per error; this is a struct
+ --> tests/macros/fail/odra_error_on_struct.rs:2:12
+  |
+2 | pub struct Error {
+  |            ^^^^^

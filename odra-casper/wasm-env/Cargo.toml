@@ -13,8 +13,6 @@ version = { workspace = true }
 [dependencies]
 odra-core = { workspace = true }
 
-lazy_static = { workspace = true, features = ["spin_no_std"] }
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 casper-contract = { workspace = true, default-features = false }
 ink_allocator = { version = "5.0.0", default-features = false }
@@ -30,3 +28,5 @@ missing_docs = "warn"
 [features]
 default = []
 disable-allocator = []
+# Compiles `ContractEnv::debug` into `casper_print`; for wasm run on the test VM, not for production.
+test-support = ["casper-contract/test-support"]

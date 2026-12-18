@@ -1,31 +1,50 @@
 //! A module providing functionality for defining the Casper Contract Schema.
 //!
-//! It includes traits for defining entrypoints, events, custom types, and errors, as well as functions
-//! for creating various schema elements such as arguments, entrypoints, struct members, enum variants, custom types,
-//! events, and errors.
+//! It includes traits for defining entrypoints, events, custom types, errors and the storage layout, as well
+//! as functions for creating various schema elements such as arguments, entrypoints, struct members, enum
+//! variants, custom types, events, and errors.
 use std::{collections::BTreeSet, env, path::PathBuf};
 
 pub use casper_contract_schema;
 use casper_contract_schema::{
     Access, Argument, CallMethod, ContractSchema, CustomType, Entrypoint, EnumVariant, Event,
-    NamedCLType, StructMember, UserError
+    NamedCLType, StructMember, Toolkit, UserError
 };
 
 use convert_case::{Boundary, Case, Casing};
 
 use odra_core::args::EntrypointArgument;
+use odra_core::module::SubModule;
 
-const CCSV: u8 = 1;
+/// The version of the [ContractSchema] format, bumped on breaking changes so readers (e.g.
+/// `odra-storage-reader`) can reject schema files they cannot read.
+pub const CONTRACT_SCHEMA_VERSION: u8 = 1;
+/// The version of Odra the contract is built with (odra-schema is versioned together with odra).
+const ODRA_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(feature = "codec")]
+pub mod codec;
 mod custom_type;
+mod storage_layout;
 mod ty;
 
+pub use casper_contract_schema::{KeyEncoding, StorageField, StorageKind};
+pub use storage_layout::{
+    dictionary, named_key, readable_fields, resolve_storage, resolve_storage_with, FieldStorage,
+    ReadableField, SchemaStorageLayout, StorageLayoutError, StorageLocation, StorageQuery
+};
 pub use ty::NamedCLTyped;
 
 /// Trait representing schema entrypoints.
 pub trait SchemaEntrypoints {
     /// Returns a vector of [Entrypoint]s.
     fn schema_entrypoints() -> Vec<Entrypoint>;
+
+    /// The `#[odra(offchain)]` functions of the module: callable on the host (tests, scripts,
+    /// odra-cli), never deployed, so not part of the contract schema.
+    fn schema_offchain_entrypoints() -> Vec<Entrypoint> {
+        Vec::new()
+    }
 }
 
 /// Trait representing schema events.
@@ -80,17 +99,38 @@ pub fn entry_point<T: NamedCLTyped>(
     name: &str,
     description: &str,
     is_mutable: bool,
+    is_payable: bool,
     arguments: Vec<Argument>
 ) -> Entrypoint {
     Entrypoint {
         name: name.into(),
         description: Some(description.to_string()),
         is_mutable,
+        is_payable,
         arguments,
         return_ty: T::ty().into(),
         is_contract_context: true,
         access: Access::Public
     }
+}
+
+/// Returns the description of the `name` entry point of the submodule a `delegate!` block
+/// forwards to, or `fallback` if the submodule does not describe it.
+///
+/// The `#[odra::module]` macro cannot see the submodule's source, so the description is looked
+/// up in the submodule's [SchemaEntrypoints] instead. The closure is never called: it only lets
+/// the compiler infer the submodule type `M` from the delegation target, e.g. `|m| &m.metadata`.
+pub fn delegated_description<P, M: SchemaEntrypoints>(
+    _target: impl FnOnce(&P) -> &SubModule<M>,
+    name: &str,
+    fallback: &str
+) -> String {
+    M::schema_entrypoints()
+        .into_iter()
+        .find(|ep| ep.name == name)
+        .and_then(|ep| ep.description)
+        .filter(|description| !description.is_empty())
+        .unwrap_or_else(|| fallback.to_string())
 }
 
 /// Creates a new struct member.
@@ -162,22 +202,86 @@ pub fn error(name: &str, description: &str, discriminant: u16) -> UserError {
     }
 }
 
+/// Checks that no two errors of a contract share a code. The error names the code and the errors
+/// that use it.
+///
+/// A contract reverts with a bare number (`User error: 1`), and the errors of all the modules it
+/// is composed of share one range of codes. When two of them use the same code, neither a test
+/// nor the livenet error decoding can tell which module reverted.
+///
+/// `errors` are the contract's, as [SchemaErrors::schema_errors] returns them: an error enum
+/// reached through several modules is listed once there, so it does not collide with itself.
+pub fn validate_error_codes(errors: &[UserError]) -> Result<(), String> {
+    let mut by_code: std::collections::BTreeMap<u16, Vec<&UserError>> = Default::default();
+    for error in errors {
+        let same_code = by_code.entry(error.discriminant).or_default();
+        if !same_code.contains(&error) {
+            same_code.push(error);
+        }
+    }
+    let collisions = by_code
+        .into_iter()
+        .filter(|(_, errors)| errors.len() > 1)
+        .map(|(code, errors)| {
+            let same_names = errors.iter().all(|error| error.name == errors[0].name);
+            let names = errors
+                .iter()
+                .map(|error| match (&error.description, same_names) {
+                    // Two enums may name a variant alike; the description tells them apart.
+                    (Some(description), true) => format!("`{}` ({})", error.name, description),
+                    _ => format!("`{}`", error.name)
+                })
+                .collect::<Vec<_>>();
+            format!("error code {} is shared by {}", code, names.join(" and "))
+        })
+        .collect::<Vec<_>>();
+    if collisions.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}; a failed call reports only the code, so these errors cannot be told apart. The \
+         errors of all the modules of a contract share one range of codes: give each error its \
+         own discriminant",
+        collisions.join("; ")
+    ))
+}
+
+/// Panics if two errors of contract `contract` share a code, see [validate_error_codes].
+///
+/// Called when the schema of a contract is generated, so `cargo odra schema` and
+/// `cargo odra build` stop on it before the contract is built.
+pub fn assert_error_codes_are_unique(contract: &str, errors: &[UserError]) {
+    if let Err(error) = validate_error_codes(errors) {
+        panic!("Contract `{}`: {}", contract, error);
+    }
+}
+
 /// Creates an instance of [ContractSchema].
 ///
 /// A contract schema is a representation of a smart contract's schema. It includes information about
-/// the contract's metadata, entrypoints, events, custom types, and errors.
-pub fn schema<T: SchemaEntrypoints + SchemaEvents + SchemaCustomTypes + SchemaErrors>(
+/// the contract's metadata, entrypoints, events, custom types, errors and the storage layout.
+///
+/// The custom types are collected from the entrypoints, the events and the storage, so a type that
+/// is only stored and never passed to or returned from an entrypoint is described as well.
+pub fn schema<T>(
     module_name: &str,
     contract_name: &str,
     contract_version: &str,
     authors: Vec<String>,
     repository: &str,
     homepage: &str
-) -> ContractSchema {
+) -> ContractSchema
+where
+    T: SchemaEntrypoints + SchemaEvents + SchemaCustomTypes + SchemaErrors + SchemaStorageLayout
+{
     let entry_points = T::schema_entrypoints();
     let events = T::schema_events();
     let errors = T::schema_errors();
-    let types = BTreeSet::from_iter(T::schema_types())
+    assert_error_codes_are_unique(contract_name, &errors);
+    let types = T::schema_types()
+        .into_iter()
+        .chain(<T as SchemaStorageLayout>::custom_types())
+        .collect::<BTreeSet<_>>()
         .into_iter()
         .flatten()
         .collect();
@@ -206,8 +310,12 @@ pub fn schema<T: SchemaEntrypoints + SchemaEvents + SchemaCustomTypes + SchemaEr
     };
 
     ContractSchema {
-        casper_contract_schema_version: CCSV,
+        casper_contract_schema_version: CONTRACT_SCHEMA_VERSION,
         toolchain: env!("RUSTC_VERSION").to_string(),
+        toolkit: Toolkit {
+            name: "Odra".to_string(),
+            version: ODRA_VERSION.to_string()
+        },
         contract_name: contract_name.to_string(),
         contract_version: contract_version.to_string(),
         types,
@@ -217,7 +325,8 @@ pub fn schema<T: SchemaEntrypoints + SchemaEvents + SchemaCustomTypes + SchemaEr
         authors,
         repository,
         homepage,
-        errors
+        errors,
+        storage: T::storage_kind()
     }
 }
 
@@ -335,10 +444,12 @@ mod test {
     #[test]
     fn test_entry_point() {
         let arg = super::argument::<u32>("arg1");
-        let entry_point = super::entry_point::<u32>("entry1", "description", true, vec![arg]);
+        let entry_point =
+            super::entry_point::<u32>("entry1", "description", true, false, vec![arg]);
         assert_eq!(entry_point.name, "entry1");
         assert_eq!(entry_point.description, Some("description".to_string()));
         assert!(entry_point.is_mutable);
+        assert!(!entry_point.is_payable);
         assert_eq!(entry_point.arguments.len(), 1);
         assert_eq!(
             entry_point.return_ty,
@@ -415,6 +526,81 @@ mod test {
     }
 
     #[test]
+    fn error_codes_of_a_contract_must_differ() {
+        use super::{error, validate_error_codes};
+
+        let not_an_owner = || error("NotAnOwner", "The caller is not the owner", 1);
+        let paused = || error("Paused", "The contract is paused", 2);
+        assert_eq!(validate_error_codes(&[]), Ok(()));
+        assert_eq!(validate_error_codes(&[not_an_owner(), paused()]), Ok(()));
+        // The same error listed twice is one error.
+        assert_eq!(
+            validate_error_codes(&[not_an_owner(), not_an_owner()]),
+            Ok(())
+        );
+
+        let message = validate_error_codes(&[
+            not_an_owner(),
+            paused(),
+            error("InsufficientBalance", "Not enough tokens", 1),
+            error("Expired", "Too late", 2),
+            error("Fine", "Its own code", 3)
+        ])
+        .unwrap_err();
+        assert!(
+            message.starts_with(
+                "error code 1 is shared by `NotAnOwner` and `InsufficientBalance`; \
+                 error code 2 is shared by `Paused` and `Expired`; a failed call"
+            ),
+            "{message}"
+        );
+
+        // Variants of the same name in two enums are told apart by their descriptions.
+        let message = validate_error_codes(&[
+            not_an_owner(),
+            error("NotAnOwner", "Only the owner may pause", 1)
+        ])
+        .unwrap_err();
+        assert!(
+            message.starts_with(
+                "error code 1 is shared by `NotAnOwner` (The caller is not the owner) and \
+                 `NotAnOwner` (Only the owner may pause);"
+            ),
+            "{message}"
+        );
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "Contract `contract_name`: error code 7 is shared by `First` and `Second`"
+    )]
+    fn schema_of_a_contract_with_a_shared_error_code_is_refused() {
+        struct Colliding;
+        impl SchemaEntrypoints for Colliding {
+            fn schema_entrypoints() -> Vec<Entrypoint> {
+                vec![]
+            }
+        }
+        impl SchemaEvents for Colliding {}
+        impl SchemaCustomTypes for Colliding {}
+        impl SchemaErrors for Colliding {
+            fn schema_errors() -> Vec<UserError> {
+                vec![super::error("First", "", 7), super::error("Second", "", 7)]
+            }
+        }
+        impl SchemaStorageLayout for Colliding {
+            fn storage_kind() -> StorageKind {
+                StorageKind::module(vec![])
+            }
+
+            fn custom_types() -> Vec<Option<CustomType>> {
+                vec![]
+            }
+        }
+        super::schema::<Colliding>("module", "contract_name", "1", vec![], "", "");
+    }
+
+    #[test]
     fn test_schema() {
         struct TestSchema;
 
@@ -424,6 +610,7 @@ mod test {
                     "entry1",
                     "description",
                     true,
+                    false,
                     vec![super::argument::<u32>("arg1")]
                 )]
             }
@@ -453,6 +640,24 @@ mod test {
             }
         }
 
+        // `Stored` lives only in the storage, no entrypoint takes or returns it.
+        impl SchemaStorageLayout for TestSchema {
+            fn storage_kind() -> StorageKind {
+                StorageKind::module(vec![StorageField::new(
+                    "stored",
+                    1,
+                    StorageKind::value(NamedCLType::Custom("Stored".into()))
+                )])
+            }
+
+            fn custom_types() -> Vec<Option<CustomType>> {
+                vec![Some(custom_struct(
+                    "Stored",
+                    vec![struct_member::<u32>("value")]
+                ))]
+            }
+        }
+
         let schema = super::schema::<TestSchema>(
             "module_name",
             "contract_name",
@@ -464,12 +669,16 @@ mod test {
 
         assert_eq!(schema.contract_name, "contract_name");
         assert_eq!(schema.contract_version, "contract_version");
+        assert_eq!(schema.toolkit.name, "Odra");
+        assert_eq!(schema.toolkit.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(schema.authors, vec!["author".to_string()]);
         assert_eq!(schema.repository, Some("repository".to_string()));
         assert_eq!(schema.homepage, Some("homepage".to_string()));
         assert_eq!(schema.entry_points.len(), 1);
-        assert_eq!(schema.types.len(), 2);
+        assert_eq!(schema.types.len(), 3);
+        assert!(schema.types.iter().any(|t| t.name() == "Stored"));
         assert_eq!(schema.errors.len(), 0);
         assert_eq!(schema.events.len(), 1);
+        assert_eq!(schema.storage, TestSchema::storage_kind());
     }
 }

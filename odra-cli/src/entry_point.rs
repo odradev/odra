@@ -1,17 +1,20 @@
 #![allow(dead_code)]
 use clap::ArgMatches;
 use odra::prelude::{Address, OdraError};
-use odra::schema::casper_contract_schema::{Entrypoint, NamedCLType};
+use odra::schema::{
+    casper_contract_schema::{Entrypoint, NamedCLType},
+    codec::CustomTypeSet
+};
 use odra::VmError;
 use odra::{casper_types::U512, host::HostEnv, CallDef};
 
 use crate::cmd::args::{read_arg, Arg, ArgsError, ARG_PRINT_EVENTS};
+use crate::container;
 use crate::container::ContractProvider;
-use crate::custom_types::CustomTypeSet;
-use crate::{container, types};
 
 pub(crate) mod cmd_args;
-mod runtime_args;
+pub(crate) mod factory;
+pub(crate) mod runtime_args;
 mod utils;
 
 #[derive(Debug, thiserror::Error)]
@@ -25,7 +28,7 @@ pub enum CallError {
     #[error(transparent)]
     ArgsError(#[from] ArgsError),
     #[error(transparent)]
-    TypesError(#[from] types::Error),
+    TypesError(#[from] odra_schema::codec::Error),
     #[error("Contract not found")]
     ContractNotFound,
     #[error(transparent)]
@@ -38,7 +41,11 @@ pub enum CallError {
     #[error("No entry point found in contract '{contract_name}'")]
     NoEntryPointFound { contract_name: String },
     #[error("Invalid gas value: {0}")]
-    InvalidGasValue(String)
+    InvalidGasValue(String),
+    #[error("Decoding error: {0}")]
+    DecodingError(#[from] odra_schema::codec::DecodeError),
+    #[error("Invalid arg value: {0:?}")]
+    CLValueError(odra::casper_types::CLValueError)
 }
 
 /// The outcome of a contract call: the decoded return value plus any events captured when
@@ -58,17 +65,24 @@ pub(crate) struct ContractEvents {
     pub events: Vec<String>
 }
 
+/// Calls `entry_point` of the contract `contract_name`. For a factory (`is_factory`) the call
+/// carries the `odra_cfg_*` arguments its generated ref would add.
 pub fn call<T: ContractProvider>(
     env: &HostEnv,
     contract_name: &str,
     entry_point: &Entrypoint,
+    is_factory: bool,
     args: &ArgMatches,
     types: &CustomTypeSet,
     contract_provider: &T
 ) -> Result<CallOutcome, CallError> {
     let amount = read_arg::<U512>(args, Arg::AttachedValue).unwrap_or_default();
 
-    let runtime_args = runtime_args::compose(entry_point, args, types)?;
+    let mut runtime_args = runtime_args::compose(entry_point, args, types)?;
+    if is_factory {
+        factory::insert_cfg_args(&entry_point.name, &mut runtime_args)
+            .map_err(CallError::CLValueError)?;
+    }
     let contract_address = contract_provider
         .address_by_name(contract_name)
         .ok_or(CallError::ContractNotFound)?;
@@ -105,7 +119,7 @@ pub fn call<T: ContractProvider>(
         Vec::new()
     };
 
-    let result = types::decode(bytes.inner_bytes(), ty, types)?;
+    let result = odra_schema::codec::decode(bytes.inner_bytes(), ty, types)?;
     Ok(CallOutcome {
         result: result.0,
         events
@@ -129,7 +143,7 @@ fn collect_events<T: ContractProvider>(
         }
         let decoded = events
             .iter()
-            .map(|event| types::decode_event(event, types))
+            .map(|event| odra_schema::codec::decode_event(event, types))
             .collect::<Result<Vec<_>, _>>()?;
         grouped.push(ContractEvents {
             contract: deployed_contract.key_name(),

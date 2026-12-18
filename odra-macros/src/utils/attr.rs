@@ -1,47 +1,35 @@
 use syn::parse_quote;
 
-pub fn not_wasm32() -> syn::Attribute {
-    parse_quote!(#[cfg(not(target_arch = "wasm32"))])
-}
-
-pub fn wasm32() -> syn::Attribute {
-    parse_quote!(#[cfg(target_arch = "wasm32")])
-}
-
 pub fn odra_module(name: &str) -> syn::Attribute {
-    parse_quote!(#[cfg(odra_module = #name)])
+    odra_module_of_crate(&current_crate_name(), name)
 }
 
-pub fn no_mangle() -> syn::Attribute {
-    parse_quote!(#[no_mangle])
+fn odra_module_of_crate(crate_name: &str, name: &str) -> syn::Attribute {
+    let qualified = format!("{}::{}", crate_name, name);
+    parse_quote!(#[cfg(any(odra_module = #name, odra_module = #qualified))])
 }
 
-pub fn inline() -> syn::Attribute {
-    parse_quote!(#[inline])
+/// The `#[cfg(..)]` attributes among `attrs`, to be copied onto everything the macro generates
+/// for the item they are on, so that the generated code goes away with the item.
+pub fn cfg_attrs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {
+    attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("cfg"))
+        .cloned()
+        .collect()
 }
 
-pub fn automatically_derived() -> syn::Attribute {
-    parse_quote!(#[automatically_derived])
+/// The name of the crate the macro is currently expanding in, with `-` already replaced by `_`
+/// by cargo.
+///
+/// `CARGO_CRATE_NAME` is the only environment variable the macros read: proc macros run inside
+/// the `rustc` invocation cargo sets up, so it is always present in a cargo build and tells the
+/// macro which crate defines the module. That lets the generated wasm parts be gated by a
+/// crate-qualified `odra_module` value, so two crates defining a module of the same name do not
+/// both compile their entry points into a single wasm.
+pub(crate) fn current_crate_name() -> String {
+    std::env::var("CARGO_CRATE_NAME").unwrap_or_else(|_| "unknown_crate".to_string())
 }
 
-pub fn derive_into_runtime_args() -> syn::Attribute {
-    parse_quote!(#[derive(odra::IntoRuntimeArgs)])
-}
-
-pub fn init_args_docs(name: String) -> syn::Attribute {
-    let name = format!(" [{}] contract constructor arguments.", name);
-    parse_quote!(#[doc = #name])
-}
-
-pub fn upgrade_args_docs(name: String) -> syn::Attribute {
-    let name = format!(" [{}] contract upgrade arguments.", name);
-    parse_quote!(#[doc = #name])
-}
-
-pub fn missing_docs() -> syn::Attribute {
-    parse_quote!(#[allow(missing_docs)])
-}
-
-pub fn common_derive_attr() -> syn::Attribute {
-    parse_quote!(#[derive(Clone, PartialEq, Eq, Debug)])
-}
+#[cfg(test)]
+mod tests;

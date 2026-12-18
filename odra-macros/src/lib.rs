@@ -1,9 +1,8 @@
 #![doc = "This crate provides a set of macros and derive attributes to simplify the process of writing"]
 #![doc = "smart contracts for the Odra platform."]
-#![feature(box_patterns)]
 use crate::utils::IntoCode;
 use ast::*;
-use ir::{ModuleImplIR, ModuleStructIR, TypeIR};
+use ir::{errors, ModuleImplIR, ModuleStructIR, TypeIR};
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 
@@ -12,14 +11,6 @@ mod ir;
 #[cfg(test)]
 mod test_utils;
 mod utils;
-
-macro_rules! span_error {
-    ($span:ident, $msg:expr) => {
-        syn::Error::new(syn::spanned::Spanned::span(&$span), $msg)
-            .to_compile_error()
-            .into()
-    };
-}
 
 /// Core element of the Odra framework, entry point for writing smart contracts.
 ///
@@ -31,30 +22,44 @@ macro_rules! span_error {
 /// The macro produces all the required code to use the module as a standalone smart contract.
 #[proc_macro_attribute]
 pub fn module(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let attr: TokenStream2 = attr.into();
-    let item: TokenStream2 = item.into();
-    if let Ok(ir) = ModuleImplIR::try_from((&attr, &item)) {
-        return ModuleImplItem::try_from(&ir).into_code();
-    }
-    if let Ok(ir) = ModuleStructIR::try_from((&attr, &item)) {
-        return ModuleStructItem::try_from(&ir).into_code();
-    }
-    span_error!(item, "Struct or impl block expected")
+    expand_module::<ModuleStructItem, ModuleImplItem>(attr, item, errors::module_on_other_item)
 }
 
 /// Implements boilerplate for a factory module.
 #[proc_macro_attribute]
 pub fn factory(attr: TokenStream, item: TokenStream) -> TokenStream {
-    let attr: TokenStream2 = attr.into();
-    let item: TokenStream2 = item.into();
+    expand_module::<FactoryModuleStructItem, FactoryModuleImplItem>(
+        attr,
+        item,
+        errors::factory_on_other_item
+    )
+}
 
-    if let Ok(ir) = ModuleStructIR::try_from((&attr, &item)) {
-        return FactoryModuleStructItem::try_from(&ir).into_code();
+/// Expands a module-like macro: the struct is emitted by `S`, the impl block by `I`, and
+/// anything else is reported with `on_other_item`.
+fn expand_module<S, I>(
+    attr: TokenStream,
+    item: TokenStream,
+    on_other_item: fn(&syn::Item) -> syn::Error
+) -> TokenStream
+where
+    S: for<'a> TryFrom<&'a ModuleStructIR, Error = syn::Error> + quote::ToTokens,
+    I: for<'a> TryFrom<&'a ModuleImplIR, Error = syn::Error> + quote::ToTokens
+{
+    let attr: TokenStream2 = attr.into();
+    let item = match syn::parse2::<syn::Item>(item.into()) {
+        Ok(item) => item,
+        Err(e) => return e.to_compile_error().into()
+    };
+    match item {
+        syn::Item::Struct(code) => ModuleStructIR::try_new(&attr, code)
+            .and_then(|ir| S::try_from(&ir))
+            .into_code(),
+        syn::Item::Impl(code) => ModuleImplIR::try_new_impl(&attr, code)
+            .and_then(|ir| I::try_from(&ir))
+            .into_code(),
+        other => on_other_item(&other).to_compile_error().into()
     }
-    if let Ok(ir) = ModuleImplIR::try_from((&attr, &item)) {
-        return FactoryModuleImplItem::try_from(&ir).into_code();
-    }
-    span_error!(item, "Struct or impl block expected")
 }
 
 /// Implements boilerplate for a type to be used in an Odra module.
@@ -63,21 +68,19 @@ pub fn factory(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// cloning and [HasEvents](../odra_core/contract_def/trait.HasEvents.html) trait.
 #[proc_macro_attribute]
 pub fn odra_type(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let item = item.into();
-    if let Ok(ir) = TypeIR::try_from(&item) {
-        return OdraTypeAttrItem::try_from(&ir).into_code();
-    }
-    span_error!(item, "Struct or Enum expected")
+    syn::parse2::<syn::Item>(item.into())
+        .and_then(TypeIR::try_new)
+        .and_then(|ir| OdraTypeAttrItem::try_from(&ir))
+        .into_code()
 }
 
 /// Implements `Into<OdraError>` for an error enum.
 #[proc_macro_attribute]
 pub fn odra_error(_attr: TokenStream, item: TokenStream) -> TokenStream {
-    let item = item.into();
-    if let Ok(ir) = TypeIR::try_from(&item) {
-        return OdraErrorAttrItem::try_from(&ir).into_code();
-    }
-    span_error!(item, "Struct or Enum expected")
+    syn::parse2::<syn::Item>(item.into())
+        .and_then(TypeIR::try_new)
+        .and_then(|ir| OdraErrorAttrItem::try_from(&ir))
+        .into_code()
 }
 
 /// Provides implementation of a reference to an external contract.
@@ -88,18 +91,51 @@ pub fn odra_error(_attr: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn external_contract(attr: TokenStream, item: TokenStream) -> TokenStream {
     let attr: TokenStream2 = attr.into();
-    let item: TokenStream2 = item.into();
+    let item = match syn::parse2::<syn::Item>(item.into()) {
+        Ok(item) => item,
+        Err(e) => return e.to_compile_error().into()
+    };
+    match item {
+        syn::Item::Trait(code) => ModuleImplIR::try_new_trait(&attr, code)
+            .and_then(|ir| ExternalContractImpl::try_from(&ir))
+            .into_code(),
+        syn::Item::Impl(code) => errors::external_contract_on_impl(&code)
+            .to_compile_error()
+            .into(),
+        other => errors::external_contract_on_other_item(&other)
+            .to_compile_error()
+            .into()
+    }
+}
 
-    if syn::parse2::<syn::ItemImpl>(item.clone()).is_ok() {
-        return span_error!(
-            attr,
-            "#[external_contract] can be only applied to trait only"
-        );
+/// Adds the same helper functions to the generated `XxxContractRef` and `XxxHostRef`.
+///
+/// Apply it to an inherent impl block named after a module or an `#[odra::external_contract]`
+/// trait. The block is not emitted for `Xxx` itself: its items are copied into
+/// `impl XxxContractRef` and into `impl XxxHostRef` (the latter only outside wasm), so a
+/// helper written once can be called with method syntax in a contract and in a test.
+///
+/// ```ignore
+/// #[odra::ref_helpers]
+/// impl NameToken {
+///     pub fn metadata_by_hash(&self, hash: String) -> String {
+///         self.metadata(Maybe::None, Maybe::Some(hash))
+///     }
+/// }
+/// ```
+///
+/// The bodies may use only what both refs have - the entry points. A helper calling an entry point
+/// that takes `&mut self` has to take `&mut self` too.
+#[proc_macro_attribute]
+pub fn ref_helpers(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let attr: TokenStream2 = attr.into();
+    if !attr.is_empty() {
+        return errors::ref_helpers_with_args(&attr)
+            .to_compile_error()
+            .into();
     }
-    match ModuleImplIR::try_from((&attr, &item)) {
-        Ok(ir) => ExternalContractImpl::try_from(&ir).into_code(),
-        Err(e) => e.to_compile_error().into()
-    }
+    let item: TokenStream2 = item.into();
+    RefHelpersItem::try_from(&item).into_code()
 }
 
 /// This macro is used to implement the boilerplate code for the event and contract schema.
@@ -111,36 +147,44 @@ pub fn event(_attr: TokenStream, input: TokenStream) -> TokenStream {
 
 /// Implements `Into<odra::casper_types::RuntimeArgs>` for a struct.
 ///
-/// This macro is used to convert a struct into a `RuntimeArgs` object.
-/// If applied to an enum or a union type, it will panic.
+/// This macro is used to convert a struct into a `RuntimeArgs` object, one named field per
+/// argument. Applied to an enum, a union or a tuple struct, it is a compile error.
 #[proc_macro_derive(IntoRuntimeArgs)]
 pub fn derive_into_runtime_args(item: TokenStream) -> TokenStream {
     let item = syn::parse_macro_input!(item as syn::DeriveInput);
-    let args_ident = syn::Ident::new("args", item.ident.span());
-    match item {
-        syn::DeriveInput {
-            ident,
-            data: syn::Data::Struct(syn::DataStruct { fields, .. }),
-            ..
-        } => {
-            let fields = fields
-                .into_iter()
-                .map(|f| {
-                    let name = f.ident.unwrap();
-                    quote::quote!(odra::args::EntrypointArgument::insert_runtime_arg(self.#name, stringify!(#name), &mut #args_ident);)
-                })
-                .collect::<proc_macro2::TokenStream>();
-            let res = quote::quote! {
-                impl Into<odra::casper_types::RuntimeArgs> for #ident {
-                    fn into(self) -> odra::casper_types::RuntimeArgs {
-                        let mut #args_ident = odra::casper_types::RuntimeArgs::new();
-                        #fields
-                        #args_ident
-                    }
-                }
-            };
-            res.into()
+    into_runtime_args(&item).into_code()
+}
+
+fn into_runtime_args(item: &syn::DeriveInput) -> syn::Result<TokenStream2> {
+    let syn::Data::Struct(syn::DataStruct { fields, .. }) = &item.data else {
+        return Err(errors::runtime_args_on_non_struct(item));
+    };
+    let names = match fields {
+        syn::Fields::Named(named) => named.named.iter().filter_map(|f| f.ident.as_ref()),
+        syn::Fields::Unnamed(_) => return Err(errors::runtime_args_on_unnamed_fields(fields)),
+        syn::Fields::Unit => return Ok(into_runtime_args_impl(&item.ident, [].into_iter()))
+    };
+    Ok(into_runtime_args_impl(&item.ident, names))
+}
+
+fn into_runtime_args_impl<'a>(
+    ident: &syn::Ident,
+    names: impl Iterator<Item = &'a syn::Ident>
+) -> TokenStream2 {
+    let args_ident = syn::Ident::new("args", ident.span());
+    // The argument's name is the field's, without the `r#` of a raw identifier, as an entry point
+    // names its arguments.
+    let inserts = names.map(|name| {
+        let arg_name = syn::ext::IdentExt::unraw(name).to_string();
+        quote::quote!(odra::args::EntrypointArgument::insert_runtime_arg(self.#name, #arg_name, &mut #args_ident);)
+    });
+    quote::quote! {
+        impl Into<odra::casper_types::RuntimeArgs> for #ident {
+            fn into(self) -> odra::casper_types::RuntimeArgs {
+                let mut #args_ident = odra::casper_types::RuntimeArgs::new();
+                #(#inserts)*
+                #args_ident
+            }
         }
-        _ => panic!("Struct expected")
     }
 }

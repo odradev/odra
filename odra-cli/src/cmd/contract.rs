@@ -7,11 +7,11 @@ use odra::schema::{SchemaCustomTypes, SchemaEntrypoints, SchemaEvents};
 use odra::OdraContract;
 use odra::{contract_def::HasIdent, host::HostEnv};
 
+use odra_schema::codec::CustomTypeSet;
 use serde_derive::Serialize;
 
 use crate::cmd::args::Arg;
 use crate::cmd::{CmdOutput, CONTRACTS_SUBCOMMAND};
-use crate::custom_types::CustomTypeSet;
 use crate::entry_point::{self, ContractEvents};
 use crate::{log, DeployedContractsContainer};
 
@@ -91,10 +91,29 @@ impl ContractCmd {
     ) -> Self {
         let contract_name = T::HostRef::ident();
         let package_name = package_name.unwrap_or(T::HostRef::ident());
-        let entry_points = T::schema_entrypoints()
+        let schema_entry_points = T::schema_entrypoints();
+        let is_factory = entry_point::factory::is_factory(&schema_entry_points);
+        let entry_points = schema_entry_points
             .into_iter()
-            .filter(|entry_point| entry_point.name != "init")
-            .map(|entry_point| CallCmd::new::<T>(entry_point, package_name.clone()))
+            // `init` is called by the deploy script, `upgrade` by the `upgrade` command and
+            // `batch_upgrade_child_contract`, whose arguments the schema does not describe, by the
+            // `upgrade-children` command.
+            .filter(|entry_point| {
+                !matches!(
+                    entry_point.name.as_str(),
+                    "init" | "upgrade" | entry_point::factory::BATCH_UPGRADE_CHILD_CONTRACT
+                )
+            })
+            .map(|entry_point| {
+                CallCmd::new::<T>(entry_point, package_name.clone(), false, is_factory)
+            })
+            .chain(
+                T::schema_offchain_entrypoints()
+                    .into_iter()
+                    .map(|entry_point| {
+                        CallCmd::new::<T>(entry_point, package_name.clone(), true, false)
+                    })
+            )
             .collect::<Vec<_>>();
         ContractCmd {
             contract_name,
@@ -150,13 +169,19 @@ impl From<&ContractCmd> for Command {
 struct CallCmd {
     package_name: String,
     entry_point: Entrypoint,
-    custom_types: BTreeSet<CustomType>
+    custom_types: BTreeSet<CustomType>,
+    /// An `#[odra(offchain)]` function: runs on the host, costs no gas.
+    offchain: bool,
+    /// An entry point of a factory, whose calls carry `odra_cfg_*` arguments.
+    is_factory: bool
 }
 
 impl CallCmd {
     pub fn new<T: SchemaEntrypoints + OdraContract + SchemaCustomTypes + SchemaEvents>(
         entry_point: Entrypoint,
-        package_name: String
+        package_name: String,
+        offchain: bool,
+        is_factory: bool
     ) -> Self {
         let mut custom_types = BTreeSet::new();
         custom_types.extend(T::schema_types().into_iter().flatten());
@@ -164,7 +189,9 @@ impl CallCmd {
         CallCmd {
             package_name,
             entry_point,
-            custom_types
+            custom_types,
+            offchain,
+            is_factory
         }
     }
 }
@@ -183,7 +210,15 @@ impl OdraCommand for CallCmd {
         let entry_point = &self.entry_point;
         let contract_name = &self.package_name;
 
-        let outcome = entry_point::call(env, contract_name, entry_point, args, types, container)?;
+        let outcome = entry_point::call(
+            env,
+            contract_name,
+            entry_point,
+            self.is_factory,
+            args,
+            types,
+            container
+        )?;
         Ok(CallResultReport {
             contract: contract_name.clone(),
             entry_point: entry_point.name.clone(),
@@ -253,8 +288,14 @@ impl CmdOutput for CallResultReport {
 
 impl From<&CallCmd> for Command {
     fn from(value: &CallCmd) -> Self {
+        let mut about = value.entry_point.description.clone().unwrap_or_default();
+        if value.offchain {
+            about = format!("{about} [offchain: runs on the host, no transaction]")
+                .trim()
+                .to_string();
+        }
         let mut cmd = Command::new(&value.entry_point.name)
-            .about(value.entry_point.description.clone().unwrap_or_default())
+            .about(about)
             .args(entry_point::cmd_args::entry_point_args(
                 &value.entry_point,
                 &value.custom_types
@@ -272,7 +313,7 @@ impl From<&CallCmd> for Command {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_utils::{self, TestContract};
+    use crate::test_utils::{self, TestContract, TestCounterFactory};
 
     #[test]
     fn test_contracts_cmd() {
@@ -294,7 +335,44 @@ mod tests {
         let cmd = ContractCmd::new::<TestContract>();
 
         assert_eq!(cmd.contract_name, "TestContract");
-        assert_eq!(cmd.entry_points.len(), 6);
+        // 6 entry points and the offchain `sum_of`, which is listed but not an entry point.
+        assert_eq!(cmd.entry_points.len(), 7);
+        let sum_of = cmd
+            .entry_points
+            .iter()
+            .find(|cmd| cmd.entry_point.name == "sum_of")
+            .expect("offchain functions are listed");
+        // `upgrade` is run by the `upgrade` command, not called like an entry point.
+        assert!(!cmd
+            .entry_points
+            .iter()
+            .any(|cmd| cmd.entry_point.name == "upgrade"));
+        assert!(sum_of.offchain);
+        assert!(!TestContract::schema_entrypoints()
+            .iter()
+            .any(|ep| ep.name == "sum_of"));
+        let command = Command::from(sum_of);
+        assert!(command
+            .get_about()
+            .unwrap()
+            .to_string()
+            .contains("offchain"));
+    }
+
+    #[test]
+    fn factory_entry_points_carry_the_cfg_args() {
+        let cmd = ContractCmd::new::<TestCounterFactory>();
+        let names = cmd
+            .entry_points
+            .iter()
+            .map(|cmd| cmd.entry_point.name.as_str())
+            .collect::<Vec<_>>();
+        // `batch_upgrade_child_contract` is run by the `upgrade-children` command.
+        assert_eq!(names, vec!["new_contract", "upgrade_child_contract"]);
+        assert!(cmd.entry_points.iter().all(|cmd| cmd.is_factory));
+
+        let cmd = ContractCmd::new::<TestContract>();
+        assert!(cmd.entry_points.iter().all(|cmd| !cmd.is_factory));
     }
 
     #[test]

@@ -11,8 +11,10 @@ targets = [
 all-features = true
 
 [advisories]
-# Security vulnerabilities are always denied; there are none today. The entries
-# below are `unmaintained` advisories only, each with the reason it is accepted.
+# Security vulnerabilities are denied by default; every entry below is accepted only because it is
+# not reachable from Odra's own Cargo.toml (so Odra cannot bump it itself) and has no semver-
+# compatible fix available yet. Each has the reason it is accepted, and is removed once the
+# upstream crate it comes from releases a fixed version.
 ignore = [
     # bincode 1.3.3, pulled in by casper-execution-engine. Not reachable from
     # Odra's own code and not ours to bump - it goes away when the casper stack
@@ -24,6 +26,27 @@ ignore = [
     # proc-macro-error2 2.0.1, pulled in by syn_derive. Same story: build-time
     # only. The advisory itself notes no safe upgrade exists.
     "RUSTSEC-2026-0173",
+    # humantime 2.4.0 (unmaintained, as it wraps chrono), pulled in by the
+    # casper stack: casper-types, casper-client, casper-execution-engine and
+    # casper-engine-test-support. Not reachable from Odra's own code and not
+    # ours to bump; the advisory names no replacement. Odra itself dropped
+    # chrono (RUSTSEC-2026-0543) for jiff.
+    "RUSTSEC-2026-0542",
+    # crypto-bigint 0.5.5 (timing side-channel), pulled in by
+    # casper-types -> k256 -> elliptic-curve 0.13.8, which pins crypto-bigint
+    # to ^0.5. The fix needs >=0.7.6; no elliptic-curve/k256 release using a
+    # patched crypto-bigint exists yet. Remove this once one does.
+    "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1.3 (wrong scalar multiplication in the AVX-512
+    # backend), pulled in by casper-types -> ed25519-dalek 2.2.0. The fix is
+    # 5.1.0, a major version that only ed25519-dalek 3 uses; casper-types 6
+    # and 7 both require ed25519-dalek ^2, and 4.1.3 is the last 4.x. Contract
+    # wasm uses the serial backend and is not affected. Host builds on
+    # Odra's nightly toolchain do compile the AVX-512 backend and pick it at
+    # run time on CPUs with avx512ifma/avx512vl; the worst case for ed25519 is
+    # a valid signature under an attacker-chosen key read as invalid. Remove
+    # this once casper-types moves to ed25519-dalek 3.
+    "RUSTSEC-2026-0620",
 ]
 
 [licenses]
@@ -49,8 +72,12 @@ confidence-threshold = 0.8
 # MPL-2.0 is file-level copyleft: linking it from an MIT crate is fine as long
 # as the crate itself is not modified, which we do not do. Scoped to this one
 # crate rather than allowing MPL-2.0 across the board.
+# CDLA-Permissive-2.0 is a permissive data license; webpki-roots ships Mozilla's root
+# certificates under it (pulled in by ureq for odra-casper-signing's cspr-cloud feature,
+# as in cargo-odra). Scoped to this one crate.
 exceptions = [
     { allow = ["MPL-2.0"], crate = "memory_units" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
 ]
 
 [bans]

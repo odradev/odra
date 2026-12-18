@@ -1,4 +1,5 @@
 #![allow(unused_variables)]
+use odra::contract_def::HasIdent;
 use odra::{
     casper_types::{
         bytesrepr::{Bytes, ToBytes},
@@ -13,11 +14,11 @@ use odra::{
     },
     CallDef, EventError, GasReport
 };
+use odra_schema::codec::CustomTypeSet;
 
 use crate::{
     cmd::args::CommandArg,
     container::{ContractError, ContractStorage, ContractStorageSource, ContractsData},
-    custom_types::CustomTypeSet,
     DeployedContractsContainer
 };
 
@@ -26,6 +27,7 @@ pub fn mock_entry_point() -> Entrypoint {
         name: "test".to_string(),
         description: None,
         is_mutable: false,
+        is_payable: false,
         arguments: vec![
             Argument::new(
                 "voucher",
@@ -155,6 +157,8 @@ impl TestContract {
 
     pub fn mutable(&mut self) {}
 
+    pub fn upgrade(&mut self, version: u32) {}
+
     pub fn set_status(&mut self, status: Status) {}
 
     #[allow(clippy::too_many_arguments)]
@@ -176,6 +180,27 @@ impl TestContract {
 
     #[odra(payable)]
     pub fn deposit(&mut self) {}
+
+    #[odra(offchain)]
+    pub fn sum_of(&self, values: Vec<u64>) -> u64 {
+        values.iter().sum()
+    }
+}
+
+#[odra::module(factory = on)]
+pub struct TestCounter {
+    value: Var<u32>
+}
+
+#[odra::module(factory = on)]
+impl TestCounter {
+    pub fn init(&mut self, value: u32) {
+        self.value.set(value);
+    }
+
+    pub fn upgrade(&mut self, new_value: u32) {
+        self.value.set(new_value);
+    }
 }
 
 struct DummyHostCtx;
@@ -187,9 +212,7 @@ impl HostContext for DummyHostCtx {
     }
 
     #[doc = " Sets the gas limit for the current contract execution."]
-    fn set_gas(&self, gas: u64) {
-        todo!()
-    }
+    fn set_gas(&self, gas: u64) {}
 
     #[doc = " Returns the caller address for the current contract execution."]
     fn caller(&self) -> Address {
@@ -212,6 +235,23 @@ impl HostContext for DummyHostCtx {
     }
 
     #[doc = " Returns the CSPR balance of the specified address."]
+    fn get_storage_value(&self, address: &Address, key: &[u8]) -> Option<Bytes> {
+        None
+    }
+
+    fn get_named_value(&self, address: &Address, name: &str) -> Option<Bytes> {
+        None
+    }
+
+    fn get_dictionary_value(
+        &self,
+        address: &Address,
+        dictionary_name: &str,
+        key: &[u8]
+    ) -> Option<Bytes> {
+        None
+    }
+
     fn balance_of(&self, address: &Address) -> U512 {
         todo!()
     }
@@ -243,6 +283,14 @@ impl HostContext for DummyHostCtx {
 
     #[doc = " Returns the current block time."]
     fn block_time(&self) -> u64 {
+        todo!()
+    }
+
+    fn take_snapshot(&self) {
+        todo!()
+    }
+
+    fn restore_snapshot(&self) {
         todo!()
     }
 
@@ -367,4 +415,15 @@ impl ContractStorage for MockContractStorage {
 
 pub fn mock_contracts_container() -> DeployedContractsContainer {
     DeployedContractsContainer::instance(MockContractStorage)
+}
+
+/// A memory-backed container with the contract `T` deployed at `address`, under `package_name`
+/// or its ident.
+pub fn contracts_container_with<T: HasIdent>(
+    address: Address,
+    package_name: Option<String>
+) -> DeployedContractsContainer {
+    let mut data = ContractsData::default();
+    data.add_contract::<T>(address, package_name).unwrap();
+    DeployedContractsContainer::with_data(data, MockContractStorage)
 }

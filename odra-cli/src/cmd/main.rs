@@ -37,6 +37,8 @@ impl MainCmd {
             .arg_required_else_help(true)
             .arg(Arg::Contracts)
             .arg(Arg::Json)
+            .arg(Arg::StateRootHash)
+            .arg(Arg::Offline)
             .subcommands(
                 self.sub_cmds
                     .iter()

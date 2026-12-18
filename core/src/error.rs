@@ -33,8 +33,11 @@ impl OdraError {
 
     #[cfg(target_arch = "wasm32")]
     /// Creates a new user error with a given code.
+    ///
+    /// A code from [MaxUserError](ExecutionError::MaxUserError) up is Odra's, so it gives
+    /// [UserErrorTooHigh](ExecutionError::UserErrorTooHigh).
     pub fn user(code: u16) -> Self {
-        if code >= ExecutionError::UserErrorTooHigh.code() {
+        if code >= ExecutionError::MaxUserError.code() {
             ExecutionError::UserErrorTooHigh.into()
         } else {
             ExecutionError::User(code).into()
@@ -43,8 +46,11 @@ impl OdraError {
 
     #[cfg(not(target_arch = "wasm32"))]
     /// Creates a new user error with a given code.
+    ///
+    /// A code from [MaxUserError](ExecutionError::MaxUserError) up is Odra's, so it gives
+    /// [UserErrorTooHigh](ExecutionError::UserErrorTooHigh).
     pub fn user(code: u16, msg: &str) -> Self {
-        if code >= ExecutionError::UserErrorTooHigh.code() {
+        if code >= ExecutionError::MaxUserError.code() {
             ExecutionError::UserErrorTooHigh.into()
         } else {
             ExecutionError::User(UserError {
@@ -96,10 +102,10 @@ impl From<casper_types::bytesrepr::Error> for ExecutionError {
 ///
 /// It is represented by an error code and a human-readable message.
 ///
-/// Errors codes 0..64534 are available for the user to define custom error
+/// Errors codes 0..=64534 are available for the user to define custom error
 /// in smart contracts.
 /// 64535 code (`MaxUserError`) is the upper bound of the custom error code space and
-/// 64536 (`UserErrorTooHigh`) is reported when a custom error exceeds it.
+/// 64536 (`UserErrorTooHigh`) is reported when a custom error reaches it.
 ///
 /// The rest of codes 64537..[u16::MAX](u16::MAX) are used internally by the framework.
 /// The on-chain code of an internal error is `64536 + discriminant`.
@@ -190,9 +196,11 @@ pub enum ExecutionError {
     CannotGetAnImmediateCaller = 136,
     /// Path index out of bounds.
     PathIndexOutOfBounds = 137,
-    /// Maximum code for user errors
+    /// A named argument is present but cannot be read as the expected type.
+    InvalidArg = 138,
+    /// The first code above the user error codes: the largest user code is 64534.
     MaxUserError = 64535,
-    /// User error too high. The code should be in range 0..32767.
+    /// A user error whose code is 64535 or more. User codes are 0..=64534.
     UserErrorTooHigh = 64536,
     /// User error
     #[cfg(target_arch = "wasm32")]
@@ -234,6 +242,67 @@ impl ExecutionError {
                 _ => ExecutionError::UserErrorTooHigh.code() + *(self as *const Self as *const u16)
             }
         }
+    }
+
+    /// Returns the Odra error with the given [code](Self::code), or `None` if the code is a user
+    /// error code or no Odra error this version knows of.
+    ///
+    /// The code of a [ContractDeploymentError](Self::ContractDeploymentError) carries no message,
+    /// it comes back empty.
+    pub fn from_code(code: u16) -> Option<Self> {
+        use ExecutionError::*;
+        let error = match code {
+            64535 => MaxUserError,
+            64536 => UserErrorTooHigh,
+            _ => match code.checked_sub(ExecutionError::UserErrorTooHigh.code())? {
+                1 => UnwrapError,
+                2 => UnexpectedError,
+                100 => AdditionOverflow,
+                101 => SubtractionOverflow,
+                102 => NonPayable,
+                103 => TransferToContract,
+                104 => ReentrantCall,
+                105 => CannotOverrideKeys,
+                106 => UnknownConstructor,
+                107 => NativeTransferError,
+                108 => IndexOutOfBounds,
+                109 => ZeroAddress,
+                110 => AddressCreationFailed,
+                111 => EarlyEndOfStream,
+                112 => Formatting,
+                113 => LeftOverBytes,
+                114 => OutOfMemory,
+                115 => NotRepresentable,
+                116 => ExceededRecursionDepth,
+                117 => KeyNotFound,
+                118 => CouldNotDeserializeSignature,
+                119 => TypeMismatch,
+                120 => CouldNotSignMessage,
+                121 => EmptyDictionaryName,
+                122 => MissingArg,
+                123 => MissingAddress,
+                124 => OutOfGas,
+                125 => MainPurseError,
+                126 => ConversionError,
+                #[cfg(target_arch = "wasm32")]
+                127 => ContractDeploymentError,
+                #[cfg(not(target_arch = "wasm32"))]
+                127 => ContractDeploymentError(String::new()),
+                128 => CannotExtractCallerInfo,
+                129 => ContractNotInstalled,
+                130 => UpgradingWithoutPreviousVersion,
+                131 => UpgradingNotAContract,
+                132 => SchemaMismatch,
+                133 => CannotDisablePreviousVersion,
+                134 => CannotUpgradeWithoutUpgrade,
+                135 => FactoryModuleCall,
+                136 => CannotGetAnImmediateCaller,
+                137 => PathIndexOutOfBounds,
+                138 => InvalidArg,
+                _ => return None
+            }
+        };
+        Some(error)
     }
 }
 
@@ -360,6 +429,7 @@ impl From<BytesReprError> for OdraError {
             BytesReprError::OutOfMemory => ExecutionError::OutOfMemory,
             BytesReprError::NotRepresentable => ExecutionError::NotRepresentable,
             BytesReprError::ExceededRecursionDepth => ExecutionError::ExceededRecursionDepth,
+            // `bytesrepr::Error` is `#[non_exhaustive]`; every variant that exists today is listed.
             _ => ExecutionError::Formatting
         }
         .into()
@@ -369,5 +439,143 @@ impl From<BytesReprError> for OdraError {
 impl From<anyhow::Error> for OdraError {
     fn from(value: anyhow::Error) -> Self {
         OdraError::VmError(VmError::Other(value.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExecutionError::{self, *};
+    use super::UserError;
+    use crate::prelude::*;
+
+    #[test]
+    fn every_odra_error_is_found_by_its_code() {
+        for error in every_odra_error() {
+            assert_eq!(ExecutionError::from_code(error.code()), Some(error));
+        }
+    }
+
+    #[test]
+    fn user_and_unknown_codes_are_not_odra_errors() {
+        assert_eq!(ExecutionError::from_code(0), None);
+        assert_eq!(ExecutionError::from_code(1), None);
+        assert_eq!(ExecutionError::from_code(60_000), None);
+        assert_eq!(ExecutionError::from_code(65_535), None);
+    }
+
+    /// #835: the largest user code is one below [MaxUserError], so a user error never shares its
+    /// code with an Odra error.
+    #[test]
+    fn user_codes_stop_below_max_user_error() {
+        let largest = OdraError::user(64_534, "Largest");
+        assert_eq!(largest.code(), 64_534);
+        assert_eq!(ExecutionError::from_code(largest.code()), None);
+
+        for code in [MaxUserError.code(), UserErrorTooHigh.code(), u16::MAX] {
+            assert_eq!(
+                OdraError::user(code, "TooHigh"),
+                OdraError::ExecutionError(UserErrorTooHigh),
+                "{code}"
+            );
+        }
+    }
+
+    /// Every error but the user error. The match stops compiling when a variant is added: add it
+    /// here and to [ExecutionError::from_code].
+    fn every_odra_error() -> Vec<ExecutionError> {
+        let errors = vec![
+            UnwrapError,
+            UnexpectedError,
+            AdditionOverflow,
+            SubtractionOverflow,
+            NonPayable,
+            TransferToContract,
+            ReentrantCall,
+            CannotOverrideKeys,
+            UnknownConstructor,
+            NativeTransferError,
+            IndexOutOfBounds,
+            ZeroAddress,
+            AddressCreationFailed,
+            EarlyEndOfStream,
+            Formatting,
+            LeftOverBytes,
+            OutOfMemory,
+            NotRepresentable,
+            ExceededRecursionDepth,
+            KeyNotFound,
+            CouldNotDeserializeSignature,
+            TypeMismatch,
+            CouldNotSignMessage,
+            EmptyDictionaryName,
+            MissingArg,
+            MissingAddress,
+            OutOfGas,
+            MainPurseError,
+            ConversionError,
+            ContractDeploymentError(String::new()),
+            CannotExtractCallerInfo,
+            ContractNotInstalled,
+            UpgradingWithoutPreviousVersion,
+            UpgradingNotAContract,
+            SchemaMismatch,
+            CannotDisablePreviousVersion,
+            CannotUpgradeWithoutUpgrade,
+            FactoryModuleCall,
+            CannotGetAnImmediateCaller,
+            PathIndexOutOfBounds,
+            InvalidArg,
+            MaxUserError,
+            UserErrorTooHigh,
+        ];
+        for error in &errors {
+            match error {
+                UnwrapError
+                | UnexpectedError
+                | AdditionOverflow
+                | SubtractionOverflow
+                | NonPayable
+                | TransferToContract
+                | ReentrantCall
+                | CannotOverrideKeys
+                | UnknownConstructor
+                | NativeTransferError
+                | IndexOutOfBounds
+                | ZeroAddress
+                | AddressCreationFailed
+                | EarlyEndOfStream
+                | Formatting
+                | LeftOverBytes
+                | OutOfMemory
+                | NotRepresentable
+                | ExceededRecursionDepth
+                | KeyNotFound
+                | CouldNotDeserializeSignature
+                | TypeMismatch
+                | CouldNotSignMessage
+                | EmptyDictionaryName
+                | MissingArg
+                | MissingAddress
+                | OutOfGas
+                | MainPurseError
+                | ConversionError
+                | ContractDeploymentError(_)
+                | CannotExtractCallerInfo
+                | ContractNotInstalled
+                | UpgradingWithoutPreviousVersion
+                | UpgradingNotAContract
+                | SchemaMismatch
+                | CannotDisablePreviousVersion
+                | CannotUpgradeWithoutUpgrade
+                | FactoryModuleCall
+                | CannotGetAnImmediateCaller
+                | PathIndexOutOfBounds
+                | InvalidArg
+                | MaxUserError
+                | UserErrorTooHigh
+                | User(UserError { .. }) => {}
+            }
+        }
+        errors
     }
 }

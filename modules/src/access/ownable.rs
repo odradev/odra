@@ -62,9 +62,12 @@ impl Ownable {
     pub fn get_optional_owner(&self) -> Option<Address> {
         self.owner.get().flatten()
     }
+}
 
+impl Ownable {
     /// Unchecked version of the ownership transfer. It emits an event and sets
     /// the new owner.
+    /// SECURITY: Do not expose this function publicly without proper access control.
     pub fn unchecked_transfer_ownership(&mut self, new_owner: Option<Address>) {
         let previous_owner = self.get_optional_owner();
         self.owner.set(new_owner);
@@ -131,9 +134,11 @@ impl Ownable2Step {
     /// be accessed by the owner will no longer be available.
     ///
     /// The function can only be called by the current owner, and it will permanently
-    /// remove the owner's privileges.
+    /// remove the owner's privileges. A pending ownership transfer is cancelled, so the
+    /// pending owner can no longer accept it.
     pub fn renounce_ownership(&mut self) {
-        self.ownable.renounce_ownership()
+        self.ownable.renounce_ownership();
+        self.pending_owner.set(None);
     }
 
     /// The new owner accepts the ownership transfer. Replaces the current owner and clears
@@ -292,6 +297,30 @@ mod test {
     }
 
     #[test]
+    fn renounce_ownership_clears_pending_owner() {
+        // given a two-step transfer in progress
+        let (mut contract, _) = setup_ownable_2_step();
+        let new_owner = contract.env().get_account(1);
+        contract.transfer_ownership(&new_owner);
+        assert_eq!(contract.get_pending_owner(), Some(new_owner));
+
+        // when the owner renounces the ownership
+        contract.renounce_ownership();
+
+        // then the pending owner is cleared
+        assert_eq!(contract.get_pending_owner(), None);
+
+        // then the former pending owner cannot accept the ownership
+        contract.env().set_caller(new_owner);
+        let err = contract.try_accept_ownership().unwrap_err();
+        assert_eq!(err, Error::CallerNotTheNewOwner.into());
+
+        // then the contract still has no owner
+        let err = contract.try_get_owner().unwrap_err();
+        assert_eq!(err, Error::OwnerNotSet.into());
+    }
+
+    #[test]
     fn renounce_ownership() {
         // given new contracts
         let (mut contracts, initial_owner) = setup_renounceable();
@@ -347,7 +376,7 @@ mod test {
     }
 
     fn setup_ownable() -> (OwnableHostRef, Address) {
-        let env = odra_test::env();
+        let env = odra_test::odra_env();
         (
             Ownable::deploy(
                 &env,
@@ -360,7 +389,7 @@ mod test {
     }
 
     fn setup_ownable_2_step() -> (Ownable2StepHostRef, Address) {
-        let env = odra_test::env();
+        let env = odra_test::odra_env();
         (
             Ownable2Step::deploy(
                 &env,
@@ -373,7 +402,7 @@ mod test {
     }
 
     fn setup_renounceable() -> (Vec<RenounceableHostRef>, Address) {
-        let env = odra_test::env();
+        let env = odra_test::odra_env();
         let owner = env.caller();
         let ownable = Ownable::deploy(&env, OwnableInitArgs { owner });
         let ownable_2_step = Ownable2Step::deploy(&env, Ownable2StepInitArgs { owner });
@@ -387,7 +416,7 @@ mod test {
     }
 
     fn setup_owned() -> (HostEnv, OwnableHostRef, Ownable2StepHostRef, Address) {
-        let env = odra_test::env();
+        let env = odra_test::odra_env();
         let owner = env.caller();
         let ownable = Ownable::deploy(&env, OwnableInitArgs { owner });
         let ownable_2_step = Ownable2Step::deploy(&env, Ownable2StepInitArgs { owner });

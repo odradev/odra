@@ -44,7 +44,22 @@ fqn = "features::host_functions::HostContract"
 fqn = "features::handling_errors::OwnedContract"
 
 [[contracts]]
+fqn = "features::handling_errors::RawCodeContract"
+
+[[contracts]]
 fqn = "features::events::PartyContract"
+
+[[contracts]]
+fqn = "features::events::PartyRelay"
+
+[[contracts]]
+fqn = "features::offchain::BalanceBook"
+
+[[contracts]]
+fqn = "features::call_stack::CallStackProbe"
+
+[[contracts]]
+fqn = "features::call_stack::CallStackRelay"
 
 [[contracts]]
 fqn = "features::cross_calls::CrossContract"
@@ -59,10 +74,13 @@ fqn = "features::modules::ModulesContract"
 fqn = "features::native_token::PublicWallet"
 
 [[contracts]]
-fqn = "features::access_control::MockModerated"
+fqn = "features::native_token::WalletProxy"
 
 [[contracts]]
-fqn = "features::pauseable::PauseableCounter"
+fqn = "features::cargo_purse::PurseKeeper"
+
+[[contracts]]
+fqn = "features::cargo_purse::Bouncer"
 
 [[contracts]]
 fqn = "features::livenet::LivenetContract"
@@ -83,6 +101,9 @@ fqn = "features::upgrade::CounterV1"
 fqn = "features::upgrade::CounterV2"
 
 [[contracts]]
+fqn = "features::upgrade::CounterV3"
+
+[[contracts]]
 fqn = "factory::CounterFactory"
 
 [[contracts]]
@@ -92,6 +113,9 @@ fqn = "factory::BetterCounterFactory"
 fqn = "factory::Counter"
 
 [[contracts]]
+fqn = "factory::TenCounterFactory"
+
+[[contracts]]
 fqn = "factory::token::FTokenFactory"
 
 [[contracts]]
@@ -99,6 +123,15 @@ fqn = "factory::token::FToken"
 
 [[contracts]]
 fqn = "factory::token::FactoryProxy"
+
+[[contracts]]
+fqn = "factory::dapp::DappCounter"
+
+[[contracts]]
+fqn = "factory::dapp::DappCounterFactory"
+
+[[contracts]]
+fqn = "factory::dapp::DappCounterSpawner"
 
 [[contracts]]
 fqn = "contracts::cep96_cep95::Cep96Cep95"
@@ -117,3 +150,25 @@ fqn = "features::many_fields::ManyFieldsContract"
 
 [[contracts]]
 fqn = "contracts::gasless_cep18::GaslessCep18"
+
+[[contracts]]
+fqn = "features::arg_names::ArgNames"
+
+[[contracts]]
+fqn = "features::field_names::FieldNames"
+
+# Contracts from a dependency crate - the first segment of the fqn is the crate name.
+[[contracts]]
+fqn = "odra_modules::erc20::Erc20"
+
+[[contracts]]
+fqn = "odra_modules::cep18_token::Cep18"
+
+[[contracts]]
+fqn = "odra_modules::dapp::OwnedDappRegistry"
+
+[[contracts]]
+fqn = "features::raw_names::RawNames"
+
+[[contracts]]
+fqn = "features::cfg_entry_points::CfgEntryPoints"

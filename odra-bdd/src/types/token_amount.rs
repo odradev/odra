@@ -1,4 +1,3 @@
-use cucumber::Parameter;
 use odra::casper_types::U256;
 use std::fmt::Display;
 use std::marker::PhantomData;
@@ -19,8 +18,9 @@ impl<const DECIMALS: usize> PartialEq for TokenAmount<DECIMALS> {
             return true;
         }
 
-        // Use the minimum precision between the two amounts
-        let min_precision = self.precision.min(other.precision);
+        // Use the minimum precision between the two amounts. A precision above the decimals
+        // (`new` accepts any) means full precision.
+        let min_precision = self.precision.min(other.precision).min(DECIMALS);
 
         if min_precision == DECIMALS {
             return self.amount == other.amount;
@@ -65,6 +65,10 @@ impl<const DECIMALS: usize> TokenAmount<DECIMALS> {
     fn multiplier() -> U256 {
         U256::from(10u64).pow(U256::from(DECIMALS))
     }
+
+    fn too_large() -> String {
+        format!("Token amount does not fit in a U256 with {DECIMALS} decimals")
+    }
 }
 
 impl<const DECIMALS: usize> Deref for TokenAmount<DECIMALS> {
@@ -85,11 +89,11 @@ impl<const DECIMALS: usize> FromStr for TokenAmount<DECIMALS> {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // Check if string starts with "roughly" and extract the numeric part
-        let (is_rough, s) = if let Some(stripped) = s.strip_prefix("roughly ") {
-            (true, stripped.trim())
-        } else {
-            (false, s)
+        // Check if string starts with "roughly" and extract the numeric part. The regex allows any
+        // whitespace after "roughly" (`roughly\s+`), so a tab or a newline is read too.
+        let (is_rough, s) = match s.strip_prefix("roughly") {
+            Some(stripped) if stripped.starts_with(char::is_whitespace) => (true, stripped.trim()),
+            _ => (false, s)
         };
 
         let parts: Vec<&str> = s.split('.').collect();
@@ -98,7 +102,9 @@ impl<const DECIMALS: usize> FromStr for TokenAmount<DECIMALS> {
                 // No decimal point
                 let amount = U256::from_dec_str(parts[0]).map_err(|e| e.to_string())?;
                 Ok(TokenAmount {
-                    amount: amount * Self::multiplier(),
+                    amount: amount
+                        .checked_mul(Self::multiplier())
+                        .ok_or_else(Self::too_large)?,
                     // If "roughly" is present, use lower precision, otherwise use full decimal precision
                     precision: if is_rough { 0 } else { DECIMALS },
                     _phantom: PhantomData
@@ -126,7 +132,10 @@ impl<const DECIMALS: usize> FromStr for TokenAmount<DECIMALS> {
                 let fractional = U256::from_dec_str(&decimal).map_err(|e| e.to_string())?;
 
                 Ok(TokenAmount {
-                    amount: (whole * Self::multiplier()) + fractional,
+                    amount: whole
+                        .checked_mul(Self::multiplier())
+                        .and_then(|whole| whole.checked_add(fractional))
+                        .ok_or_else(Self::too_large)?,
                     precision,
                     _phantom: PhantomData
                 })
@@ -156,73 +165,86 @@ impl<const DECIMALS: usize> From<&U256> for TokenAmount<DECIMALS> {
     }
 }
 
-#[derive(Debug, Clone, Copy, Parameter, PartialEq, PartialOrd)]
-#[param(regex = r"(?:roughly\s+)?\d+(\.\d+)?", name = "usdc")]
-pub struct USDCAmount(TokenAmount<6>);
+/// The regex of a token amount parameter: `2`, `2.5`, `roughly 2.5`. It has no capturing group, so
+/// the parameters after it in a step get their own text.
+#[doc(hidden)]
+pub const TOKEN_AMOUNT_REGEX: &str = r"(?:roughly\s+)?\d+(?:\.\d+)?";
 
-impl Deref for USDCAmount {
-    type Target = TokenAmount<6>;
+/// Defines a step parameter for an amount of a token with the given number of decimals.
+///
+/// ```
+/// odra_bdd::token_amount!(
+///     /// An amount of the project's token, 18 decimals.
+///     pub Tokens, "tokens", 18
+/// );
+/// ```
+///
+/// A step then reads the amount as `{tokens}`: `#[when("{account} sends {tokens} to {account}")]`
+/// matches `Alice sends 2.5 to Bob` and passes 2.5 × 10¹⁸, a `U256` through `Deref`. `roughly 2.5`
+/// compares equal to every amount that rounds to 2.5. `Tokens::from(U256)` turns a balance read
+/// from a contract into a value to compare with the one from the step.
+#[macro_export]
+macro_rules! token_amount {
+    ($(#[$meta:meta])* $vis:vis $name:ident, $param:literal, $decimals:literal) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+        $vis struct $name($crate::types::token_amount::TokenAmount<$decimals>);
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+        impl $crate::__private::cucumber::Parameter for $name {
+            const REGEX: &'static str = $crate::types::token_amount::TOKEN_AMOUNT_REGEX;
+            const NAME: &'static str = $param;
+        }
 
-impl FromStr for USDCAmount {
-    type Err = String;
+        impl ::core::ops::Deref for $name {
+            type Target = $crate::types::token_amount::TokenAmount<$decimals>;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        TokenAmount::<6>::from_str(s).map(USDCAmount)
-    }
-}
+            fn deref(&self) -> &Self::Target {
+                &self.0
+            }
+        }
 
-impl From<U256> for USDCAmount {
-    fn from(amount: U256) -> Self {
-        USDCAmount(TokenAmount::<6>::from(amount))
-    }
-}
+        impl ::core::str::FromStr for $name {
+            type Err = ::std::string::String;
 
-impl From<&U256> for USDCAmount {
-    fn from(amount: &U256) -> Self {
-        USDCAmount(TokenAmount::<6>::from(amount))
-    }
-}
+            fn from_str(s: &str) -> ::core::result::Result<Self, Self::Err> {
+                ::core::str::FromStr::from_str(s).map($name)
+            }
+        }
 
-#[derive(Debug, Clone, Copy, Parameter, PartialEq, PartialOrd)]
-#[param(regex = r"(?:roughly\s+)?\d+(\.\d+)?", name = "wcspr")]
-pub struct WrappedCSPRAmount(TokenAmount<9>);
+        impl ::core::convert::From<$crate::__private::U256> for $name {
+            fn from(amount: $crate::__private::U256) -> Self {
+                $name(amount.into())
+            }
+        }
 
-impl Deref for WrappedCSPRAmount {
-    type Target = TokenAmount<9>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl FromStr for WrappedCSPRAmount {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        TokenAmount::<9>::from_str(s).map(WrappedCSPRAmount)
-    }
-}
-
-impl From<U256> for WrappedCSPRAmount {
-    fn from(amount: U256) -> Self {
-        WrappedCSPRAmount(TokenAmount::<9>::from(amount))
-    }
-}
-
-impl From<&U256> for WrappedCSPRAmount {
-    fn from(amount: &U256) -> Self {
-        WrappedCSPRAmount(TokenAmount::<9>::from(amount))
-    }
+        impl ::core::convert::From<&$crate::__private::U256> for $name {
+            fn from(amount: &$crate::__private::U256) -> Self {
+                $name(amount.into())
+            }
+        }
+    };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    crate::token_amount!(Tokens, "tokens", 18);
+    crate::token_amount!(USDCAmount, "usdc", 6);
+
+    #[test]
+    fn token_amount_macro_defines_a_parameter() {
+        use cucumber::Parameter;
+        assert_eq!(Tokens::NAME, "tokens");
+        assert_eq!(Tokens::REGEX, TOKEN_AMOUNT_REGEX);
+        let expected = U256::from(25u64) * U256::from(10u64).pow(U256::from(17u64));
+        assert_eq!(Tokens::from_str("2.5").unwrap().amount(), expected);
+        assert_eq!(
+            Tokens::from_str("roughly 2.5").unwrap(),
+            Tokens::from(expected + 1)
+        );
+        assert_ne!(Tokens::from_str("2.5").unwrap(), Tokens::from(expected + 1));
+    }
 
     #[test]
     fn test_precision_parsing() {
@@ -236,6 +258,25 @@ mod tests {
 
         let amount0 = USDCAmount::from_str("roughly 123.456").unwrap();
         assert_eq!(amount0.0.precision, 3);
+    }
+
+    #[test]
+    fn roughly_may_be_followed_by_any_whitespace() {
+        let exact = USDCAmount::from_str("2.5").unwrap().amount();
+        for text in [
+            "roughly\t2.5",
+            "roughly \t 2.5",
+            "roughly\n2.5",
+            "roughly  2.5"
+        ] {
+            let rough = USDCAmount::from_str(text).unwrap();
+            assert_eq!(rough.amount(), exact, "{text:?}");
+            assert_eq!(rough.0.precision, 1, "{text:?}");
+        }
+        let rough = USDCAmount::from_str("roughly\t2").unwrap();
+        assert_eq!(rough.0.precision, 0);
+        // "roughly" glued to the number is not the keyword.
+        assert!(USDCAmount::from_str("roughly2").is_err());
     }
 
     #[test]
@@ -262,6 +303,17 @@ mod tests {
         let amount3 = USDCAmount::from_str("123.000").unwrap();
         let amount4 = USDCAmount::from_str("123.001").unwrap();
         assert_ne!(amount3, amount4);
+    }
+
+    #[test]
+    fn a_precision_above_the_decimals_is_full_precision() {
+        let one = U256::from(1_000_000u64);
+        let above = TokenAmount::<6>::new(one, 9);
+        assert_ne!(above, TokenAmount::<6>::new(one + 1, 9));
+        assert_ne!(above, TokenAmount::<6>::new(one + 1, 6));
+        assert_eq!(above, TokenAmount::<6>::new(one, 6));
+        // The other side's lower precision still applies.
+        assert_eq!(above, TokenAmount::<6>::new(one + 1, 0));
     }
 
     #[test]
@@ -356,6 +408,18 @@ mod tests {
         let amount = result.unwrap();
         // Should truncate to 0.123456
         assert_eq!(amount.amount(), U256::from(123_456u64));
+    }
+
+    #[test]
+    fn an_amount_above_u256_is_an_error() {
+        // U256::MAX is about 1.16 * 10^77, so 10^60 tokens with 18 decimals do not fit.
+        let too_big = format!("1{}", "0".repeat(60));
+        assert!(Tokens::from_str(&too_big).is_err());
+        assert!(Tokens::from_str(&format!("{too_big}.5")).is_err());
+        assert!(Tokens::from_str(&format!("roughly {too_big}")).is_err());
+        // The largest whole amount that fits still parses.
+        let max_whole = U256::MAX / U256::from(10u64).pow(U256::from(18u64));
+        assert!(Tokens::from_str(&max_whole.to_string()).is_ok());
     }
 
     #[test]
