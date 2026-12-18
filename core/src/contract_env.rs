@@ -4,6 +4,7 @@ use crate::casper_types::bytesrepr::{deserialize_from_slice, Bytes, FromBytes, T
 use crate::casper_types::crypto::PublicKey;
 use crate::casper_types::{CLTyped, CLValue, RuntimeArgs, URef, BLAKE2B_DIGEST_LENGTH, U512};
 use crate::entry_point_callback::EntryPointsCallerFn;
+use crate::factory::ChildCode;
 use crate::module::Revertible;
 use crate::validator::ValidatorInfo;
 pub use crate::ContractContext;
@@ -368,6 +369,35 @@ impl ContractEnv {
     ) -> OdraResult<Option<Address>> {
         let backend = self.backend.borrow();
         backend.upgrade_child_contract(name, upgrade_args, entry_points_caller)
+    }
+
+    /// Installs a child of the current factory contract, see [ContractContext::install_child].
+    pub fn install_child(
+        &self,
+        name: &str,
+        code: &ChildCode,
+        init_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        let backend = self.backend.borrow();
+        backend.install_child(name, code, init_args)
+    }
+
+    /// Upgrades a child of the current factory contract, see [ContractContext::upgrade_child].
+    pub fn upgrade_child(
+        &self,
+        name: &str,
+        code: &ChildCode,
+        upgrade_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        let backend = self.backend.borrow();
+        backend.upgrade_child(name, code, upgrade_args)
+    }
+
+    /// The address of a child of the current factory contract, see
+    /// [ContractContext::child_address].
+    pub fn child_address(&self, name: &str) -> Option<Address> {
+        let backend = self.backend.borrow();
+        backend.child_address(name)
     }
 
     /// Prints a debug message on the host running the contract.

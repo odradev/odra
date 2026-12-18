@@ -1046,8 +1046,11 @@ fn parse_error(err: engine_state::Error) -> OdraError {
                 x if x == ExecutionError::MissingArg.code() => {
                     OdraError::ExecutionError(ExecutionError::MissingArg)
                 }
-                // The exact error name is not known, so we return a generic error.
-                _ => OdraError::user(code, CASPER_ERROR_GENERIC_NAME)
+                // Any other Odra error by its code (e.g. the `Children` errors); a user error
+                // gets a generic name, the exact one is not known here.
+                _ => ExecutionError::from_code(code)
+                    .map(OdraError::ExecutionError)
+                    .unwrap_or_else(|| OdraError::user(code, CASPER_ERROR_GENERIC_NAME))
             },
             execution::ExecError::InvalidContext => OdraError::VmError(VmError::InvalidContext),
             execution::ExecError::NoSuchMethod(name) => {
