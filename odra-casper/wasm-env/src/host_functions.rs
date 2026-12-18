@@ -47,8 +47,9 @@ use odra_core::casper_types::{
     DICTIONARY_ITEM_KEY_MAX_LENGTH, U512, UREF_SERIALIZED_LENGTH
 };
 use odra_core::consts::{
-    ALLOW_KEY_OVERRIDE_ARG, CREATE_UPGRADE_GROUP, IS_FACTORY_UPGRADE_ARG, IS_UPGRADABLE_ARG,
-    IS_UPGRADE_ARG, PACKAGE_HASH_KEY_NAME_ARG, PACKAGE_HASH_TO_UPGRADE_ARG, RANDOM_BYTES_COUNT
+    ALLOW_KEY_OVERRIDE_ARG, CHILD_KIND_ARG, CREATE_UPGRADE_GROUP, IS_FACTORY_UPGRADE_ARG,
+    IS_UPGRADABLE_ARG, IS_UPGRADE_ARG, PACKAGE_HASH_KEY_NAME_ARG, PACKAGE_HASH_TO_UPGRADE_ARG,
+    RANDOM_BYTES_COUNT
 };
 use odra_core::prelude::ExecutionError::{CannotExtractCallerInfo, CannotGetAnImmediateCaller};
 use odra_core::validator::ValidatorInfo;
@@ -146,15 +147,129 @@ pub fn install_child_contract(
     init_args: Option<RuntimeArgs>
 ) -> (ContractPackageHash, URef) {
     let name: String = runtime::get_named_arg("contract_name");
+    revert_if_child_name_taken(&name);
+    install(entry_points, events, None, init_args, name, false, true)
+}
+
+/// Reverts with [ExecutionError::CannotOverrideKeys] when `name`, or the key of its access URef,
+/// is already a named key of the factory, or when the name is reserved.
+fn revert_if_child_name_taken(name: &str) {
     if name.is_empty()
         || name.starts_with("__")
         || name.ends_with(ACCESS_TOKEN_SUFFIX)
-        || runtime::has_key(&name)
-        || runtime::has_key(&concat_str(&name, ACCESS_TOKEN_SUFFIX))
+        || runtime::has_key(name)
+        || runtime::has_key(&concat_str(name, ACCESS_TOKEN_SUFFIX))
     {
         revert(ExecutionError::CannotOverrideKeys);
     }
-    install(entry_points, events, None, init_args, name, false, true)
+}
+
+/// Installs a child of the factory being executed under the factory's named key `name`, for
+/// [Children::deploy](odra_core::factory::Children::deploy).
+///
+/// The child is always upgradable and a name is never reused, as in [install_child_contract].
+/// The child's `init` gets `init_args` and the [CHILD_KIND_ARG] `kind`: the factory and its
+/// children share one wasm, so their `init` export tells them apart by it. The child sees the
+/// factory as its caller.
+pub fn install_factory_child(
+    name: &str,
+    kind: &str,
+    entry_points: EntryPoints,
+    events: Schemas,
+    init_args: RuntimeArgs
+) -> ContractPackageHash {
+    revert_if_child_name_taken(name);
+    let mut init_args = init_args;
+    insert_child_kind(&mut init_args, kind);
+    install(
+        entry_points,
+        events,
+        None,
+        Some(init_args),
+        String::from(name),
+        false,
+        true
+    )
+    .0
+}
+
+/// Upgrades the child the factory being executed has under its named key `name`, for
+/// [Children::upgrade](odra_core::factory::Children::upgrade).
+///
+/// The child's `upgrade` gets `upgrade_args` and the [CHILD_KIND_ARG] `kind`, see
+/// [install_factory_child]. Returns `None` if the factory has no child under `name`.
+pub fn upgrade_factory_child(
+    name: &str,
+    kind: &str,
+    entry_points: EntryPoints,
+    events: Schemas,
+    upgrade_args: RuntimeArgs
+) -> Option<ContractPackageHash> {
+    let package_hash = factory_child(name)?;
+    let mut upgrade_args = upgrade_args;
+    insert_child_kind(&mut upgrade_args, kind);
+    Some(upgrade(
+        entry_points,
+        events,
+        None,
+        package_hash.value(),
+        String::from(name),
+        true,
+        false,
+        upgrade_args
+    ))
+}
+
+/// The entry points a factory with [Children](odra_core::factory::Children) installs: its own,
+/// plus every entry point of its child it does not have itself as a template, plus
+/// `migrate_events`.
+///
+/// Casper cuts the stored wasm of a contract down to the exports named by its entry points,
+/// and cuts a child installed or upgraded by the factory out of the factory's stored wasm by
+/// the child's entry point names, so the factory has to keep the child's exports. A template
+/// `init` or `upgrade` keeps the export without making the factory run it on install.
+/// `migrate_events` is run on the child's upgrade.
+pub fn with_child_templates(factory: EntryPoints, child: Option<EntryPoints>) -> EntryPoints {
+    let mut entry_points = factory;
+    let Some(child) = child else {
+        revert(ExecutionError::ChildCodeMissing)
+    };
+    for ep in child.take_entry_points() {
+        if entry_points.has_entry_point(ep.name()) {
+            continue;
+        }
+        entry_points.add_entry_point(EntityEntryPoint::new(
+            ep.name(),
+            ep.args().to_vec(),
+            ep.ret().clone(),
+            EntryPointAccess::Template,
+            ep.entry_point_type(),
+            ep.entry_point_payment()
+        ));
+    }
+    entry_points.add_entry_point(migrate_events_entry_point());
+    entry_points
+}
+
+/// The package of the child the factory being executed has under its named key `name`.
+pub fn factory_child(name: &str) -> Option<ContractPackageHash> {
+    let key = runtime::get_key(name)?;
+    let package_hash = key.into_package_hash()?;
+    Some(ContractPackageHash::new(package_hash.value()))
+}
+
+/// The [CHILD_KIND_ARG] of the call: the kind of the factory child whose `init` or `upgrade`
+/// runs, or `None` in the factory's own `init` and `upgrade`.
+pub fn child_kind_arg() -> Option<String> {
+    if !named_arg_exists(CHILD_KIND_ARG) {
+        return None;
+    }
+    Some(runtime::get_named_arg(CHILD_KIND_ARG))
+}
+
+fn insert_child_kind(args: &mut RuntimeArgs, kind: &str) {
+    args.insert(CHILD_KIND_ARG, String::from(kind))
+        .unwrap_or_revert();
 }
 
 fn install(
@@ -174,7 +289,10 @@ fn install(
         .get("init")
         .map(|ep| *ep.access() != EntryPointAccess::Template)
         .unwrap_or_default();
-    let is_factory = entry_points.has_entry_point("new_contract");
+    // A factory generated with `factory = on`. A factory with `Children` has no entry points of
+    // its own beyond the user's, so a user's `new_contract` alone does not make one.
+    let is_factory = entry_points.has_entry_point("new_contract")
+        && entry_points.has_entry_point("upgrade_child_contract");
     // A factory's children run the factory's wasm, which Casper strips down to the factory's entry
     // points; the factory keeps `migrate_events`, so it can upgrade its children.
     let mut entry_points = entry_points;
@@ -274,22 +392,6 @@ pub fn upgrade_contract(
     contract_schema: Option<&str>,
     upgrade_args: Option<RuntimeArgs>
 ) -> ContractPackageHash {
-    // Add `migrate_events` entry point to the contract. It is run during the every upgrade.
-    let mut entry_points = entry_points;
-    entry_points.add_entry_point(migrate_events_entry_point());
-    // The previous version's named keys take precedence over the new ones, so the contract schema
-    // must be written from within the contract by `migrate_contract_schema`.
-    if contract_schema.is_some() {
-        entry_points.add_entry_point(EntityEntryPoint::new(
-            MIGRATE_CONTRACT_SCHEMA_EP,
-            Parameters::from([Parameter::new(CONTRACT_SCHEMA_ARG, CLType::String)]),
-            CLType::Unit,
-            EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
-            EntryPointType::Called,
-            EntryPointPayment::Caller
-        ));
-    }
-
     let args = upgrade_args.unwrap_or_default();
     // Get named arguments.
     let is_factory_upgrade: bool =
@@ -316,6 +418,46 @@ pub fn upgrade_contract(
     };
     let allow_key_override: bool = runtime::get_named_arg(ALLOW_KEY_OVERRIDE_ARG);
     let create_user_group: bool = runtime::get_named_arg(CREATE_UPGRADE_GROUP);
+    upgrade(
+        entry_points,
+        events,
+        contract_schema,
+        package_hash_to_upgrade,
+        new_package_hash_key,
+        allow_key_override,
+        create_user_group,
+        args
+    )
+}
+
+/// Adds a version of the contract package `package_hash_to_upgrade`, keeps its hash under the
+/// named key `new_package_hash_key` and calls the new version's `upgrade` with `args`.
+#[allow(clippy::too_many_arguments)]
+fn upgrade(
+    entry_points: EntryPoints,
+    events: Schemas,
+    contract_schema: Option<&str>,
+    package_hash_to_upgrade: HashAddr,
+    new_package_hash_key: String,
+    allow_key_override: bool,
+    create_user_group: bool,
+    args: RuntimeArgs
+) -> ContractPackageHash {
+    // Add `migrate_events` entry point to the contract. It is run during the every upgrade.
+    let mut entry_points = entry_points;
+    entry_points.add_entry_point(migrate_events_entry_point());
+    // The previous version's named keys take precedence over the new ones, so the contract schema
+    // must be written from within the contract by `migrate_contract_schema`.
+    if contract_schema.is_some() {
+        entry_points.add_entry_point(EntityEntryPoint::new(
+            MIGRATE_CONTRACT_SCHEMA_EP,
+            Parameters::from([Parameter::new(CONTRACT_SCHEMA_ARG, CLType::String)]),
+            CLType::Unit,
+            EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
+            EntryPointType::Called,
+            EntryPointPayment::Caller
+        ));
+    }
 
     let has_upgrade = entry_points
         .get("upgrade")
