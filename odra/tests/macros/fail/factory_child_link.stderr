@@ -1,0 +1,211 @@
+error[E0277]: `Plain` does not name `PlainFactory` as its factory
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^ the child of `PlainFactory`
+   |
+help: the trait `ChildOf<PlainFactory>` is not implemented for `Plain`
+  --> tests/macros/fail/factory_child_link.rs:19:1
+   |
+19 | #[odra::module]
+   | ^^^^^^^^^^^^^^^
+   = note: add `factory = PlainFactory` to the `#[odra::module]` of the child's impl block
+help: the following other types implement trait `ChildOf<F>`
+  --> tests/macros/fail/factory_child_link.rs:12:1
+   |
+12 | #[odra::module(factory = Plain)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Orphan` implements `ChildOf<Plain>`
+...
+50 | #[odra::module(factory = HalfFactory)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Half` implements `ChildOf<HalfFactory>`
+note: required by a bound in `odra::factory::FactoryOf::Child`
+  --> $WORKSPACE/core/src/factory.rs
+   |
+   |     type Child: FactoryChild + ChildOf<Self>;
+   |                                ^^^^^^^^^^^^^ required by this bound in `FactoryOf::Child`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Plain: FactoryChild` is not satisfied
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^ unsatisfied trait bound
+   |
+help: the trait `FactoryChild` is not implemented for `Plain`
+  --> tests/macros/fail/factory_child_link.rs:19:1
+   |
+19 | #[odra::module]
+   | ^^^^^^^^^^^^^^^
+help: the following other types implement trait `FactoryChild`
+  --> tests/macros/fail/factory_child_link.rs:12:1
+   |
+12 | #[odra::module(factory = Plain)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Orphan`
+...
+50 | #[odra::module(factory = HalfFactory)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Half`
+note: required by a bound in `odra::factory::FactoryOf::Child`
+  --> $WORKSPACE/core/src/factory.rs
+   |
+   |     type Child: FactoryChild + ChildOf<Self>;
+   |                 ^^^^^^^^^^^^ required by this bound in `FactoryOf::Child`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Plain` is not a factory with its own logic
+  --> tests/macros/fail/factory_child_link.rs:7:26
+   |
+ 7 | #[odra::module(factory = Plain)]
+   |                          ^^^^^ named as a factory here
+   |
+help: the trait `FactoryOf` is not implemented for `Plain`
+  --> tests/macros/fail/factory_child_link.rs:19:1
+   |
+19 | #[odra::module]
+   | ^^^^^^^^^^^^^^^
+   = note: add `factory_of = <child>` to the `#[odra::module]` of the factory's impl block
+help: the trait `FactoryOf` is implemented for `PlainFactory`
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^
+note: required by a bound in `_::factory_of`
+  --> tests/macros/fail/factory_child_link.rs:7:26
+   |
+ 7 | #[odra::module(factory = Plain)]
+   |                          ^^^^^ required by this bound in `factory_of`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Plain` is not a factory with its own logic
+  --> tests/macros/fail/factory_child_link.rs:12:26
+   |
+12 | #[odra::module(factory = Plain)]
+   |                          ^^^^^ named as a factory here
+   |
+help: the trait `FactoryOf` is not implemented for `Plain`
+  --> tests/macros/fail/factory_child_link.rs:19:1
+   |
+19 | #[odra::module]
+   | ^^^^^^^^^^^^^^^
+   = note: add `factory_of = <child>` to the `#[odra::module]` of the factory's impl block
+help: the trait `FactoryOf` is implemented for `PlainFactory`
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^
+note: required by a bound in `_::factory_of`
+  --> tests/macros/fail/factory_child_link.rs:12:26
+   |
+12 | #[odra::module(factory = Plain)]
+   |                          ^^^^^ required by this bound in `factory_of`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: the method `deploy` exists for struct `odra::module::SubModule<odra::factory::Children<Plain>>`, but its trait bounds were not satisfied
+  --> tests/macros/fail/factory_child_link.rs:40:23
+   |
+19 | #[odra::module]
+   | --------------- doesn't satisfy `Plain: FactoryChild`
+...
+40 |         self.children.deploy(&name, odra::host::NoArgs)
+   |                       ^^^^^^ method cannot be called due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `Plain: FactoryChild`
+note: the trait `FactoryChild` must be implemented
+  --> $WORKSPACE/core/src/factory.rs
+   |
+   | pub trait FactoryChild {
+   | ^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: `Plain` does not name `PlainFactory` as its factory
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^ the child of `PlainFactory`
+   |
+help: the trait `ChildOf<PlainFactory>` is not implemented for `Plain`
+  --> tests/macros/fail/factory_child_link.rs:19:1
+   |
+19 | #[odra::module]
+   | ^^^^^^^^^^^^^^^
+   = note: add `factory = PlainFactory` to the `#[odra::module]` of the child's impl block
+help: the following other types implement trait `ChildOf<F>`
+  --> tests/macros/fail/factory_child_link.rs:12:1
+   |
+12 | #[odra::module(factory = Plain)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Orphan` implements `ChildOf<Plain>`
+...
+50 | #[odra::module(factory = HalfFactory)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Half` implements `ChildOf<HalfFactory>`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `HalfFactory` is not a factory with its own logic
+  --> tests/macros/fail/factory_child_link.rs:45:26
+   |
+45 | #[odra::module(factory = HalfFactory)]
+   |                          ^^^^^^^^^^^ named as a factory here
+   |
+help: the trait `FactoryOf` is not implemented for `HalfFactory`
+  --> tests/macros/fail/factory_child_link.rs:57:1
+   |
+57 | #[odra::module(factory_of = Half)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `factory_of = <child>` to the `#[odra::module]` of the factory's impl block
+help: the trait `FactoryOf` is implemented for `PlainFactory`
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^
+note: required by a bound in `_::factory_of`
+  --> tests/macros/fail/factory_child_link.rs:45:26
+   |
+45 | #[odra::module(factory = HalfFactory)]
+   |                          ^^^^^^^^^^^ required by this bound in `factory_of`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `HalfFactory` is not a factory with its own logic
+  --> tests/macros/fail/factory_child_link.rs:50:26
+   |
+50 | #[odra::module(factory = HalfFactory)]
+   |                          ^^^^^^^^^^^ named as a factory here
+   |
+help: the trait `FactoryOf` is not implemented for `HalfFactory`
+  --> tests/macros/fail/factory_child_link.rs:57:1
+   |
+57 | #[odra::module(factory_of = Half)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `factory_of = <child>` to the `#[odra::module]` of the factory's impl block
+help: the trait `FactoryOf` is implemented for `PlainFactory`
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^
+note: required by a bound in `_::factory_of`
+  --> tests/macros/fail/factory_child_link.rs:50:26
+   |
+50 | #[odra::module(factory = HalfFactory)]
+   |                          ^^^^^^^^^^^ required by this bound in `factory_of`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `HalfFactory` is not a factory with its own logic
+  --> tests/macros/fail/factory_child_link.rs:58:12
+   |
+58 | pub struct HalfFactory {
+   |            ^^^^^^^^^^^ named as a factory here
+   |
+help: the trait `FactoryOf` is not implemented for `HalfFactory`
+  --> tests/macros/fail/factory_child_link.rs:57:1
+   |
+57 | #[odra::module(factory_of = Half)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `factory_of = <child>` to the `#[odra::module]` of the factory's impl block
+help: the trait `FactoryOf` is implemented for `PlainFactory`
+  --> tests/macros/fail/factory_child_link.rs:37:29
+   |
+37 | #[odra::module(factory_of = Plain)]
+   |                             ^^^^^
+note: required by a bound in `_::factory_of`
+  --> tests/macros/fail/factory_child_link.rs:57:29
+   |
+57 | #[odra::module(factory_of = Half)]
+   |                             ^^^^ required by this bound in `factory_of`
+   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)

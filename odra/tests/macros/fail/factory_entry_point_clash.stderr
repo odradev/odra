@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: `value` is an entry point of both the factory `CounterFactory` and its child `Counter`: rename one of them, the factory's wasm exports the entry points of both
+  --> tests/macros/fail/factory_entry_point_clash.rs:38:12
+   |
+38 |     pub fn value(&self) -> u32 {
+   |            ^^^^^ evaluation of `_` failed here

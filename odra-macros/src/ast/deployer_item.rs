@@ -20,27 +20,18 @@ pub struct DeployerItem {
 
 impl DeployerItem {
     pub(crate) fn try_new(module: &ModuleImplIR, kind: Target) -> syn::Result<Self> {
-        let module_name = module.module_str();
         let host_ref_ident = module.host_ref_ident();
         match kind {
             Target::Module => Ok(Self {
-                init_args: match module.constructor() {
-                    Some(f) if f.has_args() => Some(ArgsStructItem {
-                        role: ArgsRole::Init,
-                        module_name: module_name.clone(),
-                        ident: module.init_args_ident(),
-                        fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
-                    }),
-                    _ => None
+                // A factory's child has them outside the test parts: its factory builds them in
+                // wasm too.
+                init_args: match module.factory_parent() {
+                    Some(_) => None,
+                    None => init_args_struct(module)
                 },
-                upgrade_args: match module.upgrader() {
-                    Some(f) if f.has_args() => Some(ArgsStructItem {
-                        role: ArgsRole::Upgrade,
-                        module_name,
-                        ident: module.upgrade_args_ident(),
-                        fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
-                    }),
-                    _ => None
+                upgrade_args: match module.factory_parent() {
+                    Some(_) => None,
+                    None => upgrade_args_struct(module)
                 },
                 caller_provider_impl: CallerProviderImplItem {
                     host_ref_ident,
@@ -117,6 +108,32 @@ impl DeployerItem {
     }
 }
 
+/// `XxxInitArgs`, when `init` takes arguments.
+pub(crate) fn init_args_struct(module: &ModuleImplIR) -> Option<ArgsStructItem> {
+    match module.constructor() {
+        Some(f) if f.has_args() => Some(ArgsStructItem {
+            role: ArgsRole::Init,
+            module_name: module.module_str(),
+            ident: module.init_args_ident(),
+            fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
+        }),
+        _ => None
+    }
+}
+
+/// `XxxUpgradeArgs`, when `upgrade` takes arguments.
+pub(crate) fn upgrade_args_struct(module: &ModuleImplIR) -> Option<ArgsStructItem> {
+    match module.upgrader() {
+        Some(f) if f.has_args() => Some(ArgsStructItem {
+            role: ArgsRole::Upgrade,
+            module_name: module.module_str(),
+            ident: module.upgrade_args_ident(),
+            fields: f.args().iter().map(|a| (a.name(), a.ty().clone())).collect()
+        }),
+        _ => None
+    }
+}
+
 impl TryFrom<&ModuleImplIR> for DeployerItem {
     type Error = syn::Error;
 
@@ -148,12 +165,18 @@ enum ArgsRole {
 /// Emits `pub struct XxxInitArgs { pub a: A, .. }` deriving `IntoRuntimeArgs`, and its empty
 /// `impl odra::host::InitArgs` (or the `UpgradeArgs` pair): the typed arguments a test passes
 /// to deploy or upgrade the contract.
-struct ArgsStructItem {
+pub(crate) struct ArgsStructItem {
     role: ArgsRole,
     module_name: String,
     ident: Ident,
     /// The constructor's (or upgrader's) arguments, a raw identifier kept raw: `r#in: u32`.
     fields: Vec<(Ident, syn::Type)>
+}
+
+impl ArgsStructItem {
+    pub(crate) fn ident(&self) -> &Ident {
+        &self.ident
+    }
 }
 
 impl ToTokens for ArgsStructItem {

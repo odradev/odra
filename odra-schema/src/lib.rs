@@ -25,6 +25,7 @@ const ODRA_VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg(feature = "codec")]
 pub mod codec;
 mod custom_type;
+mod factory;
 mod storage_layout;
 mod ty;
 

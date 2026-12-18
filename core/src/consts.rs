@@ -88,3 +88,8 @@ pub const DEFAULT_REWARD_AMOUNT: u64 = 2_500_000_000_000u64;
 
 /// Amount of random bytes returned by pseudorandom_bytes
 pub const RANDOM_BYTES_COUNT: usize = 32;
+
+/// The arg a factory adds to the `init` and `upgrade` calls of its children: the kind of the
+/// child, so the `init` and `upgrade` exports the factory and its children share can tell
+/// them apart.
+pub const CHILD_KIND_ARG: &str = "odra_cfg_child_kind";
