@@ -286,6 +286,7 @@ impl ModuleIR {
         let ctx = ImplContext {
             is_trait_impl: code.trait_.is_some(),
             is_factory: config.factory,
+            is_factory_of: config.factory_of.is_some(),
             is_external_contract: false
         };
         Self::validate_shape(&code)?;

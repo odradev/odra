@@ -1,7 +1,7 @@
 //! A factory with its own logic and its child in another module: the child names the factory
 //! (`factory = ..` takes the factory's ident in scope), the factory names the child by path.
 //! An entry point of the factory and one of the child may share a name when one of them is
-//! `#[cfg]`'d out.
+//! `#[cfg]`'d out. A factory with its own logic may have a `new_contract`, reserved elsewhere.
 #![deny(warnings)]
 
 use odra::factory::{ChildOf, Children, FactoryChild, FactoryOf};
@@ -49,6 +49,11 @@ impl CounterFactory {
 
     pub fn total(&self) -> u32 {
         self.counters.len()
+    }
+
+    /// The entry point of a factory generated with `factory = on`, kept by one that replaces it.
+    pub fn new_contract(&mut self, contract_name: String, value: u32) -> Address {
+        self.create(contract_name, value)
     }
 }
 
