@@ -226,6 +226,42 @@ mod test {
         assert_eq!(counter2.get(), U256::one());
     }
 
+    /// A contract installed without `upgrader_group` (by Odra 2.2 or earlier, or without Odra)
+    /// upgrades with the default config: the upgrade creates the missing group itself. Casper
+    /// only, since OdraVM has no user groups.
+    #[test]
+    fn upgrade_creates_a_missing_upgrader_group() {
+        extern crate std;
+        if std::env::var("ODRA_BACKEND").as_deref() != Ok("casper") {
+            return;
+        }
+        let vm = odra_casper_test_vm::CasperVm::new();
+        let test_env = odra::host::HostEnv::new(odra_casper_test_vm::CasperHost::new(vm.clone()));
+        let mut counter =
+            CounterV1::deploy_with_cfg(&test_env, NoArgs, InstallConfig::upgradable::<CounterV1>());
+        counter.increment();
+        vm.borrow_mut()
+            .remove_contract_user_group(&counter.address(), "upgrader_group");
+
+        let mut counter = CounterV2::try_upgrade(
+            &test_env,
+            counter.address(),
+            CounterV2UpgradeArgs { new_start: None }
+        )
+        .unwrap();
+        counter.increment();
+        assert_eq!(counter.get(), U256::from(2));
+
+        // The group is there now, so the next upgrade uses it.
+        let counter = CounterV2::try_upgrade(
+            &test_env,
+            counter.address(),
+            CounterV2UpgradeArgs { new_start: None }
+        )
+        .unwrap();
+        assert_eq!(counter.get_old(), 1);
+    }
+
     #[test]
     fn reverted_install_returns_the_error() {
         let test_env = odra_test::env();

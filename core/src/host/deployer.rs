@@ -124,8 +124,11 @@ pub struct UpgradeConfig {
     ///
     /// Used to set the `odra_cfg_package_hash_key_name` key at the contract initialization.
     pub package_named_key: String,
-    /// Create a new upgrade group for the contract. Set it to `true` if you want to upgrade a contract
-    /// Which was deployed using Odra 2.2 or earlier, or not using Odra at all.
+    /// Create a new upgrade group for the contract.
+    ///
+    /// Only read by wasm built with Odra 2.12 or earlier, which needed it to upgrade a contract
+    /// deployed with Odra 2.2 or earlier, or not with Odra at all. Newer wasm ignores it: the
+    /// upgrade creates the group when the contract has none.
     pub force_create_upgrade_group: bool,
     /// If true and the key `odra_cfg_package_hash_key_name` already exists, it should be overwritten.
     pub allow_key_override: bool

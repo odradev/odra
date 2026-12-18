@@ -24,6 +24,7 @@ odra-cli = { path = "../odra-cli", features = [], default-features = false }
 
 [dev-dependencies]
 hex = { workspace = true }
+odra-casper-test-vm = { workspace = true }
 odra-test = { path = "../odra-test" }
 
 [build-dependencies]

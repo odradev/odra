@@ -28,6 +28,7 @@ use casper_contract::{
 };
 use core::mem::MaybeUninit;
 use odra_core::casper_types::account::AccountHash;
+use odra_core::casper_types::addressable_entity::Error as GroupError;
 use odra_core::casper_types::bytesrepr::deserialize;
 use odra_core::casper_types::contract_messages::{MessagePayload, MessageTopicOperation};
 use odra_core::casper_types::contracts::{
@@ -47,8 +48,8 @@ use odra_core::casper_types::{
     DICTIONARY_ITEM_KEY_MAX_LENGTH, U512, UREF_SERIALIZED_LENGTH
 };
 use odra_core::consts::{
-    ALLOW_KEY_OVERRIDE_ARG, CREATE_UPGRADE_GROUP, IS_FACTORY_UPGRADE_ARG, IS_UPGRADABLE_ARG,
-    IS_UPGRADE_ARG, PACKAGE_HASH_KEY_NAME_ARG, PACKAGE_HASH_TO_UPGRADE_ARG, RANDOM_BYTES_COUNT
+    ALLOW_KEY_OVERRIDE_ARG, IS_FACTORY_UPGRADE_ARG, IS_UPGRADABLE_ARG, IS_UPGRADE_ARG,
+    PACKAGE_HASH_KEY_NAME_ARG, PACKAGE_HASH_TO_UPGRADE_ARG, RANDOM_BYTES_COUNT
 };
 use odra_core::prelude::ExecutionError::{CannotExtractCallerInfo, CannotGetAnImmediateCaller};
 use odra_core::validator::ValidatorInfo;
@@ -315,7 +316,6 @@ pub fn upgrade_contract(
         )
     };
     let allow_key_override: bool = runtime::get_named_arg(ALLOW_KEY_OVERRIDE_ARG);
-    let create_user_group: bool = runtime::get_named_arg(CREATE_UPGRADE_GROUP);
 
     let has_upgrade = entry_points
         .get("upgrade")
@@ -345,22 +345,8 @@ pub fn upgrade_contract(
     // Store the new contract package hash under the provided key. We do it in case of user provided a new key.
     runtime::put_key(&new_package_hash_key, Key::from(contract_package_hash));
 
-    // The user group should be already created during installation, but this
-    // allows upgrading contracts deployed using previous Odra versions or without Odra.
-    if create_user_group {
-        let upgrade_access = storage::create_contract_user_group(
-            contract_package_hash,
-            UPGRADER_GROUP_NAME,
-            0,
-            BTreeSet::default()
-        )
-        .unwrap_or_revert();
-    }
-
     // We enable access to upgrader functions ("upgrade", "migrate_events" and "migrate_contract_schema");
-    let new_uref =
-        storage::provision_contract_user_group_uref(contract_package_hash, UPGRADER_GROUP_NAME)
-            .unwrap_or_revert();
+    let new_uref = provision_upgrader_access(contract_package_hash);
 
     // Call "migrate_events".
     let _: () = runtime::call_versioned_contract(
@@ -905,6 +891,31 @@ fn take_nth_caller_from_stack(n: usize) -> CallerInfo {
         .into_iter()
         .nth_back(n)
         .unwrap_or_revert()
+}
+
+/// Gives this upgrade a new URef of the package's `upgrader_group`, creating the group first when
+/// the package has none.
+///
+/// Odra installs every contract with the group, but contracts installed by Odra 2.2 or earlier, or
+/// without Odra, lack it. The engine reports a missing group as an error rather than a revert, so
+/// the group is detected on chain during the upgrade itself; the `odra_cfg_create_upgrade_group`
+/// argument older versions needed for this is no longer read.
+fn provision_upgrader_access(contract_package_hash: ContractPackageHash) -> URef {
+    match storage::provision_contract_user_group_uref(contract_package_hash, UPGRADER_GROUP_NAME) {
+        Ok(uref) => uref,
+        Err(error) if error == ApiError::from(GroupError::GroupDoesNotExist) => {
+            storage::create_contract_user_group(
+                contract_package_hash,
+                UPGRADER_GROUP_NAME,
+                0,
+                BTreeSet::default()
+            )
+            .unwrap_or_revert();
+            storage::provision_contract_user_group_uref(contract_package_hash, UPGRADER_GROUP_NAME)
+                .unwrap_or_revert()
+        }
+        Err(error) => runtime::revert(error)
+    }
 }
 
 fn create_contract_user_group(
