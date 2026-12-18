@@ -229,8 +229,9 @@ impl From<&ContractUpgradeCmd> for Command {
                 clap::Arg::new(ARG_FORCE_CREATE_UPGRADE_GROUP)
                     .long(ARG_FORCE_CREATE_UPGRADE_GROUP)
                     .help(
-                        "Create the upgrade group of the contract. Needed for contracts deployed \
-                         with Odra 2.2 or earlier, or not with Odra at all"
+                        "Create the upgrade group of the contract. Only needed when the new wasm \
+                         is built with Odra 2.12 or earlier; newer wasm creates a missing group \
+                         itself"
                     )
                     .action(ArgAction::SetTrue)
             )
