@@ -24,3 +24,5 @@ documentation set. Then follow the docs at [https://odra.dev/docs](https://odra.
 - `cargo odra build` - compile the contracts listed in `Odra.toml` to wasm
 - `cargo odra test` - run tests on the in-memory OdraVM (fast, no wasm needed)
 - `cargo odra test -b casper` - build wasm and run the same tests on the Casper execution engine
+- `cargo test --test bdd` - only the scenarios: `tests/features/*.feature` (Gherkin), their steps in
+  `tests/steps/`, the scenario world in `tests/common/world.rs`; `cargo odra test` runs them too

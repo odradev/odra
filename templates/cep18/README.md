@@ -53,6 +53,16 @@ you need to specify the backend passing -b argument to `cargo-odra`.
 $ cargo odra test -b casper
 ```
 
+Both run the unit tests of `src/` and the scenarios of `tests/features/`: the contract's
+behaviour in plain sentences (Gherkin), with the steps that run them in `tests/steps/`
+([odra-bdd](https://docs.rs/odra-bdd)). To run only the scenarios, or only those whose name
+contains a text:
+
+```
+$ cargo test --test bdd
+$ cargo test --test bdd -- "transfer"
+```
+
 ### Deploy to a network
 
 The `{{project-name}}_cli` binary deploys the contracts and talks to them on a live network -
