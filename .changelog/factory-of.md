@@ -11,6 +11,10 @@
 - `odra::factory::FactoryOf` and `ChildOf<F>`, implemented by the macros: the compiler checks that the
   factory and the child name each other, so a misspelled `factory = ..` or a factory without
   `factory_of` fails the build.
+- A `factory_of` module may have an entry point named `new_contract` (reserved in every other module), so
+  a factory with its own logic can replace a factory generated with `factory = on` in place and keep the
+  `new_contract` its callers use (e.g. a hub contract that calls it through the generated
+  `ContractRef`). `upgrade_child_contract` and `batch_upgrade_child_contract` stay reserved.
 
 ### Changed
 - `#[odra::module(factory = <value>)]` takes the ident of a factory besides `on` and `off`; the error
