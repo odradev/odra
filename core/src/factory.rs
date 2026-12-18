@@ -28,7 +28,9 @@ pub const MAX_CHILD_NAME_LENGTH: usize = 64;
 ///
 /// Implemented by `#[odra::module(factory = Factory)]` on the child.
 pub trait FactoryChild {
-    /// The name of the child type, as [ChildDeployed] and [ChildUpgraded] report it.
+    /// The name of the child type, as [ChildDeployed] and [ChildUpgraded] report it: the
+    /// struct's ident, so it names the version of the child's code (`Counter`, after an upgrade
+    /// `CounterV2`). The child's `name` in the factory identifies it across versions.
     const KIND: &'static str;
     /// The arguments of the child's `init`.
     type InitArgs: Into<RuntimeArgs>;
@@ -55,6 +57,62 @@ pub struct WasmChildInstaller {
     pub install: WasmChildInstallFn,
     /// Upgrades a child, for [Children::upgrade].
     pub upgrade: WasmChildInstallFn
+}
+
+/// A factory with its own logic: `#[odra::module(factory_of = Child)]` implements it.
+///
+/// The bound on [FactoryOf::Child] checks at compile time that the child names this factory
+/// in its own `#[odra::module(factory = ..)]`, so the child's code is in the factory's wasm.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a factory with its own logic",
+    label = "named as a factory here",
+    note = "add `factory_of = <child>` to the `#[odra::module]` of the factory's impl block"
+)]
+pub trait FactoryOf {
+    /// The type of the children the factory deploys.
+    type Child: FactoryChild + ChildOf<Self>;
+}
+
+/// A child whose code is in the wasm of the factory `F`: `#[odra::module(factory = F)]` on the
+/// child's impl block implements it.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not name `{F}` as its factory",
+    label = "the child of `{F}`",
+    note = "add `factory = {F}` to the `#[odra::module]` of the child's impl block"
+)]
+pub trait ChildOf<F: ?Sized> {
+    /// The entry points the child adds to the factory's wasm: all of the child's but `init` and
+    /// `upgrade`, which the factory runs for it.
+    const ENTRY_POINT_NAMES: &'static [&'static str];
+}
+
+/// Whether `name` is one of `names`; for the compile-time check that a factory and its child
+/// share no entry point name.
+#[doc(hidden)]
+pub const fn contains_name(names: &[&str], name: &str) -> bool {
+    let mut i = 0;
+    while i < names.len() {
+        if str_eq(names[i], name) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+const fn str_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /// The code of a [FactoryChild], as a backend needs it to install or upgrade the child.
@@ -369,5 +427,15 @@ mod tests {
             String::from_bytes(&bytes).unwrap().0,
             String::from("event_ChildDeployed")
         );
+    }
+
+    #[test]
+    fn contains_name_compares_whole_names() {
+        const NAMES: &[&str] = &["value", "increment"];
+        const _: () = assert!(contains_name(NAMES, "value"));
+        assert!(contains_name(NAMES, "increment"));
+        assert!(!contains_name(NAMES, "val"));
+        assert!(!contains_name(NAMES, "values"));
+        assert!(!contains_name(&[], "value"));
     }
 }

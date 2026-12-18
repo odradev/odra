@@ -90,6 +90,22 @@ impl ModuleImplIR {
         }
     }
 
+    /// `factory = SomeFactory` on the impl block: the factory the module is a child of.
+    pub fn factory_parent(&self) -> Option<Ident> {
+        match self {
+            ModuleImplIR::Impl(ir) => ir.config.factory_parent.clone(),
+            ModuleImplIR::Trait(_) => None
+        }
+    }
+
+    /// `factory_of = Child` on the impl block: the child type of a factory with its own logic.
+    pub fn factory_of(&self) -> Option<syn::Path> {
+        match self {
+            ModuleImplIR::Impl(ir) => ir.config.factory_of.clone(),
+            ModuleImplIR::Trait(_) => None
+        }
+    }
+
     /// The trait of `impl Trait for Xxx`, as written (a path may be qualified).
     pub fn impl_trait_path(&self) -> Option<syn::Path> {
         match self {
@@ -156,6 +172,14 @@ impl ModuleImplIR {
 
     pub fn exec_parts_mod_ident(&self) -> Ident {
         self.parts_mod_ident("exec_parts")
+    }
+
+    pub fn child_parts_mod_ident(&self) -> Ident {
+        self.parts_mod_ident("child_parts")
+    }
+
+    pub fn child_wasm_parts_mod_ident(&self) -> Ident {
+        self.parts_mod_ident("child_wasm_parts")
     }
 
     /// The functions that become entry points of the deployed contract: everything but the
