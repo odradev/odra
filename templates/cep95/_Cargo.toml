@@ -9,6 +9,8 @@ version = "0.1.0"
 
 [dev-dependencies]
 #odra_test_dependency
+#odra_bdd_dependency
+cucumber = "0.21"
 
 [build-dependencies]
 #odra_build_dependency
@@ -31,6 +33,10 @@ test = false
 name = "{{project-name}}_cli"
 path = "bin/cli.rs"
 test = false
+
+[[test]]
+name = "bdd"
+harness = false
 
 [profile.release]
 codegen-units = 1
