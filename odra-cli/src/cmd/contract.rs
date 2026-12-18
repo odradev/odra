@@ -166,7 +166,7 @@ impl From<&ContractCmd> for Command {
 /// CallCmd is a struct that represents a call command in the Odra CLI.
 ///
 /// The call command runs a contract with a given entry point.
-struct CallCmd {
+pub(crate) struct CallCmd {
     package_name: String,
     entry_point: Entrypoint,
     custom_types: BTreeSet<CustomType>,
@@ -177,6 +177,11 @@ struct CallCmd {
 }
 
 impl CallCmd {
+    /// The entry point the command calls.
+    pub fn entry_point(&self) -> &Entrypoint {
+        &self.entry_point
+    }
+
     pub fn new<T: SchemaEntrypoints + OdraContract + SchemaCustomTypes + SchemaEvents>(
         entry_point: Entrypoint,
         package_name: String,
@@ -193,6 +198,54 @@ impl CallCmd {
             offchain,
             is_factory
         }
+    }
+}
+
+impl CallCmd {
+    /// Calls the entry point of the contract at `address`, not one from the contracts file (e.g.
+    /// a factory child), and reports it as `label`.
+    #[cfg(not(test))]
+    pub fn exec_at(
+        &self,
+        env: &HostEnv,
+        address: odra::prelude::Address,
+        label: &str,
+        args: &ArgMatches,
+        types: &CustomTypeSet,
+        container: &DeployedContractsContainer
+    ) -> Result<CallResultReport> {
+        let outcome = entry_point::call_at(
+            env,
+            address,
+            label,
+            &self.entry_point,
+            self.is_factory,
+            args,
+            types,
+            container
+        )?;
+        Ok(CallResultReport {
+            contract: label.to_string(),
+            entry_point: self.entry_point.name.clone(),
+            result: Some(outcome.result).filter(|r| !r.is_empty()),
+            events: outcome.events
+        })
+    }
+
+    // As `exec` in tests: only the arguments are checked.
+    #[cfg(test)]
+    pub fn exec_at(
+        &self,
+        env: &HostEnv,
+        _address: odra::prelude::Address,
+        label: &str,
+        args: &ArgMatches,
+        types: &CustomTypeSet,
+        container: &DeployedContractsContainer
+    ) -> Result<CallResultReport> {
+        let mut report = self.exec(env, args, types, container)?;
+        report.contract = label.to_string();
+        Ok(report)
     }
 }
 
@@ -265,6 +318,14 @@ pub(crate) struct CallResultReport {
     result: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     events: Vec<ContractEvents>
+}
+
+#[cfg(test)]
+impl CallResultReport {
+    /// The contract the call went to.
+    pub fn contract(&self) -> &str {
+        &self.contract
+    }
 }
 
 impl CmdOutput for CallResultReport {

@@ -870,6 +870,18 @@ impl CasperVm {
         Self::stored_value_bytes(stored_value)
     }
 
+    /// The child the factory at `factory` keeps under the named key `name`: the child's
+    /// package hash.
+    pub fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        let package_hash = factory.as_package_hash()?;
+        // `package_named_key` expects a package.
+        if !self.has_contract(factory) {
+            return None;
+        }
+        let key = self.package_named_key(package_hash, name)?;
+        key.into_package_hash().map(Address::from)
+    }
+
     /// Reads the raw value stored in a named dictionary of the contract at the given address.
     pub fn get_dictionary_value(
         &self,

@@ -125,6 +125,11 @@ mod tests {
                 contract_name: String::from("Counter")
             }
         ));
+        // The host finds the child by its name, as odra-cli `child` does.
+        assert_eq!(
+            env.child_address(&factory_ref.address(), "Counter"),
+            Some(address)
+        );
         // Interact with the newly deployed Counter contract
         let mut counter_ref = CounterHostRef::new(address, env);
         // Increment the counter

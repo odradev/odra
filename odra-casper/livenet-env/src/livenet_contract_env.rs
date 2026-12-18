@@ -53,6 +53,18 @@ impl ContractContext for LivenetContractEnv {
             .unwrap_or_else(|e| read_failed(name, address, e))
     }
 
+    // A read call of a factory (e.g. `Children::get`) runs here, on the factory's named keys.
+    fn child_address(&self, name: &str) -> Option<Address> {
+        let client = self.casper_client.borrow();
+        let callstack = self.callstack.borrow();
+        let address = callstack.current().address();
+        client
+            .get_named_key(address, name)
+            .unwrap_or_else(|e| read_failed(name, address, e))
+            .and_then(|key| key.into_package_hash())
+            .map(Address::from)
+    }
+
     fn set_named_value(&self, _name: &str, _value: CLValue) {
         panic!("Cannot set named value in LivenetEnv without a deploy")
     }

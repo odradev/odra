@@ -319,6 +319,15 @@ impl OdraVm {
             .and_then(|bytes| deserialize_from_slice::<_, Address>(bytes).ok())
     }
 
+    /// The child the factory at `factory` has under `name`, see
+    /// [HostEnv::child_address](odra_core::host::HostEnv::child_address).
+    ///
+    /// Unlike [OdraVm::child_address], it does not depend on the callstack.
+    pub fn child_address_of(&self, factory: &Address, name: &str) -> Option<Address> {
+        self.get_dictionary_value(factory, FACTORY_CHILDREN_DICT, name.as_bytes())
+            .and_then(|bytes| deserialize_from_slice::<_, Address>(bytes).ok())
+    }
+
     /// Whether Casper refuses `name` as the named key of a factory child: empty, reserved, or a
     /// key every Odra contract has.
     fn is_reserved_child_name(name: &str) -> bool {

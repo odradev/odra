@@ -140,6 +140,14 @@ pub trait HostContext {
         Vec::new()
     }
 
+    /// The address of the child the factory at `factory` keeps under `name`, see
+    /// [HostEnv::child_address](crate::host::HostEnv::child_address).
+    ///
+    /// The default finds none: the backend cannot read the children of a factory.
+    fn child_address(&self, _factory: &Address, _name: &str) -> Option<Address> {
+        None
+    }
+
     /// Returns the contract environment.
     fn contract_env(&self) -> ContractEnv;
 

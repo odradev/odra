@@ -175,6 +175,10 @@ impl HostContext for OdraVmHost {
         self.vm.take_child_contracts()
     }
 
+    fn child_address(&self, factory: &Address, name: &str) -> Option<Address> {
+        self.vm.child_address_of(factory, name)
+    }
+
     fn contract_env(&self) -> ContractEnv {
         (*self.contract_env).clone()
     }
