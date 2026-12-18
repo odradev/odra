@@ -38,10 +38,15 @@ error[E0277]: `u32` is not an Odra module
   |
   = help: the trait `odra::module::Module` is not implemented for `u32`
   = note: a module is a struct with `#[odra::module]` on it and on its impl block
-help: the trait `odra::module::Module` is implemented for `Contract`
+help: the following other types implement trait `odra::module::Module`
  --> tests/macros/fail/field_not_storage.rs:5:1
   |
 5 | #[odra::module]
-  | ^^^^^^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^ `Contract`
+  |
+ ::: $WORKSPACE/core/src/factory.rs
+  |
+  | impl<T> Module for Children<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Children<T>`
   = note: required for `odra::module::SubModule<u32>` to implement `ModuleComponent`
   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
