@@ -39,17 +39,36 @@ pub trait FactoryChild {
     fn child_code() -> ChildCode;
 }
 
+/// Installs (or upgrades) the child under a name with the given `init` (or `upgrade`)
+/// arguments, from a factory compiled to wasm; see [WasmChildInstaller].
+pub type WasmChildInstallFn = fn(&str, &ChildCode, RuntimeArgs) -> OdraResult<Address>;
+
+/// The wasm backend's code that installs and upgrades children, carried by [ChildCode::wasm].
+///
+/// It travels with the child's code rather than sitting behind a method of the contract
+/// environment: the environment is a trait object every contract holds, so whatever its
+/// methods call stays in every contract's wasm. Through [ChildCode] the install code is
+/// reachable only from a factory, and a contract that deploys no children does not store it.
+#[derive(Clone, Copy)]
+pub struct WasmChildInstaller {
+    /// Installs a child, for [Children::deploy].
+    pub install: WasmChildInstallFn,
+    /// Upgrades a child, for [Children::upgrade].
+    pub upgrade: WasmChildInstallFn
+}
+
 /// The code of a [FactoryChild], as a backend needs it to install or upgrade the child.
 ///
 /// A backend that runs contracts natively (OdraVM) uses the entry points caller; a factory
 /// compiled to wasm hands the host the child's entry points, which the host cuts out of the
-/// factory's wasm, and the child's event schemas.
+/// factory's wasm, and the child's event schemas, with the wasm backend's [WasmChildInstaller].
 #[derive(Clone, Copy)]
 pub struct ChildCode {
     kind: &'static str,
     entry_points_caller: Option<EntryPointsCallerFn>,
     entry_points: Option<fn() -> EntryPoints>,
-    event_schemas: fn() -> BTreeMap<String, Schema>
+    event_schemas: fn() -> BTreeMap<String, Schema>,
+    installer: Option<WasmChildInstaller>
 }
 
 impl ChildCode {
@@ -63,21 +82,25 @@ impl ChildCode {
             kind,
             entry_points_caller: Some(entry_points_caller),
             entry_points: None,
-            event_schemas
+            event_schemas,
+            installer: None
         }
     }
 
-    /// The code of a child built into the factory's wasm: its entry points, as installed.
+    /// The code of a child built into the factory's wasm: its entry points, as installed, and
+    /// the wasm backend's `installer`.
     pub fn wasm(
         kind: &'static str,
         entry_points: fn() -> EntryPoints,
-        event_schemas: fn() -> BTreeMap<String, Schema>
+        event_schemas: fn() -> BTreeMap<String, Schema>,
+        installer: WasmChildInstaller
     ) -> Self {
         Self {
             kind,
             entry_points_caller: None,
             entry_points: Some(entry_points),
-            event_schemas
+            event_schemas,
+            installer: Some(installer)
         }
     }
 
@@ -99,6 +122,11 @@ impl ChildCode {
     /// The event schemas of the child.
     pub fn event_schemas(&self) -> BTreeMap<String, Schema> {
         (self.event_schemas)()
+    }
+
+    /// The wasm backend's install code of a child built into the factory's wasm.
+    pub fn installer(&self) -> Option<WasmChildInstaller> {
+        self.installer
     }
 }
 

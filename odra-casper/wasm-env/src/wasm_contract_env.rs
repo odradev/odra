@@ -9,7 +9,7 @@ use odra_core::casper_types::bytesrepr::Bytes;
 use odra_core::casper_types::system::auction::ValidatorBid;
 use odra_core::casper_types::{CLType, CLValue, PublicKey, Signature, BLAKE2B_DIGEST_LENGTH};
 use odra_core::consts::RANDOM_BYTES_COUNT;
-use odra_core::factory::ChildCode;
+use odra_core::factory::{ChildCode, WasmChildInstaller};
 use odra_core::prelude::*;
 use odra_core::validator::ValidatorInfo;
 use odra_core::{ContractContext, ContractEnv};
@@ -160,17 +160,11 @@ impl ContractContext for WasmContractEnv {
         code: &ChildCode,
         init_args: casper_types::RuntimeArgs
     ) -> OdraResult<Address> {
-        let entry_points = code
-            .entry_points()
+        // Only through the code: see [WasmChildInstaller] for why the install code is not here.
+        let installer = code
+            .installer()
             .ok_or(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))?;
-        let package_hash = host_functions::install_factory_child(
-            name,
-            code.kind(),
-            entry_points,
-            casper_event_standard::Schemas(code.event_schemas()),
-            init_args
-        );
-        Ok(package_hash.into())
+        (installer.install)(name, code, init_args)
     }
 
     fn upgrade_child(
@@ -179,18 +173,10 @@ impl ContractContext for WasmContractEnv {
         code: &ChildCode,
         upgrade_args: casper_types::RuntimeArgs
     ) -> OdraResult<Address> {
-        let entry_points = code
-            .entry_points()
+        let installer = code
+            .installer()
             .ok_or(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))?;
-        host_functions::upgrade_factory_child(
-            name,
-            code.kind(),
-            entry_points,
-            casper_event_standard::Schemas(code.event_schemas()),
-            upgrade_args
-        )
-        .map(Into::into)
-        .ok_or(OdraError::ExecutionError(ExecutionError::UnknownChild))
+        (installer.upgrade)(name, code, upgrade_args)
     }
 
     fn child_address(&self, name: &str) -> Option<Address> {
@@ -203,4 +189,48 @@ impl WasmContractEnv {
     pub fn new_env() -> ContractEnv {
         ContractEnv::new(Rc::new(RefCell::new(WasmContractEnv)))
     }
+}
+
+/// The wasm backend's install code for [ChildCode::wasm], which the code generated for a factory's
+/// children passes: only a factory reaches it, so no other contract stores it.
+pub const CHILD_INSTALLER: WasmChildInstaller = WasmChildInstaller {
+    install: install_child,
+    upgrade: upgrade_child
+};
+
+fn install_child(
+    name: &str,
+    code: &ChildCode,
+    init_args: casper_types::RuntimeArgs
+) -> OdraResult<Address> {
+    let entry_points = code
+        .entry_points()
+        .ok_or(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))?;
+    let package_hash = host_functions::install_factory_child(
+        name,
+        code.kind(),
+        entry_points,
+        casper_event_standard::Schemas(code.event_schemas()),
+        init_args
+    );
+    Ok(package_hash.into())
+}
+
+fn upgrade_child(
+    name: &str,
+    code: &ChildCode,
+    upgrade_args: casper_types::RuntimeArgs
+) -> OdraResult<Address> {
+    let entry_points = code
+        .entry_points()
+        .ok_or(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))?;
+    host_functions::upgrade_factory_child(
+        name,
+        code.kind(),
+        entry_points,
+        casper_event_standard::Schemas(code.event_schemas()),
+        upgrade_args
+    )
+    .map(Into::into)
+    .ok_or(OdraError::ExecutionError(ExecutionError::UnknownChild))
 }
