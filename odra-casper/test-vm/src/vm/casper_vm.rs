@@ -361,6 +361,26 @@ impl CasperVm {
             .is_some_and(|package_hash| self.context.get_package(package_hash).is_some())
     }
 
+    /// Removes the user group `label` from the package of the contract at `address`, writing the
+    /// package straight to the global state.
+    ///
+    /// For tests only: it puts a contract in the state an older installer leaves behind, e.g. a
+    /// contract installed by Odra 2.2 or earlier, or without Odra, has no `upgrader_group`.
+    /// Panics if `address` is not a contract installed on this VM.
+    pub fn remove_contract_user_group(&mut self, address: &Address, label: &str) {
+        let package_hash = address
+            .as_package_hash()
+            .expect("the address should be a contract");
+        let key = Key::Hash(package_hash.value());
+        let mut package = match self.context.query(None, key, &[]) {
+            Ok(StoredValue::ContractPackage(package)) => package,
+            other => panic!("no contract package under {key}: {other:?}")
+        };
+        package.remove_group(&odra_core::casper_types::Group::new(label));
+        self.context
+            .write_data_and_commit([(key, StoredValue::ContractPackage(package))].into_iter());
+    }
+
     /// Attaches a value to the next call.
     pub fn attach_value(&mut self, amount: U512) {
         self.attached_value = amount;
