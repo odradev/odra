@@ -26,7 +26,8 @@ impl DeployScript for MyTokenDeployScript {
                 symbol: "MT".to_string(),
             },
             container,
-            450_000_000_000, // Adjust gas limit as needed
+            // The install costs about 334 CSPR (see the `gas_costs` test): 400 CSPR leaves a margin.
+            400_000_000_000,
         )?;
 
         Ok(())
@@ -55,7 +56,10 @@ impl Scenario for MintAndBurn {
         let to = env.caller();
         let token_id = args.get_single::<U256>("token_id")?;
 
-        env.set_gas(5_000_000_000);
+        // A mint costs about 0.98 CSPR and a burn 0.59 CSPR (see the `gas_costs` test), but with a gas
+        // limit below 2.5 CSPR, the minimum payment of a transaction (`baseline_motes_amount` in the
+        // chainspec of mainnet, testnet and NCTL), a node rejects the transaction.
+        env.set_gas(2_500_000_000);
         contract.mint(to, token_id, vec![]);
         contract.burn(token_id);
 
