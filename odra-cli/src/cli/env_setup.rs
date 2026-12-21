@@ -23,6 +23,7 @@ const ENV_CHAIN_NAME: &str = "ODRA_CASPER_LIVENET_CHAIN_NAME";
 const ENV_EVENTS_URL: &str = "ODRA_CASPER_LIVENET_EVENTS_URL";
 const ENV_SECRET_KEY_PATH: &str = "ODRA_CASPER_LIVENET_SECRET_KEY_PATH";
 const ENV_STATE_ROOT_HASH: &str = "ODRA_CASPER_LIVENET_STATE_ROOT_HASH";
+const ENV_LIVENET_ENV: &str = "ODRA_CASPER_LIVENET_ENV";
 
 const DOCS_URL: &str = "https://odra.dev/docs/backends/livenet#setup";
 
@@ -226,6 +227,46 @@ fn fail(msg: &str) -> ! {
     std::process::exit(1);
 }
 
+/// Applies `--livenet-env <NAME>` and `--secret-key <FILE>` before the `.env` files are read:
+/// they set `ODRA_CASPER_LIVENET_ENV` and `ODRA_CASPER_LIVENET_SECRET_KEY_PATH` for this process,
+/// so the flags win over the variables and over the files (which never replace a variable that is
+/// set). A `--livenet-env` whose file does not exist is an error rather than silently nothing.
+/// Like `--state-root-hash`, they are read from the raw process arguments, once per process.
+pub(super) fn apply_env_and_key_args(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let (env_name, key) = env_and_key_values(args, |file| file.is_file())?;
+    if let Some(name) = env_name {
+        std::env::set_var(ENV_LIVENET_ENV, name);
+    }
+    if let Some(key) = key {
+        std::env::set_var(ENV_SECRET_KEY_PATH, key);
+    }
+    Ok(())
+}
+
+/// The values `--livenet-env` and `--secret-key` give, if any; an error when the `.env` file
+/// `--livenet-env` names does not exist (`file_exists` checks it, relative to the working directory).
+fn env_and_key_values(
+    args: impl IntoIterator<Item = String>,
+    file_exists: impl Fn(&Path) -> bool
+) -> Result<(Option<String>, Option<String>), String> {
+    let args: Vec<String> = args.into_iter().collect();
+    let env_name = flag_value(crate::cmd::args::ARG_LIVENET_ENV, args.iter().cloned());
+    if let Some(name) = &env_name {
+        let file = PathBuf::from(name).with_extension("env");
+        if !file_exists(&file) {
+            let dir = std::env::current_dir()
+                .map(|dir| dir.display().to_string())
+                .unwrap_or_default();
+            return Err(format!(
+                "--livenet-env {name}: there is no {} in {dir}",
+                file.display()
+            ));
+        }
+    }
+    let key = flag_value(crate::cmd::args::ARG_SECRET_KEY, args);
+    Ok((env_name, key))
+}
+
 /// Honours a global `--state-root-hash <HEX>` before the host environment exists.
 ///
 /// The environment is created once per process (the REPL keeps it for the whole session), so the
@@ -378,6 +419,58 @@ mod state_root_hash_arg_tests {
         assert_eq!(
             state_root_hash_arg(args(&["cli", "--state-root-hash"])),
             None
+        );
+    }
+}
+
+#[cfg(test)]
+mod env_and_key_args_tests {
+    use super::env_and_key_values;
+    use std::path::Path;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn reads_both_flags_in_both_forms() {
+        let exists = |file: &Path| file == Path::new("nctl.env");
+        assert_eq!(
+            env_and_key_values(
+                args(&[
+                    "cli",
+                    "--livenet-env",
+                    "nctl",
+                    "contract",
+                    "Shop",
+                    "buy",
+                    "--secret-key=.node-keys/secret_key_1.pem"
+                ]),
+                exists
+            ),
+            Ok((
+                Some("nctl".to_string()),
+                Some(".node-keys/secret_key_1.pem".to_string())
+            ))
+        );
+        assert_eq!(
+            env_and_key_values(args(&["cli", "--livenet-env=nctl.env", "whoami"]), exists),
+            Ok((Some("nctl.env".to_string()), None))
+        );
+        assert_eq!(
+            env_and_key_values(args(&["cli", "whoami"]), exists),
+            Ok((None, None))
+        );
+    }
+
+    #[test]
+    fn a_missing_env_file_is_an_error() {
+        let result =
+            env_and_key_values(args(&["cli", "--livenet-env", "nctl", "whoami"]), |_| false);
+        let err = result.unwrap_err();
+        assert!(
+            err.starts_with("--livenet-env nctl: there is no nctl.env in "),
+            "{err}"
         );
     }
 }

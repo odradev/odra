@@ -39,6 +39,8 @@ impl MainCmd {
             .arg(Arg::Json)
             .arg(Arg::StateRootHash)
             .arg(Arg::Offline)
+            .arg(Arg::LivenetEnv)
+            .arg(Arg::SecretKey)
             .subcommands(
                 self.sub_cmds
                     .iter()

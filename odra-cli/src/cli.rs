@@ -369,6 +369,10 @@ impl OdraCli {
     /// (see [`env_setup::create_host_env`]). Created at most once, so the REPL keeps it warm.
     fn host_env(&self) -> &HostEnv {
         self.host_env.get_or_init(|| {
+            if let Err(err) = env_setup::apply_env_and_key_args(std::env::args()) {
+                prettycli::error(&err);
+                std::process::exit(1);
+            }
             env_setup::apply_state_root_hash_arg(std::env::args());
             env_setup::apply_signing_transport_arg(std::env::args());
             env_setup::create_host_env()
@@ -382,6 +386,7 @@ impl OdraCli {
         if let Some(env) = self.host_env.get() {
             return Ok(env);
         }
+        env_setup::apply_env_and_key_args(std::env::args())?;
         env_setup::apply_state_root_hash_arg(std::env::args());
         env_setup::apply_signing_transport_arg(std::env::args());
         let env = env_setup::try_create_host_env()?;
