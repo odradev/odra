@@ -12,7 +12,10 @@ mod inspect;
 mod main;
 mod scenario;
 mod status;
+mod storage;
 mod transfer;
+mod upgrade;
+mod upgrade_children;
 mod whoami;
 
 pub(crate) use completions::CompletionsCmd;
@@ -23,14 +26,17 @@ pub use deploy::{DeployError, DeployScript};
 pub(crate) use events::PrintEventsCmd;
 pub(crate) use inspect::InspectCmd;
 pub(crate) use main::MainCmd;
+use odra_schema::codec::CustomTypeSet;
 pub(crate) use scenario::ScenariosCmd;
 pub use scenario::{Scenario, ScenarioArgs, ScenarioError, ScenarioMetadata};
 pub(crate) use status::StatusCmd;
+pub(crate) use storage::StorageCmd;
 pub(crate) use transfer::TransferCmd;
+pub(crate) use upgrade::UpgradeCmd;
+pub(crate) use upgrade_children::UpgradeChildrenCmd;
 pub(crate) use whoami::WhoamiCmd;
 
 use crate::{
-    custom_types::CustomTypeSet,
     output::{print_json, OutputFormat},
     DeployedContractsContainer
 };
@@ -43,9 +49,12 @@ pub(crate) const WHOAMI_SUBCOMMAND: &str = "whoami";
 pub(crate) const REPL_SUBCOMMAND: &str = "repl";
 pub(crate) const STATUS_SUBCOMMAND: &str = "status";
 pub(crate) const INSPECT_SUBCOMMAND: &str = "inspect";
+pub(crate) const STORAGE_SUBCOMMAND: &str = "storage";
 pub(crate) const CONFIG_SUBCOMMAND: &str = "config";
 pub(crate) const TRANSFER_SUBCOMMAND: &str = "transfer";
 pub(crate) const COMPLETIONS_SUBCOMMAND: &str = "completions";
+pub(crate) const UPGRADE_SUBCOMMAND: &str = "upgrade";
+pub(crate) const UPGRADE_CHILDREN_SUBCOMMAND: &str = "upgrade-children";
 
 /// OdraCommand is a trait that represents a command that can be run in the Odra CLI.
 pub(crate) trait OdraCommand {

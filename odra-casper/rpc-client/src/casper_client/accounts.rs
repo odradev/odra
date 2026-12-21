@@ -4,17 +4,21 @@ use crate::casper_client::Result;
 use crate::error::LivenetError;
 use casper_client::JsonRpcId;
 use casper_types::bytesrepr::{Bytes, ToBytes};
-use casper_types::{PublicKey, SecretKey};
+use casper_types::{PublicKey, SecretKey, U512};
 use itertools::Itertools;
 use odra_core::casper_types::crypto::sign;
 use odra_core::prelude::*;
-use rand::random;
 
 /// Account management methods implementation for CasperClient.
 impl super::CasperClient {
     /// Sets the amount of gas for the next deployment.
     pub fn set_gas(&mut self, gas: u64) {
         self.gas = gas.into();
+    }
+
+    /// The amount of gas attached to the next transaction.
+    pub fn gas(&self) -> U512 {
+        self.gas
     }
 
     /// Public key of the client account.
@@ -42,9 +46,13 @@ impl super::CasperClient {
         Ok(Bytes::from(signature))
     }
 
-    /// Address of the client account.
+    /// Address of the client account: the account set by `ODRA_CASPER_LIVENET_ACCOUNT`, or the
+    /// active key's own account.
     pub fn caller(&self) -> Address {
-        Address::from(self.public_key())
+        match self.configuration.account {
+            Some(account) => Address::Account(account),
+            None => Address::from(self.public_key())
+        }
     }
 
     /// Address of the account loaded to the client.
@@ -82,11 +90,6 @@ impl super::CasperClient {
 
     fn secret_keys(&self) -> &Vec<SecretKey> {
         &self.configuration.secret_keys
-    }
-
-    pub(crate) fn rpc_id(&self) -> String {
-        let random_number: u32 = random();
-        random_number.to_string()
     }
 
     pub(crate) fn rpc_id_typed(&self) -> JsonRpcId {

@@ -7,7 +7,7 @@
 //!
 //! Build on top of the [casper_contract] crate.
 
-use crate::consts::{self, FACTORY_GROUP_NAME};
+use crate::consts::{self, CONTRACT_SCHEMA_ARG, FACTORY_GROUP_NAME, MIGRATE_CONTRACT_SCHEMA_EP};
 use crate::consts::{CONSTRUCTOR_GROUP_NAME, NATIVE_EVENT_TOPIC, UPGRADER_GROUP_NAME};
 use casper_contract::contract_api::runtime::{emit_message, get_immediate_caller};
 use casper_contract::contract_api::storage;
@@ -28,6 +28,7 @@ use casper_contract::{
 };
 use core::mem::MaybeUninit;
 use odra_core::casper_types::account::AccountHash;
+use odra_core::casper_types::addressable_entity::Error as GroupError;
 use odra_core::casper_types::bytesrepr::deserialize;
 use odra_core::casper_types::contract_messages::{MessagePayload, MessageTopicOperation};
 use odra_core::casper_types::contracts::{
@@ -47,8 +48,8 @@ use odra_core::casper_types::{
     DICTIONARY_ITEM_KEY_MAX_LENGTH, U512, UREF_SERIALIZED_LENGTH
 };
 use odra_core::consts::{
-    ALLOW_KEY_OVERRIDE_ARG, CREATE_UPGRADE_GROUP, IS_FACTORY_UPGRADE_ARG, IS_UPGRADABLE_ARG,
-    IS_UPGRADE_ARG, PACKAGE_HASH_KEY_NAME_ARG, PACKAGE_HASH_TO_UPGRADE_ARG, RANDOM_BYTES_COUNT
+    ALLOW_KEY_OVERRIDE_ARG, IS_FACTORY_UPGRADE_ARG, IS_UPGRADABLE_ARG, IS_UPGRADE_ARG,
+    PACKAGE_HASH_KEY_NAME_ARG, PACKAGE_HASH_TO_UPGRADE_ARG, RANDOM_BYTES_COUNT
 };
 use odra_core::prelude::ExecutionError::{CannotExtractCallerInfo, CannotGetAnImmediateCaller};
 use odra_core::validator::ValidatorInfo;
@@ -58,32 +59,42 @@ use odra_core::{
     casper_event_standard::{self, Schema, Schemas}
 };
 
-lazy_static::lazy_static! {
-    static ref STATE: URef = {
+/// A cell for a value computed once per execution.
+///
+/// Wasm is single-threaded and the host runs one entry point at a time, so a plain
+/// [`core::cell::OnceCell`] is enough; the `Sync` impl only lets it live in a `static`.
+struct OncePerExecution<T>(core::cell::OnceCell<T>);
+
+// SAFETY: a contract runs on a single thread, so the cell is never shared between threads.
+unsafe impl<T> Sync for OncePerExecution<T> {}
+
+/// The serialized `URef` of the state dictionary, read from the named keys on first use.
+static STATE_BYTES: OncePerExecution<Vec<u8>> = OncePerExecution(core::cell::OnceCell::new());
+
+fn state_bytes() -> &'static [u8] {
+    STATE_BYTES.0.get_or_init(|| {
         let key = runtime::get_key(consts::STATE_KEY).unwrap_or_revert();
         let state_uref: URef = *key.as_uref().unwrap_or_revert();
-        state_uref
-    };
-
-    static ref STATE_BYTES: Vec<u8> = {
-        (*STATE).into_bytes().unwrap_or_revert()
-    };
+        state_uref.into_bytes().unwrap_or_revert()
+    })
 }
 
 pub(crate) static mut ATTACHED_VALUE: U512 = U512::zero();
 static mut CALLER_OVERRIDE: bool = false;
 
-/// Installs or upgrades a contract based on the provided entry points, events, and initialization arguments.
+/// Installs or upgrades a contract based on the provided entry points, events, contract schema
+/// and initialization arguments.
 pub fn install_or_upgrade(
     entry_points: EntryPoints,
     events: Schemas,
+    contract_schema: Option<&str>,
     init_args: Option<RuntimeArgs>
 ) -> ContractPackageHash {
     let is_upgrade = runtime::try_get_named_arg(IS_UPGRADE_ARG).unwrap_or_default();
     if is_upgrade {
-        upgrade_contract(entry_points, events, init_args)
+        upgrade_contract(entry_points, events, contract_schema, init_args)
     } else {
-        install_new_contract(entry_points, events, init_args).0
+        install_new_contract(entry_points, events, contract_schema, init_args).0
     }
 }
 
@@ -95,36 +106,92 @@ pub fn install_or_upgrade(
 /// If a contract with the same name already exists, it may be overriden depending on the value of `odra_cfg_allow_key_override`
 /// argument.
 ///
-/// Along with the contract, named keys with events and state are created.
+/// Along with the contract, named keys with events, state and the contract schema (if provided)
+/// are created.
 pub fn install_new_contract(
     entry_points: EntryPoints,
     events: Schemas,
+    contract_schema: Option<&str>,
     init_args: Option<RuntimeArgs>
 ) -> (ContractPackageHash, URef) {
     // Extract named arguments, variables and check if the contract is upgradable.
     // And check if there is an existing contract.
     let package_hash_key_name: String = runtime::get_named_arg(PACKAGE_HASH_KEY_NAME_ARG);
-    let package_hash_key = runtime::get_key(&package_hash_key_name);
     let allow_key_override: bool = runtime::get_named_arg(ALLOW_KEY_OVERRIDE_ARG);
+    let is_upgradable: bool = runtime::get_named_arg(IS_UPGRADABLE_ARG);
+    install(
+        entry_points,
+        events,
+        contract_schema,
+        init_args,
+        package_hash_key_name,
+        allow_key_override,
+        is_upgradable
+    )
+}
+
+/// The suffix of the named key that holds a child's access URef in the factory.
+const ACCESS_TOKEN_SUFFIX: &str = "_access_token";
+
+/// Installs a child of the factory being executed, under the factory's named key `contract_name`.
+///
+/// Unlike [install_new_contract], it ignores the `odra_cfg_*` arguments of the call, which anyone
+/// calling `new_contract` can set: the child is always upgradable, its key is its name, and a name
+/// is never reused. Reverts with [ExecutionError::CannotOverrideKeys] when the name, or the key of
+/// its access URef, is already a named key of the factory (another child, or the factory's own
+/// `state` and `__events*` keys), or when the name is reserved: it starts with `__` or ends with
+/// `_access_token`.
+pub fn install_child_contract(
+    entry_points: EntryPoints,
+    events: Schemas,
+    init_args: Option<RuntimeArgs>
+) -> (ContractPackageHash, URef) {
+    let name: String = runtime::get_named_arg("contract_name");
+    if name.is_empty()
+        || name.starts_with("__")
+        || name.ends_with(ACCESS_TOKEN_SUFFIX)
+        || runtime::has_key(&name)
+        || runtime::has_key(&concat_str(&name, ACCESS_TOKEN_SUFFIX))
+    {
+        revert(ExecutionError::CannotOverrideKeys);
+    }
+    install(entry_points, events, None, init_args, name, false, true)
+}
+
+fn install(
+    entry_points: EntryPoints,
+    events: Schemas,
+    contract_schema: Option<&str>,
+    init_args: Option<RuntimeArgs>,
+    package_hash_key_name: String,
+    allow_key_override: bool,
+    is_upgradable: bool
+) -> (ContractPackageHash, URef) {
+    let package_hash_key = runtime::get_key(&package_hash_key_name);
     if package_hash_key.is_some() && !allow_key_override {
         revert(ExecutionError::CannotOverrideKeys);
     }
-    let is_upgradable: bool = runtime::get_named_arg(IS_UPGRADABLE_ARG);
     let has_init = entry_points
         .get("init")
         .map(|ep| *ep.access() != EntryPointAccess::Template)
         .unwrap_or_default();
     let is_factory = entry_points.has_entry_point("new_contract");
+    // A factory's children run the factory's wasm, which Casper strips down to the factory's entry
+    // points; the factory keeps `migrate_events`, so it can upgrade its children.
+    let mut entry_points = entry_points;
+    if is_factory {
+        entry_points.add_entry_point(migrate_events_entry_point());
+    }
 
     // Prepare named keys.
-    let named_keys = initial_named_keys(events);
+    let named_keys = initial_named_keys(&events, contract_schema);
 
     // Prepare message topic
     let mut message_topics = BTreeMap::new();
     message_topics.insert(NATIVE_EVENT_TOPIC.to_string(), MessageTopicOperation::Add);
 
     // Create new contract.
-    let access_uref_key = format!("{}_access_token", package_hash_key_name);
+    let access_uref_key = concat_str(&package_hash_key_name, "_access_token");
     if is_upgradable {
         storage::new_contract(
             entry_points,
@@ -172,7 +239,7 @@ pub fn install_new_contract(
         let factory_group_uref =
             create_contract_user_group(contract_package_hash, FACTORY_GROUP_NAME);
         runtime::put_key(
-            &format!("{}_factory_access", package_hash_key_name),
+            &concat_str(&package_hash_key_name, "_factory_access"),
             Key::URef(factory_group_uref)
         );
         return (contract_package_hash, factory_group_uref);
@@ -186,6 +253,18 @@ pub fn install_new_contract(
     (contract_package_hash, access_uref)
 }
 
+/// The entry point migrating the event schemas of a contract, run during every upgrade.
+fn migrate_events_entry_point() -> EntityEntryPoint {
+    EntityEntryPoint::new(
+        "migrate_events",
+        Parameters::from([Parameter::new("schemas", CLType::Any)]),
+        CLType::Unit,
+        EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
+        EntryPointType::Called,
+        EntryPointPayment::Caller
+    )
+}
+
 /// Upgrades a contract within package.
 ///
 /// Creates a contract stored under a [Key::Hash]. The contract is upgradeable or not, depending on the
@@ -193,18 +272,24 @@ pub fn install_new_contract(
 pub fn upgrade_contract(
     entry_points: EntryPoints,
     events: Schemas,
+    contract_schema: Option<&str>,
     upgrade_args: Option<RuntimeArgs>
 ) -> ContractPackageHash {
     // Add `migrate_events` entry point to the contract. It is run during the every upgrade.
     let mut entry_points = entry_points;
-    entry_points.add_entry_point(EntityEntryPoint::new(
-        "migrate_events",
-        Parameters::from([Parameter::new("schemas", CLType::Any)]),
-        CLType::Unit,
-        EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
-        EntryPointType::Called,
-        EntryPointPayment::Caller
-    ));
+    entry_points.add_entry_point(migrate_events_entry_point());
+    // The previous version's named keys take precedence over the new ones, so the contract schema
+    // must be written from within the contract by `migrate_contract_schema`.
+    if contract_schema.is_some() {
+        entry_points.add_entry_point(EntityEntryPoint::new(
+            MIGRATE_CONTRACT_SCHEMA_EP,
+            Parameters::from([Parameter::new(CONTRACT_SCHEMA_ARG, CLType::String)]),
+            CLType::Unit,
+            EntryPointAccess::Groups(vec![Group::new(UPGRADER_GROUP_NAME)]),
+            EntryPointType::Called,
+            EntryPointPayment::Caller
+        ));
+    }
 
     let args = upgrade_args.unwrap_or_default();
     // Get named arguments.
@@ -231,7 +316,6 @@ pub fn upgrade_contract(
         )
     };
     let allow_key_override: bool = runtime::get_named_arg(ALLOW_KEY_OVERRIDE_ARG);
-    let create_user_group: bool = runtime::get_named_arg(CREATE_UPGRADE_GROUP);
 
     let has_upgrade = entry_points
         .get("upgrade")
@@ -245,7 +329,7 @@ pub fn upgrade_contract(
     }
 
     // Prepare named keys.
-    let named_keys = initial_named_keys(events.clone());
+    let named_keys = initial_named_keys(&events, None);
 
     let contract_package_hash = ContractPackageHash::new(package_hash_to_upgrade);
     let previous_contract_hash = get_latest_contract_hash(contract_package_hash);
@@ -261,22 +345,8 @@ pub fn upgrade_contract(
     // Store the new contract package hash under the provided key. We do it in case of user provided a new key.
     runtime::put_key(&new_package_hash_key, Key::from(contract_package_hash));
 
-    // The user group should be already created during installation, but this
-    // allows upgrading contracts deployed using previous Odra versions or without Odra.
-    if create_user_group {
-        let upgrade_access = storage::create_contract_user_group(
-            contract_package_hash,
-            UPGRADER_GROUP_NAME,
-            0,
-            BTreeSet::default()
-        )
-        .unwrap_or_revert();
-    }
-
-    // We enable access to upgrader functions ("upgrade" and "migrate_events");
-    let new_uref =
-        storage::provision_contract_user_group_uref(contract_package_hash, UPGRADER_GROUP_NAME)
-            .unwrap_or_revert();
+    // We enable access to upgrader functions ("upgrade", "migrate_events" and "migrate_contract_schema");
+    let new_uref = provision_upgrader_access(contract_package_hash);
 
     // Call "migrate_events".
     let _: () = runtime::call_versioned_contract(
@@ -287,6 +357,18 @@ pub fn upgrade_contract(
             "schemas" => events.0
         }
     );
+
+    // Call "migrate_contract_schema".
+    if let Some(contract_schema) = contract_schema {
+        let _: () = runtime::call_versioned_contract(
+            contract_package_hash,
+            None,
+            MIGRATE_CONTRACT_SCHEMA_EP,
+            runtime_args! {
+                CONTRACT_SCHEMA_ARG => String::from(contract_schema)
+            }
+        );
+    }
 
     // Call "upgrade".
     if has_upgrade {
@@ -360,8 +442,9 @@ pub fn blake2b(input: &[u8]) -> [u8; 32] {
 
 /// Writes a value under a key to the contract's storage.
 pub fn set_value(key: &[u8], value: &[u8]) {
-    let uref_ptr = (*STATE_BYTES).as_ptr();
-    let uref_size = (*STATE_BYTES).len();
+    let state_bytes = state_bytes();
+    let uref_ptr = state_bytes.as_ptr();
+    let uref_size = state_bytes.len();
 
     let dictionary_item_key_size = key.len();
     let dictionary_item_key_ptr = key.as_ptr();
@@ -386,8 +469,9 @@ pub fn set_value(key: &[u8], value: &[u8]) {
 
 /// Gets a value under a key from the contract's storage.
 pub fn get_value(key: &[u8]) -> Option<Vec<u8>> {
-    let uref_ptr = (*STATE_BYTES).as_ptr();
-    let uref_size = (*STATE_BYTES).len();
+    let state_bytes = state_bytes();
+    let uref_ptr = state_bytes.as_ptr();
+    let uref_size = state_bytes.len();
 
     let dictionary_item_key_size = key.len();
     let dictionary_item_key_ptr = key.as_ptr();
@@ -574,6 +658,21 @@ pub fn caller() -> OdraResult<Address> {
     Ok(Address::from(caller))
 }
 
+/// Gets the whole call stack, from the initiating account to the current contract.
+///
+/// In a factory-created contract the frame of the factory is skipped, so the stack agrees
+/// with [`caller`].
+pub fn call_stack() -> OdraResult<Vec<Address>> {
+    let mut stack = runtime::get_call_stack()
+        .into_iter()
+        .map(|info| caller_info_to_caller(info).map(Address::from))
+        .collect::<OdraResult<Vec<Address>>>()?;
+    if unsafe { CALLER_OVERRIDE } && stack.len() >= 2 {
+        stack.remove(stack.len() - 2);
+    }
+    Ok(stack)
+}
+
 /// Calls a contract method by Address
 #[inline(always)]
 pub fn call_contract(address: Address, call_def: CallDef) -> Bytes {
@@ -585,6 +684,11 @@ pub fn call_contract(address: Address, call_def: CallDef) -> Bytes {
     } else {
         let cargo_purse = get_or_create_cargo_purse();
         let main_purse = get_main_purse().unwrap_or_revert();
+
+        // The callee gets the whole balance of the cargo purse, so it must hold exactly the
+        // amount. Between calls the purse is empty (see the check below), so a balance found here
+        // was not attached by this contract: it goes back to the main purse.
+        sweep_purse(cargo_purse, main_purse);
 
         transfer_from_purse_to_purse(main_purse, cargo_purse, call_def.amount(), None)
             .unwrap_or_revert_with(ApiError::Transfer);
@@ -725,7 +829,7 @@ pub fn get_main_purse() -> Option<URef> {
     runtime::get_key(consts::CONTRACT_MAIN_PURSE).and_then(|key| key.as_uref().cloned())
 }
 
-fn initial_named_keys(schemas: Schemas) -> NamedKeys {
+fn initial_named_keys(schemas: &Schemas, contract_schema: Option<&str>) -> NamedKeys {
     let mut named_keys = NamedKeys::new();
     named_keys.insert(
         String::from(consts::STATE_KEY),
@@ -747,6 +851,12 @@ fn initial_named_keys(schemas: Schemas) -> NamedKeys {
         String::from(casper_event_standard::EVENTS_SCHEMA),
         Key::URef(storage::new_uref(schemas))
     );
+    if let Some(contract_schema) = contract_schema {
+        named_keys.insert(
+            String::from(consts::CONTRACT_SCHEMA),
+            Key::URef(storage::new_uref(String::from(contract_schema)))
+        );
+    }
 
     named_keys
 }
@@ -767,11 +877,45 @@ fn deserialize_contract_result(bytes_written: usize) -> Vec<u8> {
     }
 }
 
+/// Joins two strings without `format!`, which would be the only user of the core formatting
+/// machinery in the wasm and would keep about 2 KB of it alive.
+fn concat_str(a: &str, b: &str) -> String {
+    let mut result = String::with_capacity(a.len() + b.len());
+    result.push_str(a);
+    result.push_str(b);
+    result
+}
+
 fn take_nth_caller_from_stack(n: usize) -> CallerInfo {
     runtime::get_call_stack()
         .into_iter()
         .nth_back(n)
         .unwrap_or_revert()
+}
+
+/// Gives this upgrade a new URef of the package's `upgrader_group`, creating the group first when
+/// the package has none.
+///
+/// Odra installs every contract with the group, but contracts installed by Odra 2.2 or earlier, or
+/// without Odra, lack it. The engine reports a missing group as an error rather than a revert, so
+/// the group is detected on chain during the upgrade itself; the `odra_cfg_create_upgrade_group`
+/// argument older versions needed for this is no longer read.
+fn provision_upgrader_access(contract_package_hash: ContractPackageHash) -> URef {
+    match storage::provision_contract_user_group_uref(contract_package_hash, UPGRADER_GROUP_NAME) {
+        Ok(uref) => uref,
+        Err(error) if error == ApiError::from(GroupError::GroupDoesNotExist) => {
+            storage::create_contract_user_group(
+                contract_package_hash,
+                UPGRADER_GROUP_NAME,
+                0,
+                BTreeSet::default()
+            )
+            .unwrap_or_revert();
+            storage::provision_contract_user_group_uref(contract_package_hash, UPGRADER_GROUP_NAME)
+                .unwrap_or_revert()
+        }
+        Err(error) => runtime::revert(error)
+    }
 }
 
 fn create_contract_user_group(
@@ -793,6 +937,15 @@ fn revoke_access_to_user_group(
     urefs.insert(constructor_access);
     storage::remove_contract_user_group_urefs(contract_package_hash, group_label, urefs)
         .unwrap_or_revert();
+}
+
+/// Moves the whole balance of `from`, if any, to `to`.
+fn sweep_purse(from: URef, to: URef) {
+    let balance = get_purse_balance(from).unwrap_or_revert();
+    if !balance.is_zero() {
+        transfer_from_purse_to_purse(from, to, balance, None)
+            .unwrap_or_revert_with(ApiError::Transfer);
+    }
 }
 
 fn is_purse_empty(purse: URef) -> bool {
@@ -945,9 +1098,10 @@ fn caller_info_to_caller(info: CallerInfo) -> OdraResult<Caller> {
                 .ok_or(ExecutionError::CannotExtractCallerInfo)?;
             let contract_hash = info
                 .get_field_by_index(4)
-                .map(|val| val.to_t::<Option<ContractHash>>().unwrap_or_revert())
-                .expect("must have index 4 in fields")
-                .expect("contract hash must be some");
+                .ok_or(ExecutionError::CannotExtractCallerInfo)?
+                .to_t::<Option<ContractHash>>()
+                .map_err(|_| ExecutionError::CannotExtractCallerInfo)?
+                .ok_or(ExecutionError::CannotExtractCallerInfo)?;
             Ok(Caller::SmartContract {
                 contract_package_hash,
                 contract_hash
@@ -1079,3 +1233,14 @@ pub fn override_factory_caller() {
         CALLER_OVERRIDE = true;
     }
 }
+
+/// Prints `message` on the host through `casper_print`. Compiled in only with the `test-support`
+/// feature; a production contract has no trace of it.
+#[cfg(feature = "test-support")]
+pub fn debug(message: &str) {
+    casper_contract::contract_api::runtime::print(message);
+}
+
+/// No-op without the `test-support` feature.
+#[cfg(not(feature = "test-support"))]
+pub fn debug(_message: &str) {}

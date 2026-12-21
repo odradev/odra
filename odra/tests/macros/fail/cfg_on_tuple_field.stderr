@@ -1,0 +1,5 @@
+error: `#[cfg(..)]` is not allowed on a field of a tuple variant: its fields are read and written by position; use named fields (`Variant { a: u32 }`) to put a field behind a cfg
+ --> tests/macros/fail/cfg_on_tuple_field.rs:5:12
+  |
+5 |     Circle(#[cfg(true)] u32)
+  |            ^^^^^^^^^^^^

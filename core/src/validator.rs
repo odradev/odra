@@ -4,7 +4,7 @@ use casper_types::U512;
 /// ValidatorInfo contains information about a validator.
 #[derive(Clone, Debug)]
 pub struct ValidatorInfo {
-    /// The amount of tokens staked.
+    /// The validator's own stake, as in its bid on Casper: the delegations to it are not counted.
     pub staked_amount: U512,
     /// The minimum amount of tokens that must be delegated to the validator.
     pub minimum_delegation_amount: u64

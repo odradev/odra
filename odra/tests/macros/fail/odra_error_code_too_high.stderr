@@ -1,0 +1,11 @@
+error: `Implied` has code 64535; an error code is from 0 to 64534, as Odra uses the codes above for its own errors
+ --> tests/macros/fail/odra_error_code_too_high.rs:5:5
+  |
+5 |     Implied,
+  |     ^^^^^^^
+
+error: `Max` has code 65535; an error code is from 0 to 64534, as Odra uses the codes above for its own errors
+ --> tests/macros/fail/odra_error_code_too_high.rs:6:5
+  |
+6 |     Max = 65535,
+  |     ^^^^^^^^^^^

@@ -1,0 +1,11 @@
+error: `#[cfg(..)]` is not allowed on `init`: `init` defines how the contract is installed, which cannot depend on a cfg; put the cfg on the module or inside `init`
+  --> tests/macros/fail/cfg_on_init_and_upgrade.rs:11:5
+   |
+11 |     #[cfg(true)]
+   |     ^^^^^^^^^^^^
+
+error: `#[cfg(..)]` is not allowed on `upgrade`: `upgrade` defines how the contract is installed, which cannot depend on a cfg; put the cfg on the module or inside `upgrade`
+  --> tests/macros/fail/cfg_on_init_and_upgrade.rs:22:5
+   |
+22 |     #[cfg(true)]
+   |     ^^^^^^^^^^^^

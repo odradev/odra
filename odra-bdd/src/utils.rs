@@ -1,18 +1,18 @@
+use crate::types::cspr::CSPR_DECIMALS;
+use crate::types::token_amount::TokenAmount;
 use odra::casper_types::U256;
+use std::str::FromStr;
 
+/// Reads an amount of CSPR (`1`, `0.5`, `1_000.25`) as motes, the same way `{cspr_amount}` does:
+/// digits past the ninth decimal are cut off. Panics on text that is not an amount.
 pub fn to_motes(amount: &str) -> U256 {
     if amount.matches('.').count() > 1 {
         panic!("Invalid number format: multiple decimal points");
     }
     let amount = amount.replace("_", "");
-
-    let parts: Vec<&str> = amount.split('.').collect();
-    let whole = parts[0].parse::<u64>().unwrap();
-    let decimal = parts.get(1).unwrap_or(&"0");
-    let decimal_str = format!("{:0<9}", decimal); // pad with zeros up to 9 decimal places
-    let decimal_value = decimal_str.parse::<u64>().unwrap();
-
-    U256::from(whole) * U256::from(1_000_000_000) + U256::from(decimal_value)
+    TokenAmount::<CSPR_DECIMALS>::from_str(&amount)
+        .unwrap_or_else(|error| panic!("Invalid amount {amount:?}: {error}"))
+        .amount()
 }
 
 #[cfg(test)]
@@ -42,6 +42,28 @@ mod tests {
 
         // Large numbers
         assert_eq!(to_motes("1000.123456789"), U256::from(1000123456789_u64));
+    }
+
+    #[test]
+    fn to_motes_truncates_past_nine_decimals_like_cspr_amount() {
+        assert_eq!(to_motes("0.1234567891"), U256::from(123_456_789u64));
+        let cspr = CSPRAmount::from_str("0.1234567891").unwrap();
+        assert_eq!(to_motes("0.1234567891").to_u512(), cspr.amount());
+    }
+
+    #[test]
+    fn to_motes_reads_an_empty_whole_or_fraction() {
+        assert_eq!(to_motes(".5"), U256::from(500_000_000u64));
+        assert_eq!(to_motes("1."), U256::from(1_000_000_000u64));
+    }
+
+    #[test]
+    fn to_motes_reads_a_whole_part_above_u64() {
+        let whole = U256::from(u64::MAX) + 1;
+        assert_eq!(
+            to_motes("18446744073709551616"),
+            whole * U256::from(1_000_000_000u64)
+        );
     }
 
     #[test]

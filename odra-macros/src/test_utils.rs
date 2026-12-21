@@ -47,7 +47,7 @@ pub mod mock {
                 }
 
                 /// Airdrops the given amount to the given addresses.
-                pub fn airdrop(to: &[Address], amount: &U256) {
+                pub fn airdrop(&self, to: &[Address], amount: &U256) {
                 }
 
                 fn private_function() {
@@ -61,6 +61,26 @@ pub mod mock {
             }
         };
 
+        let attr = quote!();
+        ModuleImplIR::try_from((&attr, &module)).unwrap()
+    }
+
+    /// A module with an entry point behind `#[cfg]`, whose argument and return types may exist
+    /// only with the cfg on.
+    pub fn module_with_cfg() -> ModuleImplIR {
+        let module = quote! {
+            impl Erc20 {
+                pub fn total_supply(&self) -> U256 {
+                    self.total_supply.get_or_default()
+                }
+
+                /// Exists only with the feature on.
+                #[cfg(feature = "extra")]
+                pub fn extra(&mut self, value: Extra) -> Extra {
+                    value
+                }
+            }
+        };
         let attr = quote!();
         ModuleImplIR::try_from((&attr, &module)).unwrap()
     }
@@ -177,7 +197,7 @@ pub mod mock {
         ModuleImplIR::try_from((&attr, &module)).unwrap()
     }
 
-    pub fn module_invalid_delegation() -> ModuleImplIR {
+    pub fn module_invalid_delegation() -> syn::Result<ModuleImplIR> {
         let module = quote! {
             impl Erc20 {
                 /// Returns the total supply of the token.
@@ -197,7 +217,20 @@ pub mod mock {
         };
 
         let attr = quote!();
-        ModuleImplIR::try_from((&attr, &module)).unwrap()
+        ModuleImplIR::try_from((&attr, &module))
+    }
+
+    /// A module with a field behind `#[cfg]`, whose type may exist only with the cfg on.
+    pub fn module_definition_with_cfg() -> ModuleStructIR {
+        let module = quote!(
+            pub struct CounterPack {
+                counter: Var<u32>,
+                #[cfg(feature = "extra")]
+                extra: SubModule<Extra>
+            }
+        );
+        let attr = quote!();
+        ModuleStructIR::try_from((&attr, &module)).unwrap()
     }
 
     pub fn module_definition() -> ModuleStructIR {
@@ -231,7 +264,7 @@ pub mod mock {
         ModuleStructIR::try_from((&attr, &module)).unwrap()
     }
 
-    pub fn invalid_module_definition() -> ModuleStructIR {
+    pub fn invalid_module_definition() -> syn::Result<ModuleStructIR> {
         let fields = (0..256).map(|i| {
             let field_name =
                 syn::Ident::new(&format!("field{}", i), proc_macro2::Span::call_site());
@@ -243,7 +276,7 @@ pub mod mock {
             }
         );
         let attr = quote!();
-        ModuleStructIR::try_from((&attr, &module)).unwrap()
+        ModuleStructIR::try_from((&attr, &module))
     }
 
     pub fn empty_module_definition() -> ModuleStructIR {
@@ -264,10 +297,34 @@ pub mod mock {
         TypeIR::try_from(&ty).unwrap()
     }
 
+    pub fn custom_struct_with_cfg_field() -> TypeIR {
+        let ty = quote!(
+            struct MyType {
+                a: String,
+                #[cfg(feature = "extra")]
+                b: u32
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
     pub fn custom_enum() -> TypeIR {
         let ty = quote!(
             enum MyType {
                 /// Description of A
+                A = 10,
+                /// Description of B
+                B
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
+    pub fn custom_enum_with_multiline_docs() -> TypeIR {
+        let ty = quote!(
+            enum MyType {
+                /// Description of A.
+                /// More details about A.
                 A = 10,
                 /// Description of B
                 B
@@ -292,14 +349,40 @@ pub mod mock {
         TypeIR::try_from(&ty).unwrap()
     }
 
-    pub fn custom_union() -> TypeIR {
+    pub fn custom_complex_enum_with_cfg_field() -> TypeIR {
+        let ty = quote!(
+            enum MyType {
+                A {
+                    #[cfg(feature = "extra")]
+                    a: Point,
+                    b: u32
+                },
+                B(u32)
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
+    pub fn custom_complex_enum_with_discriminants() -> TypeIR {
+        let ty = quote!(
+            #[repr(u8)]
+            enum MyType {
+                A = 3,
+                B(Point) = 5,
+                C
+            }
+        );
+        TypeIR::try_from(&ty).unwrap()
+    }
+
+    pub fn custom_union() -> syn::Result<TypeIR> {
         let ty = quote!(
             union MyUnion {
                 f1: u32,
                 f2: f32,
             }
         );
-        TypeIR::try_from(&ty).unwrap()
+        TypeIR::try_from(&ty)
     }
 
     pub fn ext_contract() -> ModuleImplIR {

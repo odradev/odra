@@ -1,0 +1,11 @@
+error: `Self` is not an argument or return type of an external contract: in the generated contract refs it would be the ref; name the type instead
+ --> tests/macros/fail/self_in_signature.rs:6:28
+  |
+6 |     fn merge(&self, other: Self) -> Option<Self>;
+  |                            ^^^^
+
+error: `Self` is not an argument or return type of an external contract: in the generated contract refs it would be the ref; name the type instead
+ --> tests/macros/fail/self_in_signature.rs:6:37
+  |
+6 |     fn merge(&self, other: Self) -> Option<Self>;
+  |                                     ^^^^^^^^^^^^

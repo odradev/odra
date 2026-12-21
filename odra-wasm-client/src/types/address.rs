@@ -89,3 +89,19 @@ impl TryFrom<Key> for Address {
         })?))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use casper_types::{account::AccountHash, contracts::ContractPackageHash};
+
+    #[test]
+    fn value_parses_back() {
+        let account = Address::from(_Address::Account(AccountHash::new([0xab; 32])));
+        let contract = Address::from(_Address::Contract(ContractPackageHash::new([0xcd; 32])));
+        for address in [account, contract] {
+            // `JsError` is a JS import, so the error path cannot run natively: match on `Ok`.
+            assert!(matches!(Address::new(&address.value()), Ok(a) if a == address));
+        }
+    }
+}

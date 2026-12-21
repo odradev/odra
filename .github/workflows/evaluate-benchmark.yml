@@ -24,29 +24,40 @@ jobs:
         with:
           toolchain: nightly-2026-01-01
           target: wasm32-unknown-unknown
-      - name: Cache target
-        uses: actions/cache@v4
+      # The same build as benchmark.yml, so this restores the cache that workflow saves from the
+      # release branches. A cache saved from a PR branch would be visible to that branch only.
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/debug/.fingerprint
-            target/debug/build
-          key: odra-cache
+          shared-key: benchmark
+          save-if: false
+      # rust-cache prunes ~/.cargo/registry/src before saving, and cargo re-extracts the crates from
+      # their archives on restore. casper-engine-test-support generates resources/chainspec.toml
+      # into its own source dir from build.rs, and that build script is cached as fresh, so the
+      # generated file would be missing at test run time. Cleaning the crate forces the rerun.
+      - name: Regenerate the casper-engine-test-support chainspec
+        run: cargo clean -p casper-engine-test-support
       - name: Prepare test environment
         run: just prepare-test-env
       - name: Set base benchmark filename
         id: set-benchmark-filename
         run: echo "BASE_BENCHMARK=${GITHUB_BASE_REF}" | sed 's:/:-:g' | sed 's:\.:-:g' >> $GITHUB_OUTPUT
+      # A base branch without a benchmark run (e.g. the base of a stacked PR) has no report to
+      # compare against: warn and skip the evaluation instead of failing the job.
       - name: Download base benchmark report for ${{ github.base_ref }}
-        uses: dawidd6/action-download-artifact@v4
+        id: download-base-benchmark
+        uses: dawidd6/action-download-artifact@v27
         with:
           name: ${{ steps.set-benchmark-filename.outputs.BASE_BENCHMARK }}
           branch: ${{ github.base_ref }}
           workflow: benchmark.yml
           path: benchmark/base/
+          if_no_artifact_found: warn
+      - name: Skip evaluation without a base benchmark report
+        if: steps.download-base-benchmark.outputs.found_artifact != 'true'
+        run: echo "::notice::No benchmark report for ${{ github.base_ref }}, the benchmark is not evaluated."
       - name: Evaluate benchmark
         id: evaluate-benchmark
+        if: steps.download-base-benchmark.outputs.found_artifact == 'true'
         run: |
           set +e
           just evaluate-benchmark
@@ -54,11 +65,12 @@ jobs:
         continue-on-error: true
       - name: Create comment
         uses: peter-evans/create-or-update-comment@v4
-        if: steps.evaluate-benchmark.outputs.EXIT_CODE != '0'
+        if: steps.evaluate-benchmark.outcome == 'success' && steps.evaluate-benchmark.outputs.EXIT_CODE != '0'
         with:
           issue-number: ${{ github.event.number }}
           body-path: benchmark/benchmark_report.txt
       - name: Upload full report artifact
+        if: steps.evaluate-benchmark.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-report

@@ -1,6 +1,5 @@
 use std::{fs::File, io::Write, path::PathBuf, str::FromStr};
 
-use chrono::{SecondsFormat, Utc};
 use odra::{
     contract_def::HasIdent,
     host::{HostEnv, HostRef, HostRefLoader},
@@ -162,6 +161,14 @@ pub struct DeployedContractsContainer {
 }
 
 impl DeployedContractsContainer {
+    /// Wraps already read data and the storage it came from.
+    pub(crate) fn with_data(data: ContractsData, storage: impl ContractStorage + 'static) -> Self {
+        Self {
+            data: std::cell::RefCell::new(data),
+            storage: std::cell::RefCell::new(Box::new(storage))
+        }
+    }
+
     /// Creates a new instance.
     pub(crate) fn instance(storage: impl ContractStorage + 'static) -> Self {
         match storage.read() {
@@ -186,8 +193,7 @@ impl DeployedContractsContainer {
                 log("Contracts configuration has been overridden");
             }
             DEPLOY_MODE_ARCHIVE => {
-                let storage = self.storage.borrow_mut();
-                storage.backup()?;
+                self.storage.borrow().backup()?;
                 self.data.borrow_mut().contracts.clear();
                 let data = self.data.borrow();
                 let mut storage = self.storage.borrow_mut();
@@ -312,10 +318,17 @@ pub(crate) struct ContractsData {
     contracts: Vec<DeployedContract>
 }
 
+/// The current UTC time as RFC 3339 with whole seconds, e.g. `2026-11-17T15:34:25Z`.
+fn now_rfc3339() -> String {
+    jiff::Timestamp::now()
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string()
+}
+
 impl Default for ContractsData {
     fn default() -> Self {
         Self {
-            last_updated: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+            last_updated: now_rfc3339(),
             contracts: Vec::new()
         }
     }
@@ -339,7 +352,7 @@ impl ContractsData {
         }
 
         self.contracts.push(contract);
-        self.last_updated = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+        self.last_updated = now_rfc3339();
         Ok(())
     }
 

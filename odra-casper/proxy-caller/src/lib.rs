@@ -150,14 +150,19 @@ fn get_cargo_purse() -> URef {
 }
 
 /// Top up cargo purse with the given amount.
-/// It reverts if the purse is not empty.
+///
+/// The callee gets the whole balance of the cargo purse, so it must hold exactly the amount.
+/// Between calls the purse is empty ([ensure_cargo_purse_is_empty]), so a balance found here was
+/// not attached by this account: it goes back to the account's main purse instead of making the
+/// call revert.
 fn top_up_cargo_purse(cargo_purse: URef, amount: U512) {
+    let main_purse = account::get_main_purse();
     let balance = system::get_purse_balance(cargo_purse).unwrap_or_revert();
     if !balance.is_zero() {
-        revert(ApiError::Unhandled);
+        system::transfer_from_purse_to_purse(cargo_purse, main_purse, balance, None)
+            .unwrap_or_revert();
     }
 
-    let main_purse = account::get_main_purse();
     system::transfer_from_purse_to_purse(main_purse, cargo_purse, amount, None).unwrap_or_revert();
 }
 
