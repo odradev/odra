@@ -12,8 +12,10 @@ extern crate alloc;
 
 pub(crate) mod consts;
 pub mod host_functions;
+pub mod schema_slot;
 mod wasm_contract_env;
 
+pub use crate::schema_slot::injected_schema;
 pub use crate::wasm_contract_env::WasmContractEnv;
 use alloc::rc::Rc;
 use alloc::string::String;

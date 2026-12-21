@@ -1,6 +1,6 @@
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote, ToTokens};
-use syn::parse_quote;
+use syn::{ext::IdentExt, parse_quote};
 
 use crate::{
     ast::{
@@ -15,7 +15,10 @@ use crate::{
 /// Emits `mod __xxx_wasm_parts`, compiled only for wasm32 and only when the crate is built for
 /// this module: the `entry_points()` listing, the `call()` installer, for a factory its
 /// `new_contract` / `upgrade_child_contract` / `batch_upgrade_child_contract`, and one
-/// `#[no_mangle]` function per entry point that runs it through the exec parts.
+/// exported function per entry point that runs it through the exec parts. The exports are
+/// named by [utils::attr::wasm_export]: plain names, or `__odra__<crate>::<module>__<fn>` in a split
+/// build, where `call()` takes its contract schema from the buffer cargo-odra fills after the split
+/// (`odra_casper_wasm_env::injected_schema`) instead of embedding the schema file.
 pub struct ModuleWasmPartsItem {
     module_name: String,
     mod_ident: Ident,
@@ -43,7 +46,12 @@ impl ModuleWasmPartsItem {
             },
             entry_points: functions
                 .iter()
-                .map(|f| CfgGated::new(f, NoMangleFnItem::new(f, &exec_parts_mod_ident, kind)))
+                .map(|f| {
+                    CfgGated::new(
+                        f,
+                        NoMangleFnItem::new(&module.module_str(), f, &exec_parts_mod_ident, kind)
+                    )
+                })
                 .collect()
         })
     }
@@ -154,10 +162,12 @@ impl ToTokens for EntryPointsFnItem {
     }
 }
 
-/// Emits `#[no_mangle] fn call()`, the installer the host runs on deploy and on upgrade. A module
-/// reads its `init` (or `upgrade`) arguments from the call and forwards them; a factory has none.
+/// Emits `fn call()` (exported as [utils::attr::wasm_export] says), the installer the host runs
+/// on deploy and on upgrade. A module reads its `init` (or `upgrade`) arguments from the call and
+/// forwards them; a factory has none.
 struct CallFnItem {
     kind: Target,
+    module_name: String,
     module_ident: Ident,
     init_args: Option<Vec<FnArgIR>>,
     upgrade_args: Option<Vec<FnArgIR>>
@@ -167,6 +177,7 @@ impl CallFnItem {
     fn try_new(module: &ModuleImplIR, kind: Target) -> syn::Result<Self> {
         Ok(Self {
             kind,
+            module_name: module.module_str(),
             module_ident: module.module_ident(),
             init_args: module.constructor().map(|f| f.args().to_vec()),
             upgrade_args: module.upgrader().map(|f| f.args().to_vec())
@@ -209,8 +220,9 @@ impl ToTokens for CallFnItem {
             Target::Factory => (quote!(), quote!(Option::<odra::casper_types::RuntimeArgs>::None))
         };
 
+        let export = utils::attr::wasm_export(&self.module_name, "call");
         tokens.extend(quote! {
-            #[no_mangle]
+            #(#export)*
             fn call() {
                 let schemas = odra::casper_event_standard::Schemas(<#module_ident as odra::contract_def::HasEvents>::event_schemas());
                 let exec_env = {
@@ -223,9 +235,11 @@ impl ToTokens for CallFnItem {
                     entry_points(),
                     schemas,
                     {
-                        #[cfg(odra_contract_schema)]
+                        #[cfg(odra_split_build)]
+                        let contract_schema = odra::odra_casper_wasm_env::injected_schema();
+                        #[cfg(all(not(odra_split_build), odra_contract_schema))]
                         let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
-                        #[cfg(not(odra_contract_schema))]
+                        #[cfg(all(not(odra_split_build), not(odra_contract_schema)))]
                         let contract_schema: Option<&'static str> = None;
                         contract_schema
                     },
@@ -236,9 +250,11 @@ impl ToTokens for CallFnItem {
     }
 }
 
-/// Emits `#[no_mangle] fn xxx()`, the wasm export of one entry point: it runs the function
-/// through the exec parts with a fresh wasm env and returns the result to the host.
+/// Emits `fn xxx()`, the wasm export of one entry point (named as [utils::attr::wasm_export]
+/// says): it runs the function through the exec parts with a fresh wasm env and returns the result
+/// to the host.
 struct NoMangleFnItem {
+    module_name: String,
     fn_ident: Ident,
     exec_parts_mod_ident: Ident,
     execute_ident: Ident,
@@ -249,8 +265,9 @@ struct NoMangleFnItem {
 }
 
 impl NoMangleFnItem {
-    fn new(func: &FnIR, exec_parts_mod_ident: &Ident, kind: Target) -> Self {
+    fn new(module_name: &str, func: &FnIR, exec_parts_mod_ident: &Ident, kind: Target) -> Self {
         Self {
+            module_name: module_name.to_string(),
             fn_ident: func.name(),
             exec_parts_mod_ident: exec_parts_mod_ident.clone(),
             execute_ident: func.execute_name(),
@@ -264,11 +281,13 @@ impl NoMangleFnItem {
 impl ToTokens for NoMangleFnItem {
     fn to_tokens(&self, tokens: &mut TokenStream) {
         let Self {
+            module_name,
             fn_ident,
             exec_parts_mod_ident,
             execute_ident,
             ..
         } = self;
+        let export = utils::attr::wasm_export(module_name, &fn_ident.unraw().to_string());
         let result = utils::ident::result();
         let new_env = new_wasm_env_expr();
 
@@ -288,7 +307,7 @@ impl ToTokens for NoMangleFnItem {
         };
 
         tokens.extend(quote! {
-            #[no_mangle]
+            #(#export)*
             fn #fn_ident() {
                 #override_caller
                 #body

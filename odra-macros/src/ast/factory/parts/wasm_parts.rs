@@ -7,7 +7,7 @@ use crate::{
     utils
 };
 
-/// Emits the three `#[no_mangle]` functions only a factory has: `new_contract`,
+/// Emits the three exported functions only a factory has: `new_contract`,
 /// `upgrade_child_contract` and `batch_upgrade_child_contract`.
 pub struct FactoryWasmFnsItem {
     new_contract_fn: NewContractFnItem,
@@ -32,10 +32,11 @@ impl ToTokens for FactoryWasmFnsItem {
     }
 }
 
-/// Emits `#[no_mangle] fn new_contract()`: installs a child with the child's entry points and
+/// Emits `fn new_contract()`: installs a child with the child's entry points and
 /// schemas, forwarding the `init` arguments of the call, emits `XxxContractDeployed` and returns
 /// the child's address and access URef.
 struct NewContractFnItem {
+    module_name: String,
     child_ident: Ident,
     event_ident: Ident,
     init_args: Vec<FnArgIR>
@@ -46,6 +47,7 @@ impl TryFrom<&ModuleImplIR> for NewContractFnItem {
 
     fn try_from(module: &ModuleImplIR) -> Result<Self, Self::Error> {
         Ok(Self {
+            module_name: module.module_str(),
             child_ident: module.child_module_ident(),
             event_ident: format_ident!("{}ContractDeployed", module.module_ident()),
             init_args: module
@@ -59,16 +61,18 @@ impl TryFrom<&ModuleImplIR> for NewContractFnItem {
 impl ToTokens for NewContractFnItem {
     fn to_tokens(&self, tokens: &mut TokenStream) {
         let Self {
+            module_name,
             child_ident,
             event_ident,
             init_args
         } = self;
+        let export_new_contract = utils::attr::wasm_export(module_name, "new_contract");
         let named_args = utils::ident::named_args();
         let new_env = new_wasm_env_expr();
         let insert_args = init_args.iter().map(insert_arg_stmt);
 
         tokens.extend(quote! {
-            #[no_mangle]
+            #(#export_new_contract)*
             fn new_contract() {
                 odra::odra_casper_wasm_env::host_functions::override_factory_caller();
                 let schemas = odra::casper_event_standard::Schemas(<#child_ident as odra::contract_def::HasEvents>::event_schemas());
@@ -102,10 +106,11 @@ impl ToTokens for NewContractFnItem {
     }
 }
 
-/// Emits `#[no_mangle] fn upgrade_child_contract()` and `fn batch_upgrade_child_contract()`:
+/// Emits `fn upgrade_child_contract()` and `fn batch_upgrade_child_contract()`:
 /// each looks the child up by the name the factory registered it under, upgrades it with the
 /// child's entry points, forwarding the `upgrade` arguments, and emits `XxxContractDeployed`.
 struct UpgradeChildContractFnsItem {
+    module_name: String,
     child_ident: Ident,
     event_ident: Ident,
     upgrade_args: Vec<(String, syn::Type)>
@@ -120,6 +125,7 @@ impl TryFrom<&ModuleImplIR> for UpgradeChildContractFnsItem {
             .map(|f| f.args().iter().map(FnArgIR::name_and_ty).collect())
             .unwrap_or_default();
         Ok(Self {
+            module_name: module.module_str(),
             child_ident: module.child_module_ident(),
             event_ident: format_ident!("{}ContractDeployed", module.module_ident()),
             upgrade_args
@@ -130,10 +136,15 @@ impl TryFrom<&ModuleImplIR> for UpgradeChildContractFnsItem {
 impl ToTokens for UpgradeChildContractFnsItem {
     fn to_tokens(&self, tokens: &mut TokenStream) {
         let Self {
+            module_name,
             child_ident,
             event_ident,
             upgrade_args
         } = self;
+        let export_upgrade_child_contract =
+            utils::attr::wasm_export(module_name, "upgrade_child_contract");
+        let export_batch_upgrade_child_contract =
+            utils::attr::wasm_export(module_name, "batch_upgrade_child_contract");
         let new_env = new_wasm_env_expr();
         let unwrap_or_revert =
             quote!(odra::odra_casper_wasm_env::casper_contract::unwrap_or_revert::UnwrapOrRevert);
@@ -142,7 +153,7 @@ impl ToTokens for UpgradeChildContractFnsItem {
         });
 
         tokens.extend(quote! {
-            #[no_mangle]
+            #(#export_upgrade_child_contract)*
             fn upgrade_child_contract() {
                 use #unwrap_or_revert;
                 let schemas = odra::casper_event_standard::Schemas(<#child_ident as odra::contract_def::HasEvents>::event_schemas());
@@ -179,7 +190,7 @@ impl ToTokens for UpgradeChildContractFnsItem {
                 });
             }
 
-            #[no_mangle]
+            #(#export_batch_upgrade_child_contract)*
             fn batch_upgrade_child_contract() {
                 use #unwrap_or_revert;
                 use odra::casper_types::bytesrepr::FromBytes;
