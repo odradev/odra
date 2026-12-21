@@ -28,6 +28,9 @@ pub fn build() {
 const BUILD_PROTOCOL_ENV: &str = "ODRA_BUILD_PROTOCOL";
 /// The first [`BUILD_PROTOCOL_ENV`] value with a per-crate module variable.
 const PER_CRATE_PROTOCOL: u32 = 2;
+/// The first [`BUILD_PROTOCOL_ENV`] value of a split build (odra#953): the per-crate variable
+/// lists every contract of the crate, and the crate is built once for all of them.
+const SPLIT_PROTOCOL: u32 = 3;
 /// The `odra_module` of a crate that does not define the contract being built.
 ///
 /// It is not a struct name, so it selects no module, and it is not empty, so the crate's
@@ -53,15 +56,25 @@ fn crate_module_env(crate_name: &str) -> String {
 ///
 /// Without `ODRA_BUILD_PROTOCOL` (an older `cargo odra`, a manual build) `ODRA_MODULE` is used
 /// as before.
+///
+/// With `ODRA_BUILD_PROTOCOL=3` the whole crate is built into one wasm and `cargo odra` cuts one
+/// wasm per contract out of it (odra#953): the per-crate variable lists every contract the crate
+/// defines, separated by commas (`ODRA_MODULE__odra_modules=Erc20,Cep18`, the contracts of
+/// `Odra.toml` and the `child` of a factory), the crate gets one `odra_module` value per contract,
+/// and the `odra_split_build` cfg, under which the macros export the functions as
+/// `__odra__<crate>::<module>__<fn>` and take the contract schema `cargo odra` writes into the
+/// split wasm.
 #[derive(Debug, PartialEq, Eq)]
 struct ModuleSelection {
-    /// Value of the `odra_module` cfg.
-    cfg: String,
+    /// Values of the `odra_module` cfg: one, or under [SPLIT_PROTOCOL] one per contract.
+    cfgs: Vec<String>,
     /// Variables to rebuild the crate on.
     watched: Vec<String>,
     /// Whether the crate may define the module: always under the plain `ODRA_MODULE`, which
     /// every crate sees, and only in the crate named by a per-crate variable.
-    own: bool
+    own: bool,
+    /// Whether the crate is built for all of its contracts at once ([SPLIT_PROTOCOL]).
+    split: bool
 }
 
 impl ModuleSelection {
@@ -77,17 +90,19 @@ impl ModuleSelection {
     /// is the name the cfg value is built with, and the variable is read under both names.
     fn new(package: &str, lib: Option<&str>, env: impl Fn(&str) -> Option<String>) -> Self {
         let mut watched = vec![BUILD_PROTOCOL_ENV.to_string()];
-        let per_crate = env(BUILD_PROTOCOL_ENV)
+        let protocol = env(BUILD_PROTOCOL_ENV)
             .and_then(|protocol| protocol.trim().parse::<u32>().ok())
-            .is_some_and(|protocol| protocol >= PER_CRATE_PROTOCOL);
-        if !per_crate {
+            .unwrap_or_default();
+        if protocol < PER_CRATE_PROTOCOL {
             watched.push("ODRA_MODULE".to_string());
             return Self {
-                cfg: env("ODRA_MODULE").unwrap_or_default(),
+                cfgs: vec![env("ODRA_MODULE").unwrap_or_default()],
                 watched,
-                own: true
+                own: true,
+                split: false
             };
         }
+        let split = protocol >= SPLIT_PROTOCOL;
 
         let crate_name = lib.unwrap_or(package).replace('-', "_");
         let mut variables = vec![crate_module_env(&crate_name)];
@@ -100,23 +115,41 @@ impl ModuleSelection {
             .filter_map(|variable| env(variable))
             .find(|module| !module.is_empty());
         watched.extend(variables);
-        match module {
-            Some(module) => Self {
-                cfg: format!("{}::{}", crate_name, module_file_name(&module)),
-                watched,
-                own: true
-            },
-            None => Self {
-                cfg: OTHER_CRATE_MODULE.to_string(),
-                watched,
-                own: false
-            }
+        let modules: Vec<&str> = match &module {
+            // Under the split protocol the variable is a list.
+            Some(module) if split => module
+                .split(',')
+                .map(str::trim)
+                .filter(|module| !module.is_empty())
+                .collect(),
+            Some(module) => vec![module.as_str()],
+            None => vec![]
+        };
+        let mut cfgs: Vec<String> = modules
+            .iter()
+            .map(|module| format!("{}::{}", crate_name, module_file_name(module)))
+            .collect();
+        cfgs.sort();
+        cfgs.dedup();
+        let own = !cfgs.is_empty();
+        if !own {
+            cfgs.push(OTHER_CRATE_MODULE.to_string());
+        }
+        Self {
+            cfgs,
+            watched,
+            own,
+            split
         }
     }
 
     /// The module to build, if this crate may be the one defining it.
+    ///
+    /// None in a split build: its contracts do not embed a schema file, `cargo odra` writes the
+    /// schema into each split wasm instead.
     fn own_module(&self) -> Option<&str> {
-        (self.own && !self.cfg.is_empty()).then_some(self.cfg.as_str())
+        let module = self.cfgs.first().filter(|_| self.own && !self.split)?;
+        (!module.is_empty()).then_some(module.as_str())
     }
 }
 
@@ -346,12 +379,17 @@ fn find_odra_toml(dir: &Path) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// The `fqn` of every contract an `Odra.toml` lists, without a trailing `#` comment and the
-/// quotes, double or single.
+/// The `fqn` of every contract an `Odra.toml` lists, and the `child` of every factory
+/// (`child = "my_crate::Counter"`, the contract a factory installs, built with it), without a
+/// trailing `#` comment and the quotes, double or single.
 fn odra_toml_fqns(odra_toml: &str) -> impl Iterator<Item = &str> {
     odra_toml
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("fqn"))
+        .filter_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("fqn")
+                .or_else(|| line.strip_prefix("child"))
+        })
         .filter_map(|rest| rest.trim_start().strip_prefix('='))
         .map(|fqn| {
             let fqn = fqn.split('#').next().unwrap_or(fqn).trim();
@@ -511,7 +549,15 @@ fn flags(selection: &ModuleSelection, backend: Option<String>) -> Vec<String> {
         .iter()
         .map(|variable| format!("cargo:rerun-if-env-changed={}", variable))
         .collect();
-    flags.push(format!("cargo:rustc-cfg=odra_module=\"{}\"", selection.cfg));
+    flags.extend(
+        selection
+            .cfgs
+            .iter()
+            .map(|cfg| format!("cargo:rustc-cfg=odra_module=\"{}\"", cfg))
+    );
+    if selection.split {
+        flags.push("cargo:rustc-cfg=odra_split_build".to_string());
+    }
 
     flags.push("cargo:rerun-if-env-changed=ODRA_BACKEND".to_string());
     flags.push(format!(
@@ -627,7 +673,7 @@ mod test {
                 env.push(("ODRA_BUILD_PROTOCOL", protocol));
             }
             let selection = selection("my-token", None, &env);
-            assert_eq!(selection.cfg, "odra_modules::Erc20");
+            assert_eq!(selection.cfgs, ["odra_modules::Erc20"]);
             assert_eq!(selection.watched, ["ODRA_BUILD_PROTOCOL", "ODRA_MODULE"]);
             assert_eq!(selection.own_module(), Some("odra_modules::Erc20"));
         }
@@ -644,7 +690,7 @@ mod test {
             ("ODRA_MODULE__my_token", "Token")
         ];
         let defining = selection("my-token", None, &env);
-        assert_eq!(defining.cfg, "my_token::Token");
+        assert_eq!(defining.cfgs, ["my_token::Token"]);
         assert_eq!(
             defining.watched,
             ["ODRA_BUILD_PROTOCOL", "ODRA_MODULE__my_token"]
@@ -652,7 +698,7 @@ mod test {
         assert_eq!(defining.own_module(), Some("my_token::Token"));
 
         let other = selection("odra-modules", None, &env);
-        assert_eq!(other.cfg, "_");
+        assert_eq!(other.cfgs, ["_"]);
         assert_eq!(
             other.watched,
             ["ODRA_BUILD_PROTOCOL", "ODRA_MODULE__odra_modules"]
@@ -661,16 +707,74 @@ mod test {
 
         // A crate-qualified value names the same module.
         let qualified = [
-            ("ODRA_BUILD_PROTOCOL", "3"),
+            ("ODRA_BUILD_PROTOCOL", "2"),
             ("ODRA_MODULE__my_token", "my_token::Token")
         ];
         assert_eq!(
-            selection("my-token", None, &qualified).cfg,
-            "my_token::Token"
+            selection("my-token", None, &qualified).cfgs,
+            ["my_token::Token"]
         );
         // An empty variable selects nothing.
         let empty = [("ODRA_BUILD_PROTOCOL", "2"), ("ODRA_MODULE__my_token", "")];
-        assert_eq!(selection("my-token", None, &empty).cfg, "_");
+        assert_eq!(selection("my-token", None, &empty).cfgs, ["_"]);
+    }
+
+    /// With `ODRA_BUILD_PROTOCOL=3` the per-crate variable lists every contract of the crate:
+    /// one `odra_module` value each, the `odra_split_build` cfg, and no embedded schema.
+    #[test]
+    fn test_module_selection_split() {
+        let env = [
+            ("ODRA_BUILD_PROTOCOL", "3"),
+            (
+                "ODRA_MODULE__odra_modules",
+                "Erc20, odra_modules::Cep18,,Erc20"
+            ),
+            ("ODRA_MODULE__my_token", "Token")
+        ];
+        let defining = selection("odra-modules", None, &env);
+        assert_eq!(
+            defining.cfgs,
+            ["odra_modules::Cep18", "odra_modules::Erc20"]
+        );
+        assert!(defining.split);
+        assert_eq!(
+            defining.watched,
+            ["ODRA_BUILD_PROTOCOL", "ODRA_MODULE__odra_modules"]
+        );
+        assert_eq!(defining.own_module(), None);
+        assert_eq!(
+            super::flags(&defining, None),
+            [
+                "cargo:rerun-if-env-changed=ODRA_BUILD_PROTOCOL",
+                "cargo:rerun-if-env-changed=ODRA_MODULE__odra_modules",
+                "cargo:rustc-cfg=odra_module=\"odra_modules::Cep18\"",
+                "cargo:rustc-cfg=odra_module=\"odra_modules::Erc20\"",
+                "cargo:rustc-cfg=odra_split_build",
+                "cargo:rerun-if-env-changed=ODRA_BACKEND",
+                "cargo:rustc-cfg=odra_backend=\"\""
+            ]
+        );
+
+        // A crate that defines none of the contracts keeps the placeholder, still split.
+        let other = selection("other-crate", None, &env);
+        assert_eq!(other.cfgs, ["_"]);
+        assert!(other.split);
+        assert!(
+            super::flags(&other, None).contains(&"cargo:rustc-cfg=odra_split_build".to_string())
+        );
+
+        // Under protocol 2 a comma is not a list separator: nothing changes for today's builds.
+        let per_crate = selection(
+            "my-token",
+            None,
+            &[
+                ("ODRA_BUILD_PROTOCOL", "2"),
+                ("ODRA_MODULE__my_token", "Token")
+            ]
+        );
+        assert!(!per_crate.split);
+        assert!(!super::flags(&per_crate, None)
+            .contains(&"cargo:rustc-cfg=odra_split_build".to_string()));
     }
 
     /// The macros gate a module on the library name, so the cfg value is built with it; the
@@ -680,7 +784,7 @@ mod test {
         for variable in ["ODRA_MODULE__token_lib", "ODRA_MODULE__my_token"] {
             let env = [("ODRA_BUILD_PROTOCOL", "2"), (variable, "Token")];
             let selection = selection("my-token", Some("token_lib"), &env);
-            assert_eq!(selection.cfg, "token_lib::Token");
+            assert_eq!(selection.cfgs, ["token_lib::Token"]);
             assert_eq!(
                 selection.watched,
                 [
@@ -820,6 +924,9 @@ fqn = "Bare"
         let manifest = "[dependencies]\nodra = \"2\"\nmy-dep = \"1\"\n";
         let odra_toml = "[[contracts]]\nfqn = 'my_dep::Token' # x\n";
         assert_eq!(super::contract_crates(odra_toml, manifest), ["my_dep"]);
+        // A factory's child from a dependency links that dependency too.
+        let odra_toml = "[[contracts]]\nfqn = 'Factory'\nchild = \"my_dep::Child\"\n";
+        assert_eq!(super::contract_crates(odra_toml, manifest), ["my_dep"]);
     }
 
     #[test]
@@ -834,6 +941,10 @@ fqn = "Bare"# no space before the comment
 [[contracts]]
 fqn = Unquoted
 # fqn = "commented_out::Contract"
+[[contracts]]
+fqn = "counter::CounterFactory"
+child = "counter::Counter" # the factory's child
+children = ["not::AKey"]
 "##;
         assert_eq!(
             super::odra_toml_fqns(odra_toml).collect::<Vec<_>>(),
@@ -841,7 +952,9 @@ fqn = Unquoted
                 "odra_modules::erc20::Erc20",
                 "odra_modules::cep18_token::Cep18",
                 "Bare",
-                "Unquoted"
+                "Unquoted",
+                "counter::CounterFactory",
+                "counter::Counter"
             ]
         );
     }
