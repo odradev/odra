@@ -1,3 +1,4 @@
 [toolchain]
 channel = "nightly-2026-01-01"
-components = ["rust-analyzer"]
+components = ["rust-analyzer", "rust-src"]
+targets = ["wasm32-unknown-unknown"]

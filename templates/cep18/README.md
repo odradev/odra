@@ -6,11 +6,11 @@ A smart contract project for the Casper Network, built with the
 
 ## Setup
 
-This project needs three things on your machine:
+This project needs two things on your machine:
 
 - Rust toolchain (see [rustup.rs](https://rustup.rs/)) — the pinned nightly from `rust-toolchain.toml`
-  is installed automatically on the first build
-- The `wasm32-unknown-unknown` target: `rustup target add wasm32-unknown-unknown`
+  is installed automatically on the first build, together with the `wasm32-unknown-unknown` target
+  and the `rust-src` and `rust-analyzer` components it lists
 - [`cargo-odra`](https://github.com/odradev/cargo-odra): `cargo install cargo-odra --locked`
 
 `wasm-strip` ([wabt](https://github.com/WebAssembly/wabt)) and `wasm-opt`
@@ -19,8 +19,9 @@ wasm files. See the [Installation guide](https://odra.dev/docs/getting-started/i
 details, or [Ubuntu / WSL setup](https://odra.dev/docs/getting-started/ubuntu-wsl-setup) for a
 verified command-by-command walkthrough.
 
-Run `rustup target add wasm32-unknown-unknown` **from inside this directory** — the toolchain is
-pinned in `rust-toolchain.toml`, and running it elsewhere adds the target to the wrong toolchain.
+The `rust-analyzer` component matches the pinned nightly. The VS Code extension uses it when the
+toolchain file lists it; the newer rust-analyzer bundled with the extension can fail to resolve macros
+against this nightly's standard library.
 
 ## Usage
 
