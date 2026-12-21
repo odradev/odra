@@ -107,6 +107,16 @@
       "return_ty": "U32",
       "is_contract_context": true,
       "access": "public"
+    },
+    {
+      "name": "is_empty",
+      "description": "Delegated. See `self.tickets.is_empty()` for details.",
+      "is_mutable": false,
+      "is_payable": false,
+      "arguments": [],
+      "return_ty": "Bool",
+      "is_contract_context": true,
+      "access": "public"
     }
   ],
   "events": [
