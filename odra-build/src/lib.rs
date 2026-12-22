@@ -6,6 +6,10 @@ pub fn build() {
     println!("cargo::rustc-check-cfg=cfg(odra_module, values(any()))");
     // Allow the `odra_contract_schema` cfg flag to be set.
     println!("cargo::rustc-check-cfg=cfg(odra_contract_schema)");
+    // Set for a split build of the whole crate (odra#953): the wasm parts export their functions
+    // as `__odra__<crate>::<module>__<fn>` and read the contract schema cargo-odra writes after the
+    // split.
+    println!("cargo::rustc-check-cfg=cfg(odra_split_build)");
     println!("cargo::rustc-check-cfg=cfg(odra_backend, values(any()))");
     // Load flags.
     let selection = ModuleSelection::from_env();

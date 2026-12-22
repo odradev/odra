@@ -9,6 +9,31 @@ fn odra_module_of_crate(crate_name: &str, name: &str) -> syn::Attribute {
     parse_quote!(#[cfg(any(odra_module = #name, odra_module = #qualified))])
 }
 
+/// The attributes that export a function generated for module `name` from the wasm.
+///
+/// In a build of one contract (cargo-odra 0.2, `ODRA_BUILD_PROTOCOL` 2 or unset) the function is
+/// exported under its own name (`#[no_mangle]`). With the `odra_split_build` cfg the whole crate is
+/// built into one wasm (odra#953), so every contract's functions are in it and plain names would
+/// collide (every contract has a `call`): the function is exported as
+/// `__odra__<crate>::<module>__<fn>` instead, and cargo-odra cuts one wasm per contract out of the
+/// result, keeping that contract's exports under their plain names.
+pub fn wasm_export(name: &str, fn_name: &str) -> Vec<syn::Attribute> {
+    wasm_export_of_crate(&current_crate_name(), name, fn_name)
+}
+
+fn wasm_export_of_crate(crate_name: &str, name: &str, fn_name: &str) -> Vec<syn::Attribute> {
+    let export_name = split_export_name(crate_name, name, fn_name);
+    vec![
+        parse_quote!(#[cfg_attr(not(odra_split_build), no_mangle)]),
+        parse_quote!(#[cfg_attr(odra_split_build, export_name = #export_name)]),
+    ]
+}
+
+/// `__odra__<crate>::<module>__<fn>`, the export of `fn_name` of module `name` in a split build.
+fn split_export_name(crate_name: &str, name: &str, fn_name: &str) -> String {
+    format!("__odra__{}::{}__{}", crate_name, name, fn_name)
+}
+
 /// The `#[cfg(..)]` attributes among `attrs`, to be copied onto everything the macro generates
 /// for the item they are on, so that the generated code goes away with the item.
 pub fn cfg_attrs(attrs: &[syn::Attribute]) -> Vec<syn::Attribute> {

@@ -71,7 +71,8 @@ fn test() {
                 entry_points
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__call")]
             fn call() {
                 let schemas = odra::casper_event_standard::Schemas(
                     <Erc20 as odra::contract_def::HasEvents>::event_schemas()
@@ -113,9 +114,11 @@ fn test() {
                     entry_points(),
                     schemas,
                     {
-                        #[cfg(odra_contract_schema)]
+                        #[cfg(odra_split_build)]
+                        let contract_schema = odra::odra_casper_wasm_env::injected_schema();
+                        #[cfg(all(not(odra_split_build), odra_contract_schema))]
                         let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
-                        #[cfg(not(odra_contract_schema))]
+                        #[cfg(all(not(odra_split_build), not(odra_contract_schema)))]
                         let contract_schema: Option<&'static str> = None;
                         contract_schema
                     },
@@ -123,17 +126,20 @@ fn test() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__init")]
             fn init() {
                 __erc20_exec_parts::execute_init(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__upgrade")]
             fn upgrade() {
                 __erc20_exec_parts::execute_upgrade(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__total_supply")]
             fn total_supply() {
                 let __odra_result = __erc20_exec_parts::execute_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -143,22 +149,26 @@ fn test() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__pay_to_mint")]
             fn pay_to_mint() {
                 __erc20_exec_parts::execute_pay_to_mint(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__approve")]
             fn approve() {
                 __erc20_exec_parts::execute_approve(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__airdrop")]
             fn airdrop() {
                 __erc20_exec_parts::execute_airdrop(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__swap")]
             fn swap() {
                 let __odra_result = __erc20_exec_parts::execute_swap(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -213,7 +223,8 @@ fn test_trait_impl() {
                 entry_points
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__call")]
             fn call() {
                 let schemas = odra::casper_event_standard::Schemas(
                     <Erc20 as odra::contract_def::HasEvents>::event_schemas()
@@ -233,9 +244,11 @@ fn test_trait_impl() {
                     entry_points(),
                     schemas,
                     {
-                        #[cfg(odra_contract_schema)]
+                        #[cfg(odra_split_build)]
+                        let contract_schema = odra::odra_casper_wasm_env::injected_schema();
+                        #[cfg(all(not(odra_split_build), odra_contract_schema))]
                         let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
-                        #[cfg(not(odra_contract_schema))]
+                        #[cfg(all(not(odra_split_build), not(odra_contract_schema)))]
                         let contract_schema: Option<&'static str> = None;
                         contract_schema
                     },
@@ -243,7 +256,8 @@ fn test_trait_impl() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__total_supply")]
             fn total_supply() {
                 let __odra_result = __erc20_exec_parts::execute_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -253,7 +267,8 @@ fn test_trait_impl() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__set_total_supply")]
             fn set_total_supply() {
                 let __odra_result = __erc20_exec_parts::execute_set_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -263,7 +278,8 @@ fn test_trait_impl() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__pay_to_mint")]
             fn pay_to_mint() {
                 __erc20_exec_parts::execute_pay_to_mint(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
@@ -327,7 +343,8 @@ fn test_delegate() {
                 entry_points
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__call")]
             fn call() {
                 let schemas = odra::casper_event_standard::Schemas(
                     <Erc20 as odra::contract_def::HasEvents>::event_schemas()
@@ -347,9 +364,11 @@ fn test_delegate() {
                     entry_points(),
                     schemas,
                     {
-                        #[cfg(odra_contract_schema)]
+                        #[cfg(odra_split_build)]
+                        let contract_schema = odra::odra_casper_wasm_env::injected_schema();
+                        #[cfg(all(not(odra_split_build), odra_contract_schema))]
                         let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
-                        #[cfg(not(odra_contract_schema))]
+                        #[cfg(all(not(odra_split_build), not(odra_contract_schema)))]
                         let contract_schema: Option<&'static str> = None;
                         contract_schema
                     },
@@ -357,7 +376,8 @@ fn test_delegate() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__total_supply")]
             fn total_supply() {
                 let __odra_result = __erc20_exec_parts::execute_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -367,7 +387,8 @@ fn test_delegate() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__get_owner")]
             fn get_owner() {
                 let __odra_result = __erc20_exec_parts::execute_get_owner(
                     odra::odra_casper_wasm_env::WasmContractEnv::new_env(),
@@ -379,12 +400,14 @@ fn test_delegate() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__set_owner")]
             fn set_owner() {
                 __erc20_exec_parts::execute_set_owner(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__name")]
             fn name() {
                 let __odra_result = __erc20_exec_parts::execute_name(
                     odra::odra_casper_wasm_env::WasmContractEnv::new_env(),
@@ -396,7 +419,8 @@ fn test_delegate() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__symbol")]
             fn symbol() {
                 let __odra_result = __erc20_exec_parts::execute_symbol(
                     odra::odra_casper_wasm_env::WasmContractEnv::new_env(),
@@ -447,7 +471,8 @@ fn test_cfg() {
                 entry_points
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__call")]
             fn call() {
                 let schemas = odra::casper_event_standard::Schemas(
                     <Erc20 as odra::contract_def::HasEvents>::event_schemas()
@@ -467,9 +492,11 @@ fn test_cfg() {
                     entry_points(),
                     schemas,
                     {
-                        #[cfg(odra_contract_schema)]
+                        #[cfg(odra_split_build)]
+                        let contract_schema = odra::odra_casper_wasm_env::injected_schema();
+                        #[cfg(all(not(odra_split_build), odra_contract_schema))]
                         let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
-                        #[cfg(not(odra_contract_schema))]
+                        #[cfg(all(not(odra_split_build), not(odra_contract_schema)))]
                         let contract_schema: Option<&'static str> = None;
                         contract_schema
                     },
@@ -477,7 +504,8 @@ fn test_cfg() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__total_supply")]
             fn total_supply() {
                 let __odra_result = __erc20_exec_parts::execute_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -488,7 +516,8 @@ fn test_cfg() {
             }
 
             #[cfg(feature = "extra")]
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20__extra")]
             fn extra() {
                 let __odra_result = __erc20_exec_parts::execute_extra(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(

@@ -16,3 +16,16 @@ fn current_crate_name_falls_back_when_the_env_var_is_missing() {
     // test binary run, so the fallback is what the expansion tests observe.
     assert_eq!(super::current_crate_name(), "unknown_crate");
 }
+
+#[test]
+fn wasm_export_is_the_plain_name_or_the_crate_qualified_split_name() {
+    let attrs = super::wasm_export_of_crate("odra_modules", "Erc20", "transfer");
+    assert_eq!(
+        quote::quote!(#(#attrs)*).to_string(),
+        quote::quote!(
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__odra_modules::Erc20__transfer")]
+        )
+        .to_string()
+    );
+}

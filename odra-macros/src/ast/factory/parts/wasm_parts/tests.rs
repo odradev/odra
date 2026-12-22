@@ -89,7 +89,8 @@ fn test() {
                 entry_points
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__call")]
             fn call() {
                 let schemas = odra::casper_event_standard::Schemas(
                     <Erc20Factory as odra::contract_def::HasEvents>::event_schemas()
@@ -104,9 +105,11 @@ fn test() {
                     entry_points(),
                     schemas,
                     {
-                        #[cfg(odra_contract_schema)]
+                        #[cfg(odra_split_build)]
+                        let contract_schema = odra::odra_casper_wasm_env::injected_schema();
+                        #[cfg(all(not(odra_split_build), odra_contract_schema))]
                         let contract_schema = Some(include_str!(env!("ODRA_CONTRACT_SCHEMA_PATH")));
-                        #[cfg(not(odra_contract_schema))]
+                        #[cfg(all(not(odra_split_build), not(odra_contract_schema)))]
                         let contract_schema: Option<&'static str> = None;
                         contract_schema
                     },
@@ -114,7 +117,8 @@ fn test() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__new_contract")]
             fn new_contract() {
                 odra::odra_casper_wasm_env::host_functions::override_factory_caller();
                 let schemas = odra::casper_event_standard::Schemas(
@@ -151,7 +155,8 @@ fn test() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__upgrade_child_contract")]
             fn upgrade_child_contract() {
                 use odra::odra_casper_wasm_env::casper_contract::unwrap_or_revert::UnwrapOrRevert;
                 let schemas = odra::casper_event_standard::Schemas(
@@ -191,7 +196,8 @@ fn test() {
                 });
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__batch_upgrade_child_contract")]
             fn batch_upgrade_child_contract() {
                 use odra::odra_casper_wasm_env::casper_contract::unwrap_or_revert::UnwrapOrRevert;
                 use odra::casper_types::bytesrepr::FromBytes;
@@ -228,13 +234,15 @@ fn test() {
                 }
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__init")]
             fn init() {
                 odra::odra_casper_wasm_env::host_functions::override_factory_caller();
                 __erc20_factory_exec_parts::execute_init(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__total_supply")]
             fn total_supply() {
                 let __odra_result = __erc20_factory_exec_parts::execute_total_supply(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
                 odra::odra_casper_wasm_env::casper_contract::contract_api::runtime::ret(
@@ -244,12 +252,14 @@ fn test() {
                 );
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__pay_to_mint")]
             fn pay_to_mint() {
                 __erc20_factory_exec_parts::execute_pay_to_mint(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra__unknown_crate::Erc20Factory__approve")]
             fn approve() {
                 __erc20_factory_exec_parts::execute_approve(odra::odra_casper_wasm_env::WasmContractEnv::new_env());
             }
