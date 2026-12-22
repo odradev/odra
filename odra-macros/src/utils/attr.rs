@@ -29,6 +29,32 @@ fn wasm_export_of_crate(crate_name: &str, name: &str, fn_name: &str) -> Vec<syn:
     ]
 }
 
+/// The attributes that make the contract schema function of module `name` (compiled on the host
+/// only) a symbol the crate's `bin/build_schema.rs` links to.
+///
+/// In a build of one contract it is `casper_contract_schema` (`#[no_mangle]`). With the
+/// `odra_split_build` cfg every contract of the crate is compiled in at once, so the function is
+/// named `__odra_schema__<crate>::<module>` instead, and `odra::write_contract_schemas!()` calls
+/// it for every contract (odra#953).
+pub fn schema_export(name: &str) -> Vec<syn::Attribute> {
+    host_export_of_crate(&current_crate_name(), "schema", name)
+}
+
+/// Like [schema_export], for the `module_schema` function of the contract blueprint:
+/// `__odra_blueprint__<crate>::<module>` with the `odra_split_build` cfg.
+pub fn blueprint_export(name: &str) -> Vec<syn::Attribute> {
+    host_export_of_crate(&current_crate_name(), "blueprint", name)
+}
+
+/// `#[no_mangle]`, or `#[export_name = "__odra_<kind>__<crate>::<module>"]` in a split build.
+fn host_export_of_crate(crate_name: &str, kind: &str, name: &str) -> Vec<syn::Attribute> {
+    let export_name = format!("__odra_{}__{}::{}", kind, crate_name, name);
+    vec![
+        parse_quote!(#[cfg_attr(not(odra_split_build), no_mangle)]),
+        parse_quote!(#[cfg_attr(odra_split_build, export_name = #export_name)]),
+    ]
+}
+
 /// `__odra__<crate>::<module>__<fn>`, the export of `fn_name` of module `name` in a split build.
 fn split_export_name(crate_name: &str, name: &str, fn_name: &str) -> String {
     format!("__odra__{}::{}__{}", crate_name, name, fn_name)

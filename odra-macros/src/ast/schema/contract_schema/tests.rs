@@ -16,7 +16,8 @@ fn contract_schema_item() {
         mod __counter_pack_contract_schema {
             use super::*;
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra_schema__unknown_crate::CounterPack")]
             fn casper_contract_schema() -> odra::schema::casper_contract_schema::ContractSchema
             {
                 let version = match "0.1.0" {

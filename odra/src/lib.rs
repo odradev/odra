@@ -80,6 +80,48 @@ macro_rules! link_contract_crates {
         include!(concat!(env!("OUT_DIR"), "/odra_contract_crates.rs"));
     };
 }
+/// Writes the contract schema files in a project's `bin/build_schema.rs`.
+///
+/// In a build of one contract (`cargo odra` 0.2) it writes the schema of that contract, from the
+/// `casper_contract_schema` function `#[odra::module]` emits for it. In a split build (the
+/// `odra_split_build` cfg, odra#953) every contract of the build is compiled in, and it writes the
+/// schemas of all of them in one run, from the list `odra_build::build()` writes in the build
+/// script:
+///
+/// ```ignore
+/// // bin/build_schema.rs
+/// use my_project;
+///
+/// odra::link_contract_crates!();
+///
+/// #[cfg(not(target_arch = "wasm32"))]
+/// fn main() {
+///     odra::write_contract_schemas!();
+/// }
+///
+/// #[cfg(target_arch = "wasm32")]
+/// fn main() {}
+/// ```
+///
+/// The binary needs `odra-build` among its (host) dependencies, as the generated
+/// `bin/build_schema.rs` always had.
+#[macro_export]
+macro_rules! write_contract_schemas {
+    () => {
+        #[cfg(odra_split_build)]
+        {
+            include!(concat!(env!("OUT_DIR"), "/odra_contract_schemas.rs"));
+        }
+        #[cfg(all(not(odra_split_build), not(odra_module = "")))]
+        {
+            extern "Rust" {
+                fn casper_contract_schema() -> $crate::schema::casper_contract_schema::ContractSchema;
+            }
+            odra_build::contract_schema(unsafe { casper_contract_schema() });
+        }
+    };
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub use odra_schema as schema;
 

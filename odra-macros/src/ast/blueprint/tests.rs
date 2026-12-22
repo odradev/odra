@@ -11,7 +11,8 @@ fn blueprint_item() {
         mod __erc20_schema {
             use super::*;
 
-            #[no_mangle]
+            #[cfg_attr(not(odra_split_build), no_mangle)]
+            #[cfg_attr(odra_split_build, export_name = "__odra_blueprint__unknown_crate::Erc20")]
             #[cfg(not(target_arch = "wasm32"))]
             fn module_schema() -> odra::contract_def::ContractBlueprint {
                 odra::contract_def::ContractBlueprint::new::<Erc20>()

@@ -5,15 +5,10 @@ use odra_examples;
 // Links the dependency crates that Odra.toml lists contracts of (`odra_modules`).
 odra::link_contract_crates!();
 
-#[cfg(all(not(odra_module = ""), not(target_arch = "wasm32")))]
-extern "Rust" {
-    fn casper_contract_schema() -> odra::schema::casper_contract_schema::ContractSchema;
-}
-
-#[cfg(all(not(odra_module = ""), not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
-    odra_build::contract_schema(unsafe { crate::casper_contract_schema() });
+    odra::write_contract_schemas!();
 }
 
-#[cfg(any(odra_module = "", target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
 fn main() {}
