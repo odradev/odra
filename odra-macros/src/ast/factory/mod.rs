@@ -3,6 +3,7 @@ use syn::parse_quote;
 
 use crate::{ir::FnIR, ModuleImplIR, ModuleStructIR};
 
+pub mod child_item;
 pub mod impl_item;
 mod parts;
 pub mod struct_item;

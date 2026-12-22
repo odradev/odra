@@ -11,6 +11,7 @@ pub mod events;
 pub mod field_names;
 pub mod handling_errors;
 pub mod host_functions;
+pub mod install_gas;
 pub mod livenet;
 pub mod many_fields;
 pub mod module_nesting;

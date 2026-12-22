@@ -57,6 +57,9 @@ pub struct ImplContext {
     pub is_trait_impl: bool,
     /// `#[odra::module(factory = on)]`.
     pub is_factory: bool,
+    /// `#[odra::module(factory_of = Child)]`: a factory with its own logic, which may have a
+    /// `new_contract` of its own (e.g. to replace a generated factory with the same ABI).
+    pub is_factory_of: bool,
     /// An `#[odra::external_contract]` trait: the functions are calls to a deployed contract.
     pub is_external_contract: bool
 }
@@ -117,8 +120,15 @@ fn wire_name(ident: &Ident) -> String {
     ident.unraw().to_string()
 }
 
-fn validate_fn_name(name: &Ident) -> syn::Result<()> {
-    if PROTECTED_FUNCTIONS.contains(&wire_name(name).as_str()) {
+fn validate_fn_name(name: &Ident, ctx: ImplContext) -> syn::Result<()> {
+    let name_str = wire_name(name);
+    // The factory generated with `factory = on` has its own `new_contract`; a factory with its
+    // own logic has none, so it may define one: a factory that replaces a generated one in
+    // place keeps the entry point its callers use.
+    if ctx.is_factory_of && name_str == FACTORY_NAME {
+        return Ok(());
+    }
+    if PROTECTED_FUNCTIONS.contains(&name_str.as_str()) {
         return Err(errors::reserved_fn_name(name));
     }
     Ok(())
@@ -357,7 +367,7 @@ impl FnIR {
             false => Ok(())
         };
         errors::check_all([
-            validate_fn_name(&sig.ident),
+            validate_fn_name(&sig.ident, ctx),
             validate_signature(sig, is_offchain),
             validate_cfg_on_special_fn(&fn_name, code.attrs()),
             errors::check_all(sig.inputs.iter().map(validate_fn_arg)),

@@ -12,6 +12,7 @@ use odra_core::casper_types::{
     AccessRights, CLType, CLValue, HashAddr, PackageHash, RuntimeArgs, URef
 };
 use odra_core::entry_point_callback::{EntryPointsCaller, EntryPointsCallerFn};
+use odra_core::factory::ChildCode;
 use odra_core::prelude::*;
 use odra_core::validator::ValidatorInfo;
 use odra_core::EventError;
@@ -184,14 +185,7 @@ impl OdraVm {
     ) -> OdraResult<(Address, URef)> {
         // As on Casper, where the child's package hash and access URef become named keys of the
         // factory: a name already taken (by a child or by the factory's own keys) is refused.
-        if name.is_empty()
-            || name == "state"
-            || name.starts_with("__")
-            || name.ends_with("_access_token")
-            || self
-                .get_dict_value(FACTORY_CHILDREN_DICT, name.as_bytes())
-                .is_some()
-        {
+        if Self::is_reserved_child_name(name) || self.child_address(name).is_some() {
             return Err(OdraError::ExecutionError(
                 ExecutionError::CannotOverrideKeys
             ));
@@ -248,6 +242,90 @@ impl OdraVm {
             self.post_install(address);
         }
         Ok(Some(address))
+    }
+
+    /// Installs a child of the factory contract being executed, see
+    /// [ContractContext::install_child](odra_core::ContractContext::install_child).
+    pub fn install_child(
+        &self,
+        name: &str,
+        code: &ChildCode,
+        init_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        let entry_points_caller = code
+            .entry_points_caller()
+            .ok_or(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))?;
+        // As on Casper, where the child's package hash and access URef become named keys of the
+        // factory: a name already taken (by a child or by the factory's own keys) is refused.
+        if Self::is_reserved_child_name(name) || self.child_address(name).is_some() {
+            return Err(OdraError::ExecutionError(
+                ExecutionError::CannotOverrideKeys
+            ));
+        }
+        let mut entry_points_caller = entry_points_caller();
+        entry_points_caller.remove_entry_point("upgrade");
+        let has_init = entry_points_caller.has_entry_point("init");
+
+        let address = self.new_contract(name, init_args.clone(), entry_points_caller);
+        // Let the host track the events of the child.
+        self.child_contracts.borrow_mut().push(address);
+        self.set_dict_value(
+            FACTORY_CHILDREN_DICT,
+            name.as_bytes(),
+            CLValue::from_t(address)?
+        );
+
+        if has_init {
+            self.call_child(address, CallDef::new("init", true, init_args))?;
+            self.post_install(address);
+        }
+        Ok(address)
+    }
+
+    /// Upgrades a child of the factory contract being executed, see
+    /// [ContractContext::upgrade_child](odra_core::ContractContext::upgrade_child).
+    ///
+    /// Unlike [upgrade_child_contract](Self::upgrade_child_contract), the account calling the
+    /// factory does not matter: the factory's own code decides who may upgrade its children.
+    pub fn upgrade_child(
+        &self,
+        name: &str,
+        code: &ChildCode,
+        upgrade_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        let entry_points_caller = code
+            .entry_points_caller()
+            .ok_or(OdraError::ExecutionError(ExecutionError::ChildCodeMissing))?;
+        let address = self
+            .child_address(name)
+            .ok_or(OdraError::ExecutionError(ExecutionError::UnknownChild))?;
+
+        let mut entry_points_caller = entry_points_caller();
+        entry_points_caller.remove_entry_point("init");
+        let has_upgrade = entry_points_caller.has_entry_point("upgrade");
+
+        self.upgrade_contract(name, address, upgrade_args.clone(), entry_points_caller);
+        if has_upgrade {
+            self.call_child(address, CallDef::new("upgrade", true, upgrade_args))?;
+            self.post_install(address);
+        }
+        Ok(address)
+    }
+
+    /// The child the factory contract being executed has under `name`, see
+    /// [ContractContext::child_address](odra_core::ContractContext::child_address).
+    pub fn child_address(&self, name: &str) -> Option<Address> {
+        self.get_dict_value(FACTORY_CHILDREN_DICT, name.as_bytes())
+            .and_then(|bytes| deserialize_from_slice::<_, Address>(bytes).ok())
+    }
+
+    /// Whether Casper refuses `name` as the named key of a factory child: empty, reserved, or a
+    /// key every Odra contract has.
+    fn is_reserved_child_name(name: &str) -> bool {
+        name.is_empty()
+            || name == "state"
+            || name.starts_with("__")
+            || name.ends_with("_access_token")
     }
 
     /// Calls a contract with the specified address and call definition.
@@ -779,6 +857,26 @@ impl OdraVm {
             state.pop_callstack_element();
             state.push_callstack_element(factory_frame);
         }
+        result.map(|_| ())
+    }
+
+    /// Calls the constructor or the upgrader of a child of the factory contract being executed,
+    /// with the factory as the caller.
+    fn call_child(&self, address: Address, call_def: CallDef) -> OdraResult<()> {
+        let contract = self
+            .contract_register
+            .borrow()
+            .get_shared(&address)
+            .ok_or(OdraError::VmError(VmError::InvalidContractAddress))?;
+        self.state
+            .borrow_mut()
+            .push_callstack_element(CallstackElement::new_contract_call(
+                String::from(contract.name()),
+                address,
+                call_def.clone()
+            ));
+        let result = contract.call(self.contract_env(), call_def);
+        self.state.borrow_mut().pop_callstack_element();
         result.map(|_| ())
     }
 

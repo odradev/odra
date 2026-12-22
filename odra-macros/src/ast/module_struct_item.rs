@@ -2,6 +2,7 @@ use proc_macro2::TokenStream;
 use quote::{quote, ToTokens};
 
 use crate::ast::events_item::HasEventsImplItem;
+use crate::ast::factory::child_item::FactoryLinkCheckItem;
 use crate::ast::factory::FactoryModuleItem;
 use crate::ast::ident_item::HasIdentImplItem;
 use crate::ast::module_def::ModuleDefItem;
@@ -20,7 +21,8 @@ pub struct ModuleStructItem {
     schema_events_item: SchemaEventsItem,
     schema_errors: SchemaErrorsItem,
     schema_storage_layout: SchemaStorageLayoutItem,
-    factory: FactoryModuleItem
+    factory: FactoryModuleItem,
+    factory_link_check: FactoryLinkCheckItem
 }
 
 impl TryFrom<&ModuleStructIR> for ModuleStructItem {
@@ -36,7 +38,8 @@ impl TryFrom<&ModuleStructIR> for ModuleStructItem {
             schema_events_item: SchemaEventsItem::try_from(ir)?,
             schema_errors: SchemaErrorsItem::try_from(ir)?,
             schema_storage_layout: SchemaStorageLayoutItem::try_from(ir)?,
-            factory: FactoryModuleItem::try_from(ir)?
+            factory: FactoryModuleItem::try_from(ir)?,
+            factory_link_check: FactoryLinkCheckItem::try_from(ir)?
         })
     }
 }
@@ -52,7 +55,8 @@ impl ToTokens for ModuleStructItem {
             schema_events_item,
             schema_errors,
             schema_storage_layout,
-            factory
+            factory,
+            factory_link_check
         } = self;
         tokens.extend(quote! {
             #self_code
@@ -64,6 +68,7 @@ impl ToTokens for ModuleStructItem {
             #schema_errors
             #schema_storage_layout
             #factory
+            #factory_link_check
         });
     }
 }

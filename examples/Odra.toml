@@ -134,6 +134,21 @@ fqn = "factory::dapp::DappCounterFactory"
 fqn = "factory::dapp::DappCounterSpawner"
 
 [[contracts]]
+fqn = "factory::children::ChildCounterFactory"
+
+[[contracts]]
+fqn = "factory::children::ChildCounterFactoryV2"
+
+[[contracts]]
+fqn = "factory::children::ChildCounter"
+
+[[contracts]]
+fqn = "factory::children::ChildCounterArcade"
+
+[[contracts]]
+fqn = "factory::children::TicketBooth"
+
+[[contracts]]
 fqn = "contracts::cep96_cep95::Cep96Cep95"
 
 [[contracts]]

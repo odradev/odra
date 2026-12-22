@@ -10,6 +10,11 @@ help: the trait `odra::module::Module` is not implemented for `NotAModule`
  5 | pub struct NotAModule {
    | ^^^^^^^^^^^^^^^^^^^^^
    = note: a module is a struct with `#[odra::module]` on it and on its impl block
+help: the trait `odra::module::Module` is implemented for `Children<T>`
+  --> $WORKSPACE/core/src/factory.rs
+   |
+   | impl<T> Module for Children<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `IsModule`
   --> $WORKSPACE/core/src/module.rs
    |
@@ -70,6 +75,11 @@ help: the trait `odra::module::Module` is not implemented for `NotAModule`
  5 | pub struct NotAModule {
    | ^^^^^^^^^^^^^^^^^^^^^
    = note: a module is a struct with `#[odra::module]` on it and on its impl block
+help: the trait `odra::module::Module` is implemented for `Children<T>`
+  --> $WORKSPACE/core/src/factory.rs
+   |
+   | impl<T> Module for Children<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0277]: the trait bound `NotAModule: SchemaEvents` is not satisfied
  --> tests/macros/fail/impl_without_module_struct.rs:9:1
@@ -88,9 +98,9 @@ help: the trait `SchemaCustomElement` is not implemented for `NotAModule`
             (T1, T2, T3)
             (T1,)
             BTreeMap<T, E>
+            Children<T>
             External<M>
             Maybe<T>
-            NotAModuleContractRef
           and $N others
   = note: required for `NotAModule` to implement `SchemaEvents`
   = note: this error originates in the attribute macro `odra::module` (in Nightly builds, run with -Z macro-backtrace for more info)
