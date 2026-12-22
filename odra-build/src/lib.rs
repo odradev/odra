@@ -22,6 +22,9 @@ pub fn build() {
     contract_crates_flags()
         .iter()
         .for_each(|flag| println!("{}", flag));
+    contract_schemas_flags(&selection)
+        .iter()
+        .for_each(|flag| println!("{}", flag));
 }
 
 /// Tells `odra-build` that the module to build is passed per crate; set by `cargo odra`.
@@ -37,6 +40,15 @@ const SPLIT_PROTOCOL: u32 = 3;
 /// `bin/build_schema.rs` (`#[cfg(not(odra_module = ""))]`) still knows a contract is being built.
 /// It is the same for every contract, which is the point: the crate is not rebuilt between them.
 const OTHER_CRATE_MODULE: &str = "_";
+
+/// The modules a [SPLIT_PROTOCOL] per-crate variable lists: `Erc20,Cep18`, with the spaces around
+/// a name and empty entries ignored.
+fn split_list(value: &str) -> impl Iterator<Item = &str> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|module| !module.is_empty())
+}
 
 /// Name of the variable that names the module of `crate_name` to build:
 /// `ODRA_MODULE__odra_modules=Erc20`.
@@ -74,7 +86,10 @@ struct ModuleSelection {
     /// every crate sees, and only in the crate named by a per-crate variable.
     own: bool,
     /// Whether the crate is built for all of its contracts at once ([SPLIT_PROTOCOL]).
-    split: bool
+    split: bool,
+    /// The crate's name as the macros see it (`CARGO_CRATE_NAME`): the library name, or the
+    /// package name with `-` replaced by `_`.
+    crate_name: String
 }
 
 impl ModuleSelection {
@@ -93,18 +108,19 @@ impl ModuleSelection {
         let protocol = env(BUILD_PROTOCOL_ENV)
             .and_then(|protocol| protocol.trim().parse::<u32>().ok())
             .unwrap_or_default();
+        let crate_name = lib.unwrap_or(package).replace('-', "_");
         if protocol < PER_CRATE_PROTOCOL {
             watched.push("ODRA_MODULE".to_string());
             return Self {
                 cfgs: vec![env("ODRA_MODULE").unwrap_or_default()],
                 watched,
                 own: true,
-                split: false
+                split: false,
+                crate_name
             };
         }
         let split = protocol >= SPLIT_PROTOCOL;
 
-        let crate_name = lib.unwrap_or(package).replace('-', "_");
         let mut variables = vec![crate_module_env(&crate_name)];
         let package_variable = crate_module_env(package);
         if !variables.contains(&package_variable) {
@@ -117,11 +133,7 @@ impl ModuleSelection {
         watched.extend(variables);
         let modules: Vec<&str> = match &module {
             // Under the split protocol the variable is a list.
-            Some(module) if split => module
-                .split(',')
-                .map(str::trim)
-                .filter(|module| !module.is_empty())
-                .collect(),
+            Some(module) if split => split_list(module).collect(),
             Some(module) => vec![module.as_str()],
             None => vec![]
         };
@@ -139,7 +151,8 @@ impl ModuleSelection {
             cfgs,
             watched,
             own,
-            split
+            split,
+            crate_name
         }
     }
 
@@ -196,6 +209,34 @@ pub fn contract_schema<S: Serialize>(schema: S) {
     let module = std::env::var("ODRA_MODULE").expect("ODRA_MODULE environment variable is not set");
 
     write_schema_file(CONTRACT_SCHEMAS_DIR, &module, schema);
+}
+
+/// Writes the contract schema of every contract of a split build (odra#953) to
+/// `resources/casper_contract_schemas/<module>_schema.json`, the same file
+/// [`contract_schema`] writes for the module when it is built alone.
+///
+/// `schemas` pairs the crate-qualified module name (`odra_modules::Erc20`) with its schema;
+/// `odra::write_contract_schemas!()` passes every contract the build enables.
+///
+/// # Panics
+///
+/// When two modules would write the same file (the same struct name in two crates), or a file
+/// cannot be written.
+pub fn contract_schemas<S: Serialize>(schemas: Vec<(&str, S)>) {
+    let mut files = std::collections::BTreeMap::new();
+    for (module, _) in &schemas {
+        if let Some(other) = files.insert(schema_file_name(module), *module) {
+            panic!(
+                "{} and {} would both write {}: rename one of them",
+                other,
+                module,
+                schema_file_name(module)
+            );
+        }
+    }
+    for (module, schema) in schemas {
+        write_schema_file(CONTRACT_SCHEMAS_DIR, module, schema);
+    }
 }
 
 /// Kept for the `bin/build_schema.rs` of projects generated before [`contract_schema`]: the legacy
@@ -383,12 +424,20 @@ fn find_odra_toml(dir: &Path) -> Option<PathBuf> {
 /// (`child = "my_crate::Counter"`, the contract a factory installs, built with it), without a
 /// trailing `#` comment and the quotes, double or single.
 fn odra_toml_fqns(odra_toml: &str) -> impl Iterator<Item = &str> {
+    odra_toml_values(odra_toml, &["fqn", "child"])
+}
+
+/// The values of the keys `keys` (`fqn`, `child`) in an `Odra.toml`, in the order they appear,
+/// without a trailing `#` comment and the quotes, double or single.
+fn odra_toml_values<'a>(
+    odra_toml: &'a str,
+    keys: &'a [&'a str]
+) -> impl Iterator<Item = &'a str> + 'a {
     odra_toml
         .lines()
-        .filter_map(|line| {
+        .filter_map(move |line| {
             let line = line.trim();
-            line.strip_prefix("fqn")
-                .or_else(|| line.strip_prefix("child"))
+            keys.iter().find_map(|key| line.strip_prefix(key))
         })
         .filter_map(|rest| rest.trim_start().strip_prefix('='))
         .map(|fqn| {
@@ -453,6 +502,138 @@ fn contract_crates_flags() -> Vec<String> {
         }
     }
     flags
+}
+
+/// The file `odra::write_contract_schemas!()` includes in a split build, written to `OUT_DIR`.
+const CONTRACT_SCHEMAS_FILE: &str = "odra_contract_schemas.rs";
+
+/// Writes [`CONTRACT_SCHEMAS_FILE`]: under [SPLIT_PROTOCOL], on the host, a block that calls the
+/// schema function of every contract the build enables (`__odra_schema__<crate>::<module>`,
+/// emitted by `#[odra::module]`) and passes the schemas to [`contract_schemas`], so
+/// `bin/build_schema.rs` writes the schemas of all contracts in one run (odra#953). Otherwise an
+/// empty block. Returns the flags to print: the dependency crates' variables it read.
+fn contract_schemas_flags(selection: &ModuleSelection) -> Vec<String> {
+    let mut flags = vec![];
+    let Ok(out_dir) = std::env::var("OUT_DIR") else {
+        return flags;
+    };
+    let host = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
+    let modules = if host && selection.split {
+        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+        let manifest_dir = Path::new(&manifest_dir);
+        let manifest = std::fs::read_to_string(manifest_dir.join("Cargo.toml")).unwrap_or_default();
+        let odra_toml =
+            find_odra_toml(manifest_dir).and_then(|path| std::fs::read_to_string(path).ok());
+        let (modules, watched) =
+            split_schema_modules(selection, odra_toml.as_deref(), &manifest, |name| {
+                std::env::var(name).ok()
+            });
+        flags.extend(
+            watched
+                .iter()
+                .map(|variable| format!("cargo:rerun-if-env-changed={}", variable))
+        );
+        modules
+    } else {
+        vec![]
+    };
+
+    let source = contract_schemas_source(&modules);
+    let file = Path::new(&out_dir).join(CONTRACT_SCHEMAS_FILE);
+    // Left alone when it already says the same, like the contract crates file.
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(source.as_str()) {
+        if let Err(err) = std::fs::write(&file, source) {
+            flags.push(format!(
+                "cargo:warning={} could not be written: {}",
+                file.display(),
+                err
+            ));
+        }
+    }
+    flags
+}
+
+/// The contracts of a split build whose schemas `bin/build_schema.rs` writes, as
+/// `<crate>::<module>`, sorted, and the variables read to find them.
+///
+/// These are the modules the build enables: the crate's own (`selection`) and those of the
+/// dependency crates `Odra.toml` lists contracts of (their per-crate variable, which this crate
+/// watches from now on, as its binary links their schema functions). With an `Odra.toml`, only
+/// the modules it lists as a contract (`fqn`) are kept: a factory's `child` is built along, but
+/// has no schema file of its own, as today.
+fn split_schema_modules(
+    selection: &ModuleSelection,
+    odra_toml: Option<&str>,
+    manifest: &str,
+    env: impl Fn(&str) -> Option<String>
+) -> (Vec<String>, Vec<String>) {
+    if !selection.split {
+        return (vec![], vec![]);
+    }
+    let own_crate = selection.crate_name.as_str();
+    let mut modules: Vec<String> = if selection.own {
+        selection.cfgs.clone()
+    } else {
+        vec![]
+    };
+    let mut watched = vec![];
+    let dependencies = contract_crates(odra_toml.unwrap_or_default(), manifest);
+    for dependency in dependencies.iter().filter(|name| *name != own_crate) {
+        let variable = crate_module_env(dependency);
+        if let Some(list) = env(&variable) {
+            modules.extend(
+                split_list(&list)
+                    .map(|module| format!("{}::{}", dependency, module_file_name(module)))
+            );
+        }
+        watched.push(variable);
+    }
+    if let Some(odra_toml) = odra_toml {
+        let all_dependencies = dependency_names(manifest);
+        let contracts: Vec<String> = odra_toml_values(odra_toml, &["fqn"])
+            .map(|fqn| {
+                let first = fqn.split("::").next().unwrap_or(fqn).replace('-', "_");
+                let defining = if all_dependencies.contains(&first) {
+                    first
+                } else {
+                    own_crate.to_string()
+                };
+                format!("{}::{}", defining, module_file_name(fqn))
+            })
+            .collect();
+        modules.retain(|module| contracts.contains(module));
+    }
+    modules.sort();
+    modules.dedup();
+    (modules, watched)
+}
+
+/// The content of [`CONTRACT_SCHEMAS_FILE`] for the contracts `modules` (`<crate>::<module>`).
+fn contract_schemas_source(modules: &[String]) -> String {
+    let mut source = String::from(
+        "// Generated by odra-build: the contracts of a split build whose schemas\n\
+         // `odra::write_contract_schemas!()` writes (odra#953).\n{\n"
+    );
+    if !modules.is_empty() {
+        source.push_str("    extern \"Rust\" {\n");
+        for (index, module) in modules.iter().enumerate() {
+            source.push_str(&format!(
+                "        #[link_name = \"__odra_schema__{}\"]\n        \
+                 fn __odra_contract_schema_{}() -> odra::schema::casper_contract_schema::ContractSchema;\n",
+                module, index
+            ));
+        }
+        source.push_str("    }\n    odra_build::contract_schemas(vec![\n");
+        for (index, module) in modules.iter().enumerate() {
+            source.push_str(&format!(
+                "        (\"{}\", unsafe {{ __odra_contract_schema_{}() }}),\n",
+                module, index
+            ));
+        }
+        source.push_str("    ]);\n");
+    }
+    source.push_str("}\n");
+    source
 }
 
 /// The dependencies of the crate with the manifest `manifest` that the `Odra.toml` content
@@ -927,6 +1108,89 @@ fqn = "Bare"
         // A factory's child from a dependency links that dependency too.
         let odra_toml = "[[contracts]]\nfqn = 'Factory'\nchild = \"my_dep::Child\"\n";
         assert_eq!(super::contract_crates(odra_toml, manifest), ["my_dep"]);
+    }
+
+    /// A split build writes the schemas of the contracts it enables, its own and those of the
+    /// dependency crates Odra.toml lists, but not of a factory's `child`.
+    #[test]
+    fn test_split_schema_modules() {
+        let manifest = "[dependencies]\nodra = \"2\"\nodra-modules = { path = \"../modules\" }\n";
+        let odra_toml = "[[contracts]]\nfqn = \"contracts::token::Token\"\n\
+                         [[contracts]]\nfqn = \"factory::CounterFactory\"\nchild = \"factory::Counter\"\n\
+                         [[contracts]]\nfqn = \"odra_modules::erc20::Erc20\"\n";
+        let env = [
+            ("ODRA_BUILD_PROTOCOL", "3"),
+            ("ODRA_MODULE__my_token", "Token,CounterFactory,Counter"),
+            ("ODRA_MODULE__odra_modules", "Erc20")
+        ];
+        let lookup = |name: &str| {
+            env.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+        };
+        let own = selection("my-token", None, &env);
+        assert_eq!(
+            super::split_schema_modules(&own, Some(odra_toml), manifest, lookup),
+            (
+                vec![
+                    "my_token::CounterFactory".to_string(),
+                    "my_token::Token".to_string(),
+                    "odra_modules::Erc20".to_string()
+                ],
+                vec!["ODRA_MODULE__odra_modules".to_string()]
+            )
+        );
+        // Without an Odra.toml no dependency is known and nothing is left out.
+        assert_eq!(
+            super::split_schema_modules(&own, None, manifest, lookup).0,
+            [
+                "my_token::Counter",
+                "my_token::CounterFactory",
+                "my_token::Token"
+            ]
+        );
+        // A contract the build does not enable (`cargo odra build -c Token`) is not linked.
+        let only_token = [
+            ("ODRA_BUILD_PROTOCOL", "3"),
+            ("ODRA_MODULE__my_token", "Token")
+        ];
+        let selected = selection("my-token", None, &only_token);
+        assert_eq!(
+            super::split_schema_modules(&selected, Some(odra_toml), manifest, |name| {
+                only_token
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_string())
+            })
+            .0,
+            ["my_token::Token"]
+        );
+        // Not a split build: no schema list.
+        let per_crate = selection("my-token", None, &[("ODRA_BUILD_PROTOCOL", "2")]);
+        assert_eq!(
+            super::split_schema_modules(&per_crate, Some(odra_toml), manifest, lookup),
+            (vec![], vec![])
+        );
+    }
+
+    #[test]
+    fn test_contract_schemas_source() {
+        assert!(super::contract_schemas_source(&[]).ends_with("{\n}\n"));
+        let source = super::contract_schemas_source(&[
+            "my_token::Token".to_string(),
+            "odra_modules::Erc20".to_string()
+        ]);
+        assert!(source.contains(
+            "#[link_name = \"__odra_schema__odra_modules::Erc20\"]\n        fn __odra_contract_schema_1() -> odra::schema::casper_contract_schema::ContractSchema;"
+        ));
+        assert!(source.contains("(\"my_token::Token\", unsafe { __odra_contract_schema_0() }),"));
+        assert!(source.contains("odra_build::contract_schemas(vec!["));
+    }
+
+    #[test]
+    #[should_panic(expected = "would both write erc20_schema.json")]
+    fn test_contract_schemas_rejects_two_modules_with_one_file() {
+        super::contract_schemas(vec![("my_token::Erc20", 1), ("odra_modules::Erc20", 2)]);
     }
 
     #[test]

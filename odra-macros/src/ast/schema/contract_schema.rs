@@ -4,6 +4,8 @@ use quote::ToTokens;
 /// Emits `mod __xxx_contract_schema { fn casper_contract_schema() }`, compiled on the host only
 /// when the crate is built for this module: the symbol `cargo odra schema` calls to write the
 /// contract's schema file, with the name and version of `#[odra::module(..)]` or of the crate.
+/// In a split build (odra#953) the symbol is `__odra_schema__<crate>::<module>`, see
+/// `utils::attr::schema_export`.
 pub struct SchemaItem {
     mod_ident: syn::Ident,
     module_ident: syn::Ident,
@@ -24,6 +26,8 @@ impl ToTokens for SchemaItem {
             module_name
         );
 
+        let export_attrs = crate::utils::attr::schema_export(module_name);
+
         let item = quote::quote! {
             #[automatically_derived]
             #[cfg(all(
@@ -33,7 +37,7 @@ impl ToTokens for SchemaItem {
             mod #mod_ident {
                 use super::*;
 
-                #[no_mangle]
+                #(#export_attrs)*
                 fn casper_contract_schema() -> odra::schema::casper_contract_schema::ContractSchema {
                     let version = match #version {
                         "" => env!("CARGO_PKG_VERSION"),
