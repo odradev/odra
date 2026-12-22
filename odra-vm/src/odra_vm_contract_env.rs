@@ -8,6 +8,7 @@ use odra_core::casper_types::{
 };
 use odra_core::consts::RANDOM_BYTES_COUNT;
 use odra_core::entry_point_callback::EntryPointsCallerFn;
+use odra_core::factory::ChildCode;
 use odra_core::prelude::*;
 use odra_core::validator::ValidatorInfo;
 use odra_core::{casper_types, CallDef, ContractContext};
@@ -180,6 +181,28 @@ impl ContractContext for OdraVmContractEnv {
     ) -> OdraResult<Option<Address>> {
         self.vm
             .upgrade_child_contract(name, upgrade_args, entry_points_caller)
+    }
+
+    fn install_child(
+        &self,
+        name: &str,
+        code: &ChildCode,
+        init_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        self.vm.install_child(name, code, init_args)
+    }
+
+    fn upgrade_child(
+        &self,
+        name: &str,
+        code: &ChildCode,
+        upgrade_args: RuntimeArgs
+    ) -> OdraResult<Address> {
+        self.vm.upgrade_child(name, code, upgrade_args)
+    }
+
+    fn child_address(&self, name: &str) -> Option<Address> {
+        self.vm.child_address(name)
     }
 }
 

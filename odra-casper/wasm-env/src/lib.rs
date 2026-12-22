@@ -14,7 +14,7 @@ pub(crate) mod consts;
 pub mod host_functions;
 mod wasm_contract_env;
 
-pub use crate::wasm_contract_env::WasmContractEnv;
+pub use crate::wasm_contract_env::{WasmContractEnv, CHILD_INSTALLER};
 use alloc::rc::Rc;
 use alloc::string::String;
 pub use casper_contract;
