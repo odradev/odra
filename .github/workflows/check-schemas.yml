@@ -12,7 +12,7 @@ on:
       - 'modules/**'
       - 'examples/**'
       - 'Cargo.toml'
-      - 'rust-toolchain'
+      - 'rust-toolchain.toml'
       - 'justfile'
       - '.github/workflows/check-schemas.yml'
   push:
